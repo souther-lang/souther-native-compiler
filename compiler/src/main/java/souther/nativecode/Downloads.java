@@ -21,10 +21,6 @@ interface Downloads {
 
     /** Over HTTP, following the redirects a release asset is served through. */
     static Downloads http() {
-        HttpClient client = HttpClient.newBuilder()
-                .followRedirects(HttpClient.Redirect.NORMAL)
-                .connectTimeout(Duration.ofSeconds(15))
-                .build();
         return address -> {
             if ("file".equals(address.getScheme())) {
                 try {
@@ -33,7 +29,13 @@ interface Downloads {
                     throw new IOException(address + " is not there", e);
                 }
             }
-            try {
+            // A client for the one fetch, closed with it. A command fetches a handful of files at
+            // most and most fetch none, and a client kept open keeps its threads for as long as the
+            // JVM the command is run in goes on, which is not this command's to say.
+            try (HttpClient client = HttpClient.newBuilder()
+                    .followRedirects(HttpClient.Redirect.NORMAL)
+                    .connectTimeout(Duration.ofSeconds(15))
+                    .build()) {
                 HttpResponse<byte[]> answer = client.send(
                         HttpRequest.newBuilder(address).timeout(Duration.ofMinutes(5)).GET().build(),
                         HttpResponse.BodyHandlers.ofByteArray());

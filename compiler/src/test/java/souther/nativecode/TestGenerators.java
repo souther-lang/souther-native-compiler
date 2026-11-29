@@ -82,6 +82,13 @@ public final class TestGenerators {
         }
     }
 
+    /** Refuses where it is made, before it is asked anything. */
+    public static final class RefusingToBeMade extends Recording {
+        public RefusingToBeMade() {
+            throw new NotBindable("not on this machine");
+        }
+    }
+
     /** Cannot be constructed. */
     public static final class FailingToBeMade extends Recording {
         public FailingToBeMade() {

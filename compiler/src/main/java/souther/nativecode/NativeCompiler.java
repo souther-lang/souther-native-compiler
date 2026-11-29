@@ -257,14 +257,21 @@ public final class NativeCompiler {
             Process process = builder.start();
 
             byte[] object;
-            try (OutputStream to = process.getOutputStream()) {
-                to.write(document.getBytes(StandardCharsets.UTF_8));
+            int ended;
+            try {
+                try (OutputStream to = process.getOutputStream()) {
+                    to.write(document.getBytes(StandardCharsets.UTF_8));
+                }
+                try (InputStream from = process.getInputStream()) {
+                    object = from.readAllBytes();
+                }
+                ended = process.waitFor();
+            } finally {
+                // A driver still running here is one this gave up on, a pipe to it failing or the
+                // wait for it interrupted. The JVM it was started from goes on past this call, so
+                // nothing else would end it.
+                process.destroyForcibly();
             }
-            try (InputStream from = process.getInputStream()) {
-                object = from.readAllBytes();
-            }
-
-            int ended = process.waitFor();
             if (ended == NOT_LOWERED) {
                 throw new NotLowered(Files.readString(said, StandardCharsets.UTF_8).strip());
             }

@@ -17,18 +17,31 @@ import java.util.ServiceConfigurationError;
 final class GeneratorFailed extends Exception {
 
     GeneratorFailed(String generator, Throwable cause) {
-        super(generator + " failed, and wrote nothing: " + said(cause), cause);
+        super(generator + " failed, and wrote nothing: " + whole(itsOwn(cause)), cause);
     }
 
     /**
-     * What {@code cause} was, as one line: a generator that could not be made is said by what its
-     * constructor threw, which {@link java.util.ServiceLoader} wraps.
+     * What the generator's code threw: a generator that could not be made is said by what its
+     * constructor threw, which {@link java.util.ServiceLoader} wraps in a failure of its own that
+     * says nothing more.
      */
-    private static String said(Throwable cause) {
-        Throwable thrown = cause instanceof ServiceConfigurationError && cause.getCause() != null
+    private static Throwable itsOwn(Throwable cause) {
+        return cause instanceof ServiceConfigurationError && cause.getCause() != null
                 ? cause.getCause() : cause;
-        return thrown.getClass().getName()
-                + (thrown.getMessage() == null ? "" : ": " + thrown.getMessage());
+    }
+
+    /**
+     * What {@code thrown} was and everything that caused it, as one line. The first of them alone
+     * is often the one that says least: {@link java.util.ServiceLoader} wraps what a constructor
+     * threw, a class that does not link names the class it missed and not why, and a static
+     * initializer's failure has no message of its own.
+     */
+    static String whole(Throwable thrown) {
+        StringBuilder said = new StringBuilder(thrown.toString());
+        for (Throwable cause = thrown.getCause(); cause != null; cause = cause.getCause()) {
+            said.append(": ").append(cause);
+        }
+        return said.toString();
     }
 
     /** Work that calls into a generator's code. */
@@ -51,6 +64,10 @@ final class GeneratorFailed extends Exception {
             // What ends the process and not the generator: the JVM out of memory or stack.
             throw fatal;
         } catch (Throwable thrown) {
+            // A refusal from the generator's constructor arrives wrapped, and is the same refusal.
+            if (itsOwn(thrown) instanceof NotBindable refused) {
+                throw refused;
+            }
             // Everything else is the generator's, an Error among it: the command says so in one line,
             // and lets go of what it held, rather than end with a trace of someone else's code.
             throw new GeneratorFailed(generator, thrown);

@@ -106,6 +106,25 @@ class AGeneratorJarIsCheckedBeforeAnyOfItsCodeRunsTest {
     }
 
     /**
+     * A jar whose generator does not link is not a generator, and is said with why: the class it
+     * could not find, and that it was a class not found. What is thrown first says one or the
+     * other and not both, and which it says differs by the JDK.
+     */
+    @Test
+    void aJarWhoseGeneratorDoesNotLinkIsRefusedWithEverythingThatCausedIt(@TempDir Path into)
+            throws Exception {
+        Path unlinked = GeneratorJar.providing("acme.unlinked")
+                .providerWithoutWhatItExtends(TestGenerators.Watched.class)
+                .writtenTo(into.resolve("unlinked.jar"));
+
+        assertThatThrownBy(() -> load(into, unlinked)).isInstanceOf(NotAGenerator.class)
+                .hasMessageContaining("names a generator that does not load")
+                .hasMessageContaining(NoClassDefFoundError.class.getName())
+                .hasMessageContaining(TestGenerators.Recording.class.getName().replace('.', '/'));
+        assertThat(asked()).as("neither initialized nor made").isEmpty();
+    }
+
+    /**
      * A jar fetched from a repository that is not the one its digest names has nothing it says read:
      * one whose manifest is not even a generator's is refused for its digest, and not kept.
      */

@@ -131,7 +131,9 @@ found it, and would carry a user's directories into the output.
 ## The jar a generator is
 
 A generator is one self-contained jar. The command resolves no POM for it, and a library it needs it
-carries inside the jar, shaded. It does not carry `souther-bindings-api`.
+carries inside the jar, shaded. It does not carry `souther-bindings-api`. A jar whose manifest names
+a `Class-Path` is refused before any of its code runs: the digest it is held to covers the one jar,
+and a class path would run bytes it does not cover.
 
 Its `META-INF/MANIFEST.MF` says which generator it is and what it is compatible with
 ([`BindingApi`](../bindings/api/src/main/java/souther/bindings/BindingApi.java)):

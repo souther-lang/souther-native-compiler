@@ -267,7 +267,7 @@ public final class Main implements TargetCommand {
             switch (build) {
                 case Output.ObjectFile object -> {
                     byte[] written;
-                    try (Holding held = new Holding()) {
+                    try (Holding held = Holding.saying(problems)) {
                         written = NativeCompiler.compile(command.checked(read),
                                 driver(held, fetching, environment), environment);
                     }
@@ -316,14 +316,16 @@ public final class Main implements TargetCommand {
             throws IOException, GeneratorFailed, InterruptedException {
         PrintStream out = environment.out();
         PrintStream problems = environment.err();
-        try (Holding held = new Holding()) {
+        try (Holding held = Holding.saying(problems)) {
             List<Bindings.Generator> generators = new ArrayList<>();
             for (HostBinding binding : library.bindings()) {
-                Bindings.Generator generator = Bindings.load(fetching,
-                        GeneratorSpec.of(binding.asked(), fetching, environment));
-                held.hold(generator, () -> closed(generator, problems));
-                generators.add(generator);
+                // A generator refuses from wherever its code first runs, its constructor among
+                // it, and is answered the same from each.
                 try {
+                    Bindings.Generator generator = Bindings.load(fetching,
+                            GeneratorSpec.of(binding.asked(), fetching, environment));
+                    held.hold(generator, () -> closed(generator, problems));
+                    generators.add(generator);
                     generator.preflight(binding.options());
                     BindingDirectory.replaceable(binding.into(), generator.id());
                 } catch (NotBindable e) {

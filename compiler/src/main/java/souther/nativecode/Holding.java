@@ -1,6 +1,9 @@
 package souther.nativecode;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.IOException;
+import java.io.PrintStream;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
@@ -24,6 +27,27 @@ final class Holding implements AutoCloseable {
     }
 
     private final Deque<Release> held = new ArrayDeque<>();
+
+    /** Where a failure to let go is said in place of thrown, or null where it is thrown. */
+    private final @Nullable PrintStream said;
+
+    Holding() {
+        this.said = null;
+    }
+
+    private Holding(PrintStream said) {
+        this.said = said;
+    }
+
+    /**
+     * A holding for the step a command answers from: what could not be let go of is said on
+     * {@code problems} and thrown nowhere. By the time such a step lets go, what the command
+     * answers is decided and what it wrote is written, and a directory that would not delete
+     * changes neither; thrown, it would take the place of the answer.
+     */
+    static Holding saying(PrintStream problems) {
+        return new Holding(problems);
+    }
 
     /** Holds what {@code release} lets go of, until the step ends or hands it on. */
     <T> T hold(T acquired, Release release) {
@@ -56,8 +80,12 @@ final class Holding implements AutoCloseable {
                 }
             }
         }
-        if (failed != null) {
+        if (failed == null) {
+            return;
+        }
+        if (said == null) {
             throw failed;
         }
+        said.println(failed.getMessage());
     }
 }

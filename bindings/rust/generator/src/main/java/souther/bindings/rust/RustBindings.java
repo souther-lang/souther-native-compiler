@@ -1477,7 +1477,7 @@ public final class RustBindings {
             switch (example.row()) {
                 case Manifest.Row.Asserted asserted when asserted.run().available() != null ->
                         arms.append("""
-                                    %d => {
+                                    %s => {
                                         let mut kept = crate::RowOutcome::UNWRITTEN;
                                         let mut answer: rt::Word = std::ptr::null();
                                         // SAFETY: the function is the row's, handed what it takes.
@@ -1493,7 +1493,7 @@ public final class RustBindings {
                         """.formatted(example.at(),
                                 symbol(Objects.requireNonNull(asserted.run().available()))));
                 case Manifest.Row.Owed(Function run) -> arms.append("""
-                                    %d => {
+                                    %s => {
                                         let mut answer: rt::Word = std::ptr::null();
                                         // SAFETY: the function is the row's, handed what it takes.
                                         let called = run.call(|| unsafe {
@@ -1616,7 +1616,7 @@ public final class RustBindings {
                 }
 
                 impl<'a> %s<'a> {
-                %s        let requires: [&'a dyn rt::Requirement; %d] = [%s];
+                %s        let requires: [&'a dyn rt::Requirement; %s] = [%s];
                         // SAFETY: the function is the library's making the capability of `%s`, and
                         // what is handed stands for what it requires, in order.
                         let bound = unsafe { rt::Bound::new(rt::Loaded::runtime(library), %s, &requires) };

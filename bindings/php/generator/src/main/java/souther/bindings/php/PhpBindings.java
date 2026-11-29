@@ -1590,8 +1590,8 @@ public final class PhpBindings {
                     {
                         $speaks = \\defined('\\Souther\\Runtime\\Binding::PROTOCOL')
                             ? \\Souther\\Runtime\\Binding::PROTOCOL : 0;
-                        if ($speaks !== %d) {
-                            throw new \\LogicException('this binding was generated for version %d of'
+                        if ($speaks !== %s) {
+                            throw new \\LogicException('this binding was generated for version %s of'
                                 . ' what it calls of souther-lang/php-runtime, and the runtime installed'
                                 . ' is version ' . $speaks);
                         }

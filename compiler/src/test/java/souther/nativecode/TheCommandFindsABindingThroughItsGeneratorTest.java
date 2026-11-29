@@ -212,6 +212,23 @@ class TheCommandFindsABindingThroughItsGeneratorTest {
         assertThat(into.resolve("native")).doesNotExist();
     }
 
+    /** A refusal is answered the same from wherever the generator's code first runs, its
+     *  constructor among it: in one line, before the library is written. */
+    @Test
+    void aGeneratorThatRefusesWhereItIsMadeStopsTheBuildTheSameWay(@TempDir Path into)
+            throws Exception {
+        Path jar = GeneratorJar.of("acme.refusing", TestGenerators.RefusingToBeMade.class)
+                .writtenTo(into.resolve("jars/refusing.jar"));
+        Path model = model(into);
+
+        Ran ran = run("--library", into.resolve("native").toString(), "--binding", jar.toString(),
+                into.resolve("out").toString(), model.toString());
+
+        assertThat(ran.ended()).as(ran.said()).isEqualTo(2);
+        assertThat(ran.said()).contains("not on this machine").doesNotContain("\tat ");
+        assertThat(into.resolve("native")).doesNotExist();
+    }
+
     /**
      * The directory a binding goes to is owned by the generator its jar says it is, and not by the
      * jar: a newer jar of the same generator replaces what an older one wrote, and another generator's
