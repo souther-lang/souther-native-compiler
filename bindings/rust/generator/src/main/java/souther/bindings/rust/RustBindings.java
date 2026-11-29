@@ -8,7 +8,6 @@ import souther.bindings.Manifest.Case;
 import souther.bindings.Manifest.Declaration;
 import souther.bindings.Manifest.Function;
 import souther.bindings.Manifest.Parameter;
-import souther.bindings.Manifest.Shape;
 import souther.bindings.Manifest.Type;
 import souther.bindings.Manifest.Word;
 import souther.bindings.NotBindable;
@@ -50,7 +49,7 @@ public final class RustBindings {
     /** What says a directory is a Rust binding this wrote, and may be replaced whole. */
 
     /** The version of the runtime crate what this writes calls; held to the crate's by a test. */
-    static final String RUNTIME_VERSION = "0.2";
+    static final String RUNTIME_VERSION = "0.3";
 
     /**
      * The oldest Rust a crate this writes builds with, which is the runtime crate's, since it depends

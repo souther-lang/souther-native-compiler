@@ -311,7 +311,7 @@ binding's own would have to be, where that name is another's in the package.
 
 ## The protocol and the ABI generation
 
-What a generated package may call of this module is its protocol (`souther.Protocol`, now 7). The
+What a generated package may call of this module is its protocol (`souther.Protocol`, now 8). The
 surface of each protocol is recorded under [`protocol`](protocol), a test fails where the surface
 is not what the record says, and a generated package does not compile against another protocol
 than the one it was written for. A change to what a generated package may call is a new protocol,
@@ -320,7 +320,7 @@ not an edit of one.
 That is separate from the library's ABI generation. This module calls a library of one generation
 (`souther.ABIGeneration`) and asks each library for its generation before anything else, as above.
 A function generated for a behavior or a type also carries the generation in its name
-(`souther13_m_shop_b_quote`), so a binding generated against another generation finds none of its
+(`souther14_m_shop_b_quote`), so a binding generated against another generation finds none of its
 functions.
 
 ## Platforms and versions

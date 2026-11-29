@@ -162,7 +162,13 @@ are lowered in the object of the build that declares the behavior and nowhere el
 may call what its module keeps to itself. So a behavior with a body is held by that object,
 whichever build calls it, and a behavior a host implements is held at each crossing in every
 object that calls it, by the rules the declaring build's object offers under a symbol of its own.
-An answer that does not keep it ends the run with `EnsuresNotHeld`.
+What a row stands in with answers in the place of whatever answers the behavior it stands in for,
+and owes what that owed: in the place of a body it holds what it answers, by the same rules, and in
+the place of a host's implementation it holds nothing, since the code that called it does. So an
+answer is held once however it came about, and one that does not keep what its behavior declares
+ends the run with `EnsuresNotHeld`. Which object holds an answer is part of what an ABI generation
+is: an object built before generation 14 held nothing where a host's implementation of another
+build's behavior answered it, and does not link with one built since.
 
 What a call may reach is wider than what the object defines — a body may name a behavior, or a
 type, that a module built before this one declares — so the document says the two apart.

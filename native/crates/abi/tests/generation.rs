@@ -113,6 +113,9 @@ fn surface() -> BTreeSet<String> {
     for (name, promise) in RELEASE_CONTRACT {
         lines.insert(format!("release {name}: {promise}"));
     }
+    for (name, promise) in HELD_CONTRACT {
+        lines.insert(format!("held {name}: {promise}"));
+    }
     for (at, rule) in HASHING.iter().enumerate() {
         lines.insert(format!("hashing {at} {rule}"));
     }

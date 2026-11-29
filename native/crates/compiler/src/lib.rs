@@ -93,9 +93,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use transport::{
     AbortKind, AlternativesForm, Arm, ArmBinding, Carrier, Case, Declaration, DeclaredBy,
-    Definition, Departures, Emitted, Ensures, FnSignature, Guard, KernelFact, LanguageCase, Node,
-    Op, Owner, Prim, Program, Publication, Reaches, Reading, Requirement, Routing, Selects, Target,
-    Ty,
+    Definition, Departures, Emitted, Ensures, FnSignature, Guard, Holds, KernelFact, LanguageCase,
+    Node, Op, Owner, Prim, Program, Publication, Reaches, Reading, Requirement, Routing, Selects,
+    Target, Ty,
 };
 
 /// A fork that ran out of arms, which is this compiler having emitted the wrong test rather than
@@ -640,6 +640,15 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
     // The row entries, which nothing reaches: they are what the object offers to whoever runs its
     // rows, so they are held by their symbol rather than beside what a call can reach.
     let mut entries: HashMap<String, FuncId> = HashMap::new();
+    // Every behavior a row here stands in for.
+    let stood_in_for: HashSet<String> = runs
+        .bodies()
+        .filter_map(|body| match body.owner {
+            Owner::Example(example) => Some(example),
+            _ => None,
+        })
+        .flat_map(|example| example.stands_in.iter().map(transport::StandIn::declared))
+        .collect();
     for target in &program.behaviors {
         let symbol = behavior_symbol(&target.module, &target.name);
         let signature = behavior_signature(&target.takes(), &target.answers(), call_conv)?;
@@ -692,11 +701,15 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
             // Held at the callee, which is here: the body moves under a name of its own and the
             // behavior's symbol is what runs it and then holds its answer, so that a call, a
             // stage, a row, a host and a boundary all go through the one place the answer is held.
-            // Nothing outside this object holds it, so the rules are private to it.
+            // What a row stands in with in the body's place holds its answer by the same rules,
+            // and a row of another build may stand in for a behavior this one publishes, so the
+            // rules are reached as far as the behavior is.
             Ensures::Callee { .. } => {
                 let rules = accepted(module.declare_function(
-                    &format!("$ensures${name}"),
-                    Linkage::Local,
+                    &ensures_symbol(&target.module, &target.name),
+                    linkage.expect(
+                        "`Coherent` held an answer held at the callee to be of a body here",
+                    ),
                     &holding()?,
                 ));
                 reachable.rules(&name, rules);
@@ -722,6 +735,17 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
             // rules, and this one calls them at its own crossings.
             Ensures::CrossingElsewhere => {
                 crosses_objects(target)?;
+                let rules = accepted(module.declare_function(
+                    &ensures_symbol(&target.module, &target.name),
+                    Linkage::Import,
+                    &holding()?,
+                ));
+                reachable.rules(&name, rules);
+            }
+            // Another build's behavior, which that build's object holds where it answers. A row
+            // here standing in for it answers in that body's place, and holds its answer by the
+            // rules that object offers; nothing else here reaches them.
+            Ensures::CalleeElsewhere if stood_in_for.contains(name.as_str()) => {
                 let rules = accepted(module.declare_function(
                     &ensures_symbol(&target.module, &target.name),
                     Linkage::Import,
@@ -3302,6 +3326,12 @@ impl Stood {
 /// The code of a capability, like any behavior's: what it is handed first is null and never read.
 /// What it answers is handed on by whatever called through it, [`FAKE_NO_OUTPUT`] too, since a
 /// status is held to what may be answered only where a host's implementation answers it.
+///
+/// It answers in the place of whatever answers the dependency, and owes what that owed. Where
+/// what answers holds the dependency's answer ([`Holds::WhatAnswers`]), every answer stated here is
+/// held to the dependency's rules before it is handed on, as the body it stands in for would have
+/// been. Where whoever calls holds it, nothing is held here, since that caller calls this as it
+/// calls a host's implementation and holds what either answers.
 fn define_stand_in(
     function: &mut Function,
     shapes: &mut FunctionBuilderContext,
@@ -3324,7 +3354,14 @@ fn define_stand_in(
     builder.append_block_param(abort, types::I32);
     let mut bindings = Bindings::default();
 
-    let answered = |builder: &mut FunctionBuilder, answer: ir::Value| {
+    let rules = match dependency.ensures.held_by() {
+        Some(Holds::WhatAnswers) => Some(lowering.reachable.of_rules(&stand_in.declared())),
+        Some(Holds::WhoCalls) | None => None,
+    };
+    let answered = |builder: &mut FunctionBuilder, module: &mut ObjectModule, answer: ir::Value| {
+        if let Some(rules) = rules {
+            hold(builder, module, abort, rules, asked, answer);
+        }
         builder.ins().store(TRUSTED, answer, out, 0);
         let ok = builder.ins().iconst(types::I32, i64::from(ANSWERED));
         builder.ins().return_(&[ok]);
@@ -3354,7 +3391,7 @@ fn define_stand_in(
             abort,
             &stated.answer,
         )?;
-        answered(&mut builder, answer);
+        answered(&mut builder, module, answer);
         builder.seal_block(next);
         builder.switch_to_block(next);
     }
@@ -3368,7 +3405,7 @@ fn define_stand_in(
                 abort,
                 otherwise,
             )?;
-            answered(&mut builder, answer);
+            answered(&mut builder, module, answer);
         }
         None => {
             let missed = builder.ins().iconst(types::I32, i64::from(FAKE_NO_OUTPUT));
@@ -4628,17 +4665,17 @@ fn call_behavior(
             status_or_answer(builder, abort, status, out, answers)
         }
     };
-    match target.ensures {
+    match target.ensures.held_by() {
         // An answer from outside, held here where it crosses in, whichever build declares the
         // behavior: by this object's rules, or by the ones the declaring build's object offers.
-        Ensures::Crossing { .. } | Ensures::CrossingElsewhere => {
+        Some(Holds::WhoCalls) => {
             let rules = lowering.reachable.of_rules(declared);
             hold(builder, module, abort, rules, arguments, answer);
         }
-        // Held by the callee, on its way out: every way in reaches its symbol, which holds it,
-        // in this object or in the one of the build that declares it.
-        Ensures::Callee { .. } | Ensures::CalleeElsewhere => {}
-        Ensures::None => {}
+        // Held by what answered, before it handed the answer on: the behavior's symbol, in this
+        // object or in the one of the build that declares it, or what a row stands in with in
+        // that body's place.
+        Some(Holds::WhatAnswers) | None => {}
     }
     Ok(answer)
 }

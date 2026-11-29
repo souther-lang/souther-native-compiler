@@ -1147,6 +1147,32 @@ impl Ensures {
             Ensures::None | Ensures::CalleeElsewhere | Ensures::CrossingElsewhere => None,
         }
     }
+
+    /// Who holds the behavior's answer, where anything does.
+    ///
+    /// Asked by everything that gives an answer or takes one, so that each answer is held once
+    /// whichever way it came about: a body, what a row stands in with in the body's place, and a
+    /// call through a capability all read this, and none decides it from where it stands.
+    pub fn held_by(&self) -> Option<Holds> {
+        match self {
+            Ensures::Callee { .. } | Ensures::CalleeElsewhere => Some(Holds::WhatAnswers),
+            Ensures::Crossing { .. } | Ensures::CrossingElsewhere => Some(Holds::WhoCalls),
+            Ensures::None => None,
+        }
+    }
+}
+
+/// Which side of a call holds an answer to what its behavior declares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holds {
+    /// What gives the answer, before it hands it on: the behavior's body under the behavior's own
+    /// symbol, and whatever answers in that body's place. A caller holds nothing, so anything
+    /// taking the body's place that did not hold its answer would leave it held by nobody.
+    WhatAnswers,
+    /// The code the answer crosses into, because what gives it is outside every object. Whatever
+    /// answers in a host's place is called by the same code and holds nothing, or the answer
+    /// would be held twice.
+    WhoCalls,
 }
 
 /// What a behavior declares of the relation between what it is given and what it answers, as the

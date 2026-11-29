@@ -280,7 +280,7 @@ library a load of that file would be.
 Before anything else, the runtime asks the library `souther_abi_generation()` and refuses one that
 answers another generation than the one it calls, or none, with `UnsupportedGeneration`. A binding
 says which version of the runtime's surface it was generated for, and refuses to load over a runtime
-that says another (`Souther\Runtime\Binding::PROTOCOL`, 13 at present) with a `\LogicException`
+that says another (`Souther\Runtime\Binding::PROTOCOL`, 14 at present) with a `\LogicException`
 naming both. A binding whose numbering of the library's statuses differs from the declarations it
 loads, or from another binding's that loaded the same library first, is refused the same way.
 

@@ -71,6 +71,14 @@
 /// contract each generation begins from is `generations/<n>.txt`, and `tests/generation.rs` holds
 /// the current one to it.
 ///
+/// `14` is a third question, which neither of the two above asks: what an object owes the others
+/// it is linked with, where no call changes shape and no status changes meaning. An answer of a
+/// behavior that declares something of it is held once ([`HELD_CONTRACT`]), and which object
+/// holds it moved: an object calling another build's behavior that a host implements holds the
+/// answer itself, where it held nothing and nothing else did. An object built before that calls
+/// the same capability the same way and links with one built after, and the answer goes unheld,
+/// so the generation moves to keep the two apart.
+///
 /// Not part of [`type_symbol`]: a declared type's token is data, not a call, and nothing about how
 /// a call is made or what its status means changes what a value of one looks like.
 ///
@@ -215,6 +223,15 @@ pub const GENERATIONS: &[(u32, &str)] = &[
          the row and the answer in external form, and `_b_<behavior>_owed_<row>`, for a row whose \
          answer is owed, writes the answer alone (souther-native-compiler#163)",
     ),
+    (
+        14,
+        "an answer is held to what its behavior declares once, in whichever build's object it came \
+         about or crossed into (`HELD_CONTRACT`): an object calling another build's behavior that \
+         a host implements holds the answer where it crosses in, and what a row stands in with in \
+         the place of a body holds what it answers, each by the rules the declaring build's object \
+         offers under `ensures_symbol`, where neither held anything \
+         (souther-native-compiler#171)",
+    ),
 ];
 
 /// Whether a module's name can stand in a symbol: it carries no `$`, which is what every symbol
@@ -310,10 +327,11 @@ pub fn home_symbol(module: &str, value: &str) -> String {
 /// The symbol what holds a behavior's answer to what the behavior declares is reached by, where
 /// another build's object reaches it.
 ///
-/// A behavior a host implements answers from outside wherever it is called, so every object that
-/// calls it holds the answer where it crosses in. The rules it is held to are the declaring
-/// module's, lowered in that module's object and nowhere else, since a rule may call what the
-/// module keeps to itself; an object of another build reaches them here.
+/// The rules an answer is held to are the declaring module's, lowered in that module's object and
+/// nowhere else, since a rule may call what the module keeps to itself. Whatever else has an
+/// answer of the behavior to hold reaches them here: an object calling a behavior a host
+/// implements, which holds the answer where it crosses in, and a row standing in for a behavior
+/// with a body, which holds what it answers in that body's place.
 ///
 /// `souther<abi>.<module>$ensures$<behavior>`, carrying the ABI generation as [`behavior_symbol`]
 /// does, for the same reason: it is an ordinary call across an object boundary.
@@ -334,6 +352,40 @@ pub fn ensures_symbol(module: &str, behavior: &str) -> String {
     );
     format!("souther{ABI_GENERATION}.{module}$ensures${behavior}")
 }
+
+/// Who holds an answer to what its behavior declares, in the words a generation records.
+///
+/// Nothing here is the shape of a call. An object that held nothing where this says it holds
+/// links with every other object and runs, and hands on an answer nobody held, so what each
+/// object owes the others is recorded as the calls are: a line that changes is a contract an
+/// object built before the change does not keep, and needs the next generation, which is what
+/// stops the two being linked.
+pub const HELD_CONTRACT: &[(&str, &str)] = &[
+    (
+        "once",
+        "every answer of a behavior that declares anything of its answer is held to it once, \
+         however the answer came about",
+    ),
+    (
+        "rules",
+        "defined by the object of the build that declares the behavior and by no other, under \
+         the behavior's ensures symbol",
+    ),
+    (
+        "a-body",
+        "holds its own answer under the behavior's symbol, and whoever calls it holds nothing",
+    ),
+    (
+        "a-host",
+        "what its implementation answers is held by the code it crosses into, in whichever \
+         build's object that code is",
+    ),
+    (
+        "a-stand-in",
+        "what a row stands in with holds what it answers in the place of a body, and nothing in \
+         the place of a host's implementation, which its caller holds",
+    ),
+];
 
 /// The symbol the entry a module publishes for one of its values is reached by.
 ///
@@ -4421,13 +4473,13 @@ mod tests {
     fn a_behavior_is_reached_by_its_module_and_its_name() {
         assert_eq!(
             behavior_symbol("calculation", "add"),
-            "souther13.calculation.add"
+            "souther14.calculation.add"
         );
     }
 
     #[test]
     fn a_dotted_module_keeps_its_dots() {
-        assert_eq!(behavior_symbol("lib.pub", "bill"), "souther13.lib.pub.bill");
+        assert_eq!(behavior_symbol("lib.pub", "bill"), "souther14.lib.pub.bill");
     }
 
     /// What the reading rests on. Were this admitted, `a.b` / `c` and `a` / `b.c` would be spelt
@@ -4467,7 +4519,7 @@ mod tests {
     fn each_row_of_a_behavior_is_its_own_symbol() {
         assert_eq!(
             example_symbol("calculation", "add", 0),
-            "souther13.calculation.add$example$0"
+            "souther14.calculation.add$example$0"
         );
         assert_ne!(
             example_symbol("calculation", "add", 0),
@@ -4482,7 +4534,7 @@ mod tests {
     #[test]
     fn an_entry_and_its_boundary_are_two_symbols() {
         let entry = behavior_symbol("shop", "quote");
-        assert_eq!(boundary_symbol(&entry), "souther13.shop.quote$boundary");
+        assert_eq!(boundary_symbol(&entry), "souther14.shop.quote$boundary");
         assert_ne!(boundary_symbol(&entry), entry);
         assert_ne!(
             boundary_symbol(&example_symbol("shop", "quote", 0)),
@@ -4553,7 +4605,7 @@ mod tests {
     fn a_published_value_is_reached_by_its_module_and_its_name() {
         assert_eq!(
             value_symbol("pricing", "standard"),
-            "souther13.pricing$value$standard"
+            "souther14.pricing$value$standard"
         );
     }
 
@@ -4591,7 +4643,7 @@ mod tests {
     fn a_type_is_built_through_its_module_and_its_name() {
         assert_eq!(
             constructor_symbol("pricing", "Amount"),
-            "souther13.pricing$construct$Amount"
+            "souther14.pricing$construct$Amount"
         );
     }
 
@@ -4611,7 +4663,7 @@ mod tests {
     fn what_decides_a_construction_is_reached_by_the_types_module_and_name() {
         assert_eq!(
             checked_constructor_symbol("pricing", "Amount"),
-            "souther13.pricing$checked$Amount"
+            "souther14.pricing$checked$Amount"
         );
     }
 
@@ -4641,23 +4693,23 @@ mod tests {
     fn a_host_reaches_a_type_under_its_module_and_its_name() {
         assert_eq!(
             host_constructor_symbol("pricing", "Amount"),
-            "souther13_m_pricing_t_Amount_construct"
+            "souther14_m_pricing_t_Amount_construct"
         );
         assert_eq!(
             host_field_symbol("pricing", "Amount", "value"),
-            "souther13_m_pricing_t_Amount_f_value"
+            "souther14_m_pricing_t_Amount_f_value"
         );
         assert_eq!(
             host_case_symbol("pricing", "Result"),
-            "souther13_m_pricing_t_Result_case"
+            "souther14_m_pricing_t_Result_case"
         );
         assert_eq!(
             host_decode_symbol("pricing", "Amount"),
-            "souther13_m_pricing_t_Amount_decode"
+            "souther14_m_pricing_t_Amount_decode"
         );
         assert_eq!(
             host_encode_symbol("pricing", "Amount"),
-            "souther13_m_pricing_t_Amount_encode"
+            "souther14_m_pricing_t_Amount_encode"
         );
     }
 
@@ -4665,15 +4717,15 @@ mod tests {
     fn a_host_reaches_a_behavior_and_a_value_under_their_module() {
         assert_eq!(
             host_behavior_symbol("lib.shop", "quote"),
-            "souther13_m_lib_m_shop_b_quote"
+            "souther14_m_lib_m_shop_b_quote"
         );
         assert_eq!(
             host_value_symbol("lib.shop", "standard"),
-            "souther13_m_lib_m_shop_v_standard"
+            "souther14_m_lib_m_shop_v_standard"
         );
         assert_eq!(
             host_behavior_answer_case_symbol("lib.shop", "find"),
-            "souther13_m_lib_m_shop_b_find_answer_case"
+            "souther14_m_lib_m_shop_b_find_answer_case"
         );
     }
 
@@ -4686,7 +4738,7 @@ mod tests {
                 &HostShape::Leaf(Value),
                 HostListOperation::Construct
             ),
-            "souther13_m_shop_l_value_construct"
+            "souther14_m_shop_l_value_construct"
         );
         assert_eq!(
             host_list_symbol(
@@ -4694,7 +4746,7 @@ mod tests {
                 &HostShape::Option(Box::new(HostShape::Leaf(Int))),
                 HostListOperation::At
             ),
-            "souther13_m_lib_m_shop_l_o_int_at"
+            "souther14_m_lib_m_shop_l_o_int_at"
         );
         assert_eq!(
             host_list_symbol(
@@ -4705,7 +4757,7 @@ mod tests {
                 ]))),
                 HostListOperation::Length
             ),
-            "souther13_m_shop_l_l_t2_int_o_bool_length"
+            "souther14_m_shop_l_l_t2_int_o_bool_length"
         );
     }
 
@@ -4718,11 +4770,11 @@ mod tests {
         };
         assert_eq!(
             host_function_symbol("shop", &function, HostFunctionOperation::Call),
-            "souther13_m_shop_fn_f2_int_string_o_int_call"
+            "souther14_m_shop_fn_f2_int_string_o_int_call"
         );
         assert_eq!(
             host_function_symbol("shop", &function, HostFunctionOperation::Implement),
-            "souther13_m_shop_fn_f2_int_string_o_int_implement"
+            "souther14_m_shop_fn_f2_int_string_o_int_implement"
         );
     }
 
@@ -4806,11 +4858,11 @@ mod tests {
     fn a_name_that_is_not_ascii_letters_and_digits_is_escaped() {
         assert_eq!(
             host_behavior_symbol("shop", "foo_bar"),
-            "souther13_m_shop_b_foo__bar"
+            "souther14_m_shop_b_foo__bar"
         );
         assert_eq!(
             host_behavior_symbol("shop", "数量"),
-            "souther13_m_shop_b__u6570__u91cf_"
+            "souther14_m_shop_b__u6570__u91cf_"
         );
     }
 
@@ -4820,7 +4872,7 @@ mod tests {
     fn a_type_is_read_through_its_module_and_its_name() {
         assert_eq!(
             reader_symbol("pricing", "Amount"),
-            "souther13.pricing$read$Amount"
+            "souther14.pricing$read$Amount"
         );
     }
 

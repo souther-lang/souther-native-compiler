@@ -8,7 +8,6 @@ import souther.bindings.Manifest.Case;
 import souther.bindings.Manifest.Declaration;
 import souther.bindings.Manifest.Function;
 import souther.bindings.Manifest.Parameter;
-import souther.bindings.Manifest.Shape;
 import souther.bindings.Manifest.Type;
 import souther.bindings.Manifest.Word;
 import souther.bindings.NotBindable;
@@ -53,7 +52,7 @@ public final class GoBindings {
      * The protocol of the runtime module this writes for: what its public surface is, as recorded
      * under {@code bindings/go/runtime/protocol}. A test holds it to the runtime's own.
      */
-    static final int RUNTIME_PROTOCOL = 7;
+    static final int RUNTIME_PROTOCOL = 8;
 
     /**
      * The version of Raoh the runtime module asks for, which a package that imports it asks for as
@@ -621,11 +620,9 @@ public final class GoBindings {
     }
 
     /**
-     * One case of a sum as {@code Case} answers it: its variant, what it holds, and which case of
-     * the model it is.
+     * One case of a sum as {@code Case} answers it: its variant and what it holds.
      *
      * @param holds  the Go type of the value of the case, or null where it holds none
-     * @param each   the case, or null for the one every case the model keeps is
      * @param itself whether the case's own type is a value of the sum's cases: a type declared in
      *               the sum's package, which the method of the cases is written on. Any other case
      *               is a type of the sum's, holding its value as {@code Value} where it has one.
