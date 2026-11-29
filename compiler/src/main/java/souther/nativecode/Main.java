@@ -9,6 +9,8 @@ import souther.compiler.CompilationSources.SourceFile;
 import souther.compiler.command.Environment;
 import souther.compiler.command.TargetCommand;
 import souther.compiler.diag.CompileException;
+import souther.compiler.io.Place;
+import souther.compiler.io.WholeFile;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.program.CheckedProgram;
 
@@ -19,14 +21,15 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
+import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * Compiles the sources named on the command line into one object file, or builds them into a
@@ -44,11 +47,16 @@ import java.util.UUID;
  * of the catalog ({@link KnownBindings}), or by its coordinate and digest or its path. Both come to
  * one {@link GeneratorSpec}, and are run the one way {@link Bindings} runs a jar.
  *
- * <p>Each directory is replaced whole by what writes it, and each is a directory of its own: a
- * binding refused after its library was written leaves the new library and the binding that was
- * there before. What a binding would be refused for whatever the manifest says, a name its language
- * will not take or a directory holding what no generation wrote, is refused before the library is
- * built.
+ * <p>Each directory is replaced whole by what writes it, and each is a directory of its own. Every
+ * one of them is written beside where it goes before any is put in place, the library among them,
+ * so a binding refused or failed leaves every directory as it was. They are then put in place one
+ * after another, the library first; a move that fails there leaves those before it replaced, as a
+ * set of renames cannot be one step. What a binding would be refused for whatever the manifest
+ * says, a name its language will not take or a directory holding what no generation wrote, is
+ * refused before the library is built.
+ *
+ * <p>Where each goes is the place its path reaches on the file system ({@link Place}), links and
+ * {@code ..} taken as the system takes them, and not the path's text with {@code ..} dropped.
  */
 public final class Main implements TargetCommand {
 
@@ -210,25 +218,15 @@ public final class Main implements TargetCommand {
     }
 
     /**
-     * Puts {@code written} at {@code into}, whole or not at all: written beside where it goes and
-     * moved there in one step, as a library's directory and a binding's are. Written straight onto
-     * the path, a write that failed part of the way would leave the start of an object where the
-     * last build's whole one was.
+     * Puts {@code written} at the place {@code into} reaches ({@link Place}), whole or not at all
+     * ({@link WholeFile}): written beside where it goes and moved there in one step, as a library's
+     * directory and a binding's are. Written straight onto the path, a write that failed part of
+     * the way would leave the start of an object where the last build's whole one was.
      */
     private static void put(Path into, byte[] written) throws IOException {
-        // A name in a directory, which reading the command held it to.
-        Path whole = into.toAbsolutePath().normalize();
-        Path parent = whole.getParent();
-        Files.createDirectories(parent);
-        Path writing = parent.resolve("." + whole.getFileName() + ".writing-" + UUID.randomUUID());
-        try (Holding held = new Holding()) {
-            held.hold(writing, () -> Files.deleteIfExists(writing));
-            Files.write(writing, written);
-            Files.move(writing, whole, StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
-            // Moved into place, so there is nothing left to let go of.
-            held.handOver();
-        }
+        Path place = Place.fileReachedBy(into);
+        Files.createDirectories(place.getParent());
+        WholeFile.replace(place, written);
     }
 
     /** Where what a command may fetch is read from, asked only once there is a command to run. */
@@ -329,9 +327,9 @@ public final class Main implements TargetCommand {
 
     /**
      * The library and each binding of it asked for. Every generator is loaded and asked its
-     * {@code preflight}, and every directory checked, before the library is built; every binding is
-     * written before any is put in place, so that one refused or failed leaves every directory as it
-     * was. What it holds on the way, each generator loaded and each directory being written, is let
+     * {@code preflight}, and every directory checked, before the library is built; the library and
+     * every binding are written before any is put in place, so that one refused or failed leaves
+     * every directory as it was. What it holds on the way, each generator loaded and each directory being written, is let
      * go of on every way out, whatever was thrown: a generator closed, and a directory not put in
      * place dropped.
      */
@@ -362,9 +360,14 @@ public final class Main implements TargetCommand {
             for (Path object : library.alongside()) {
                 alongside.add(Files.readAllBytes(object));
             }
+            // The driver writes the library into a directory of this command's, beside where it
+            // goes, and the library is put in place with the bindings and not before them.
+            StagedDirectory libraryStaged = StagedDirectory.beside(
+                    Place.fileReachedBy(library.into()));
+            held.hold(libraryStaged, libraryStaged::abandon);
             NativeCompiler.Library built = NativeCompiler.library(
-                    command.checked(read), alongside, library.into(), driver, environment);
-            out.println("wrote the library " + library.into() + " from " + sources(read));
+                    command.checked(read), alongside, libraryStaged.staging(), driver, environment);
+            replaceableBy(libraryStaged.target(), built);
             BindingInput input = new BindingInput(ManifestReader.read(built.manifest()),
                     Declarations.at(built.declarations()));
             List<BindingDirectory> staged = new ArrayList<>();
@@ -383,12 +386,40 @@ public final class Main implements TargetCommand {
                     return REFUSED;
                 }
             }
+            libraryStaged.commit(held);
+            out.println("wrote the library " + library.into() + " from " + sources(read));
             for (int at = 0; at < staged.size(); at++) {
                 staged.get(at).commit(held);
                 out.println("wrote the binding " + library.bindings().get(at).into() + " with "
                         + generators.get(at).named());
             }
             return WROTE_IT;
+        }
+    }
+
+    /**
+     * Refuses {@code target} where it holds anything but what {@code built} is, the files the driver
+     * said it wrote: a library replaces the directory it is written to whole, and a directory
+     * holding anything else is refused rather than deleted, as the driver refuses one.
+     */
+    private static void replaceableBy(Path target, NativeCompiler.Library built)
+            throws IOException {
+        if (!Files.exists(target)) {
+            return;
+        }
+        Set<String> owned = new HashSet<>();
+        for (Path file : List.of(built.object(), built.header(), built.declarations(),
+                built.manifest(), built.library())) {
+            owned.add(file.getFileName().toString());
+        }
+        try (Stream<Path> held = Files.list(target)) {
+            for (Path entry : held.toList()) {
+                String name = entry.getFileName().toString();
+                if (!owned.contains(name)) {
+                    throw new IOException(target + " holds " + name + ", which no build writes,"
+                            + " and a build replaces the directory it is written to whole");
+                }
+            }
         }
     }
 
@@ -474,9 +505,9 @@ public final class Main implements TargetCommand {
                     return new Command(new Output.Usage(), List.of(), List.of(), false);
                 }
                 case "-o" -> object = once(held, object,
-                        written(held, valueOf(args, ++at, held), environment));
+                        environment.path(valueOf(args, ++at, held)));
                 case "--library" -> library = once(held, library,
-                        written(held, valueOf(args, ++at, held), environment));
+                        environment.path(valueOf(args, ++at, held)));
                 case "-cp", "--class-path" -> {
                     for (String entry : valueOf(args, ++at, held).split(File.pathSeparator)) {
                         if (!entry.isBlank()) {
@@ -497,8 +528,8 @@ public final class Main implements TargetCommand {
                             .anyMatch(before -> before.asked().equals(standard))) {
                         throw new NotACommand(held + " " + generator + " is named twice");
                     }
-                    named.add(new Named(asking, written(held + " " + generator,
-                            valueOf(args, ++at, held + " " + generator), environment),
+                    named.add(new Named(asking,
+                            environment.path(valueOf(args, ++at, held + " " + generator)),
                             new LinkedHashMap<>()));
                 }
                 case "--binding-option" -> {
@@ -559,6 +590,7 @@ public final class Main implements TargetCommand {
             if (object == null) {
                 throw new NotACommand("-o <object> or --library <dir> says what to write; name one");
             }
+            placed(List.of("-o"), List.of(object));
             return new Command(new Output.ObjectFile(object), List.copyOf(sources),
                     List.copyOf(classPath), offline);
         }
@@ -572,18 +604,44 @@ public final class Main implements TargetCommand {
             directories.add(binding.option());
             placed.add(binding.into());
         }
-        for (int one = 0; one < placed.size(); one++) {
-            for (int other = one + 1; other < placed.size(); other++) {
-                if (within(placed.get(one), placed.get(other))
-                        || within(placed.get(other), placed.get(one))) {
-                    throw new NotACommand(directories.get(other) + " and "
-                            + directories.get(one) + " are each replaced whole, so"
-                            + " neither can hold the other");
+        placed(directories, placed);
+        return new Command(new Output.Library(library, alongside, bindings),
+                List.copyOf(sources), List.copyOf(classPath), offline);
+    }
+
+    /**
+     * Holds what a command writes, each path {@code into} the option of the same index names, to
+     * where it is on the file system ({@link Place}): each a name in a directory, and none holding
+     * another, since each is replaced whole. Asked of the places and not of how the paths are
+     * spelled, so a path reached through a link is within the directory the link leads into, and a
+     * {@code ..} after a link is where the system takes it. The paths are handed on as they were
+     * read, which is how a line says what it wrote, and each thing that writes asks for its place
+     * again.
+     *
+     * <p>Everything written is written beside where it goes and moved there, so what it is written
+     * to has a directory it stands in and a name of its own; the root of a file system has neither,
+     * and is a command written wrong, said here, where every path that is written to is read, and
+     * not found out by each thing that writes one.
+     */
+    private static void placed(List<String> options, List<Path> into) throws NotACommand {
+        List<Path> places = new ArrayList<>();
+        for (int at = 0; at < into.size(); at++) {
+            try {
+                places.add(Place.fileReachedBy(into.get(at)));
+            } catch (IOException e) {
+                throw new NotACommand(options.get(at) + " names " + into.get(at)
+                        + ", which is no place to write to: " + Said.why(e));
+            }
+        }
+        for (int one = 0; one < places.size(); one++) {
+            for (int other = one + 1; other < places.size(); other++) {
+                if (places.get(one).startsWith(places.get(other))
+                        || places.get(other).startsWith(places.get(one))) {
+                    throw new NotACommand(options.get(other) + " and " + options.get(one)
+                            + " are each replaced whole, so neither can hold the other");
                 }
             }
         }
-        return new Command(new Output.Library(library, alongside, bindings),
-                List.copyOf(sources), List.copyOf(classPath), offline);
     }
 
     /** A {@code --binding} as read so far: its options are added to as the command line goes on. */
@@ -597,36 +655,11 @@ public final class Main implements TargetCommand {
         return args[at];
     }
 
-    /**
-     * Where {@code option} says something is written, as {@code environment} reads the path
-     * {@code named}: whole, with nothing in it to work out, and a name in a directory. Everything
-     * written is written beside where it goes and moved there, so what it is written to has a
-     * directory it stands in and a name of its own; the root of a file system has neither, and is
-     * a command written wrong, said here, where every path that is written to is read, and not
-     * found out by each thing that writes one.
-     */
-    private static Path written(String option, String named, Environment environment)
-            throws NotACommand {
-        Path into = environment.path(named);
-        // Asked of the path worked out whole, and the path handed on as it was read: `out/..`
-        // and `.` name a directory by a path that still has a last part.
-        Path whole = into.toAbsolutePath().normalize();
-        if (whole.getParent() == null || whole.getFileName() == null) {
-            throw new NotACommand(option + " names " + named + ", which is no place to write"
-                    + " to: it has no name in a directory");
-        }
-        return into;
-    }
-
     private static <T> T once(String option, T before, T now) throws NotACommand {
         if (before != null) {
             throw new NotACommand(option + " is named twice");
         }
         return now;
-    }
-
-    private static boolean within(Path inner, Path outer) {
-        return inner.toAbsolutePath().normalize().startsWith(outer.toAbsolutePath().normalize());
     }
 
     private static String sources(CompilationSources read) {

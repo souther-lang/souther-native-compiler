@@ -74,8 +74,9 @@ class TheCommandFindsABindingThroughItsGeneratorTest {
     }
 
     /**
-     * A generator refusing, or failing, after another has written its binding changes no directory:
-     * every binding is written before any is put in place, and what was there stays.
+     * A generator refusing, or failing, after another has written its binding changes no directory,
+     * the library's among them: the library and every binding are written before any is put in
+     * place, and what was there stays.
      */
     @Test
     void aBindingRefusedOrFailedLeavesEveryDirectoryAsItWas(@TempDir Path into) throws Exception {
@@ -99,10 +100,11 @@ class TheCommandFindsABindingThroughItsGeneratorTest {
             assertThat(out.resolve("before.txt")).exists();
             assertThat(out.resolve("generated.txt")).doesNotExist();
             assertThat(into.resolve("second")).doesNotExist();
+            assertThat(into.resolve("native")).doesNotExist();
             try (var beside = Files.list(into)) {
                 assertThat(beside.map(it -> it.getFileName().toString()))
                         .as("nothing written is left beside them")
-                        .containsExactlyInAnyOrder("jars", "model", "native", "out");
+                        .containsExactlyInAnyOrder("jars", "model", "out");
             }
         }
     }

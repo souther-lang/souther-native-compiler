@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,6 +15,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * The command line builds what a host is handed, a library and the bindings of it, as the API does
@@ -56,6 +58,29 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
         assertThat(ran.ended()).as(ran.said()).isZero();
         assertThat(into.resolve("native").resolve("souther.h")).exists();
         assertThat(into.resolve("php")).doesNotExist();
+    }
+
+    /**
+     * A path is written where the system takes it: a {@code ..} after a link steps out of where the
+     * link leads, and the file its text would name with the {@code ..} dropped is left as it was.
+     */
+    @Test
+    void anObjectIsWrittenWhereTheSystemTakesItsPath(@TempDir Path into) throws Exception {
+        Path model = sources(into, Map.of("money.sou", MONEY));
+        Path work = Files.createDirectories(into.resolve("work"));
+        Path other = Files.createDirectories(into.resolve("other/x"));
+        try {
+            Files.createSymbolicLink(work.resolve("link"), other);
+        } catch (UnsupportedOperationException | IOException e) {
+            assumeTrue(false, "symbolic links cannot be made here: " + e);
+        }
+        Path unnamed = Files.writeString(work.resolve("m.o"), "not named");
+
+        Ran ran = run("-o", work.resolve("link/../m.o").toString(), model.toString());
+
+        assertThat(ran.ended()).as(ran.said()).isZero();
+        assertThat(into.resolve("other/m.o")).isNotEmptyFile();
+        assertThat(unnamed).hasContent("not named");
     }
 
     @Test

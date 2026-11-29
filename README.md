@@ -88,9 +88,11 @@ everything, 1 where the build is refused (a compile error, what this backend doe
 name from the model a binding's language will not take, or a generator that failed), and 2 where the
 command is refused.
 
-Each directory is replaced whole, and each is its own. A binding's directory is written beside where
-it goes and put in place only once every binding asked for has been written, so a binding refused
-for a name in the model leaves the new library and every binding that was there before. A namespace
+Each directory is replaced whole, and each is its own. The library's directory and each binding's
+are written beside where they go and put in place only once the library and every binding asked for
+have been written, so a binding refused for a name in the model leaves the library and every
+binding that was there before. Where each goes is where the system takes its path: a `..` after a
+link steps out of the directory the link leads to, as it does for any other command. A namespace
 PHP will not take, a crate name Cargo will not take, an import path Go will not take, or a binding
 directory holding what no binding of that language wrote, is refused before the library is built.
 

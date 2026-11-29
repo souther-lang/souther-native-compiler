@@ -1,6 +1,7 @@
 package souther.nativecode;
 
 import souther.compiler.command.Environment;
+import souther.compiler.io.Place;
 import souther.compiler.program.CheckedProgram;
 import souther.nativecode.transport.ProgramWriter;
 
@@ -195,8 +196,10 @@ public final class NativeCompiler {
         try (Holding held = Holding.saying(environment.err())) {
             Path handed = Files.createTempDirectory("souther-native-alongside");
             held.hold(handed, () -> NativeBundle.delete(handed));
+            // The place the path reaches, so the driver is handed a name in a directory with no
+            // link or `..` in it to be read otherwise.
             List<String> arguments = new ArrayList<>(
-                    List.of("--library", into.toAbsolutePath().toString()));
+                    List.of("--library", Place.fileReachedBy(into).toString()));
             for (int at = 0; at < alongside.size(); at++) {
                 Path object = handed.resolve(at + ".o");
                 Files.write(object, alongside.get(at));
