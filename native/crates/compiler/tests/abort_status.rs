@@ -25,7 +25,15 @@ fn the_fixture_the_java_harness_is_held_to_is_what_native_status_answers_today()
         written.push_str(&format!("\"{}\":{}", kind.spelt(), native_status(*kind)));
     }
     written.push('}');
-    assert_eq!(FIXTURE.trim(), written);
+    assert_eq!(
+        FIXTURE.trim(),
+        written,
+        "a language abort is answered as another number than the fixture has. An object built \
+         before the change hands the old number to one built after it, which reads it as the new \
+         one, so a number that moved needs the next ABI generation (`GENERATIONS` in the abi \
+         crate, whose `BETWEEN_OBJECTS` says the numbers are one generation's) and not only a \
+         new fixture; a kind added under a number of its own does not"
+    );
 }
 
 /// Every reason a computation ends is its own number, and none is `ANSWERED` or one the `abi` crate

@@ -1,5 +1,14 @@
 generation 14
 answers [0, 2147483647]
+between abort-numbers: the number a language abort is answered as is the driver's to give, the same in every object of a generation
+between behavior: called with what it was constructed with, each value it takes and room for the answer, and answers a status
+between checked-constructor: as the constructor, with room for which clause did not hold after the room for the value
+between constructor: called with each field in the order the declaration states them and room for the value, and answers a status
+between invariants: a value of a type with clauses is made by the object of the build that declares the type, and laid out by no other
+between requirements: a slot for the capability of each behavior required, in the order the checker answers them, and null where nothing is required
+between rules: called with each value the behavior takes and the answer, answers a status and writes nothing
+between status: one that is not ANSWERED is handed on as it was answered by every object it passes through, FAKE_NO_OUTPUT among them
+between value-entry: called with room for the answer alone, and answers a status
 case CaseCrossing { case: "Bool", make: RuntimeFunction { name: "souther_case_bool_make", takes: [Given(Bool)], answers: Some(Value) }, read: Some(RuntimeFunction { name: "souther_case_bool_read", takes: [Given(Value), Room(Bool)], answers: Some(Bool) }) }
 case CaseCrossing { case: "Date", make: RuntimeFunction { name: "souther_case_date_make", takes: [Given(Date)], answers: Some(Value) }, read: Some(RuntimeFunction { name: "souther_case_date_read", takes: [Given(Value), Room(Date)], answers: Some(Bool) }) }
 case CaseCrossing { case: "DateTime", make: RuntimeFunction { name: "souther_case_datetime_make", takes: [Given(DateTime)], answers: Some(Value) }, read: Some(RuntimeFunction { name: "souther_case_datetime_read", takes: [Given(Value), Room(DateTime)], answers: Some(Bool) }) }

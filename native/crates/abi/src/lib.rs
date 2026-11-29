@@ -353,6 +353,62 @@ pub fn ensures_symbol(module: &str, behavior: &str) -> String {
     format!("souther{ABI_GENERATION}.{module}$ensures${behavior}")
 }
 
+/// What one generated object calls of another, and what each is trusted with, in the words a
+/// generation records.
+///
+/// The functions generated code calls in the runtime and the ones a host calls are recorded as
+/// the tables they are emitted from. What two objects of different builds call of one another is
+/// worked out in the driver from the program each was built from, and has no table: a symbol's
+/// name carries the generation, so a name that moves is an undefined symbol, but a function
+/// called another way under the same name links, and a duty that moves from one object to
+/// another changes no call at all. So each is said here, where a change to it is a line that
+/// moved.
+pub const BETWEEN_OBJECTS: &[(&str, &str)] = &[
+    (
+        "behavior",
+        "called with what it was constructed with, each value it takes and room for the answer, \
+         and answers a status",
+    ),
+    (
+        "rules",
+        "called with each value the behavior takes and the answer, answers a status and writes \
+         nothing",
+    ),
+    (
+        "constructor",
+        "called with each field in the order the declaration states them and room for the \
+         value, and answers a status",
+    ),
+    (
+        "checked-constructor",
+        "as the constructor, with room for which clause did not hold after the room for the value",
+    ),
+    (
+        "value-entry",
+        "called with room for the answer alone, and answers a status",
+    ),
+    (
+        "requirements",
+        "a slot for the capability of each behavior required, in the order the checker answers \
+         them, and null where nothing is required",
+    ),
+    (
+        "status",
+        "one that is not ANSWERED is handed on as it was answered by every object it passes \
+         through, FAKE_NO_OUTPUT among them",
+    ),
+    (
+        "invariants",
+        "a value of a type with clauses is made by the object of the build that declares the \
+         type, and laid out by no other",
+    ),
+    (
+        "abort-numbers",
+        "the number a language abort is answered as is the driver's to give, the same in every \
+         object of a generation",
+    ),
+];
+
 /// Who holds an answer to what its behavior declares, in the words a generation records.
 ///
 /// Nothing here is the shape of a call. An object that held nothing where this says it holds
