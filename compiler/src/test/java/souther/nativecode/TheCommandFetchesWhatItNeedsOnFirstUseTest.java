@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
+import java.util.zip.Deflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -107,6 +108,19 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
         Map<String, String> serveTheDriverThisBuildMade() throws Exception {
             files.put(bundleAt(), BUILT.bundle());
             return Map.of(ReleaseChecksums.bundle(NativeBundle.platform()), BUILT.sha256());
+        }
+
+        /**
+         * Serves everything a release publishes, as this build made it: the generator's jar, and a
+         * bundle of the driver with the runtime it links a library with. For the one test that
+         * takes a release from nothing kept to a finished library.
+         */
+        Map<String, String> serveTheReleaseThisBuildMade() throws Exception {
+            byte[] jar = jar();
+            files.put(JAR, jar);
+            files.put(bundleAt(), RELEASED.bundle());
+            return Map.of(ReleaseChecksums.generator("php"), Fetching.sha256(jar),
+                    ReleaseChecksums.bundle(NativeBundle.platform()), RELEASED.sha256());
         }
 
         @Override
@@ -649,6 +663,31 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
         }
     }
 
+    /**
+     * A release's first run, from nothing kept to a library and its binding: the generator's jar
+     * and the driver's bundle are each fetched once, held to the checksum the release carries, and
+     * what is built is built by them. Every other test here stops at the part it asks about; this
+     * is the one that holds the parts to working when each hands on to the next.
+     */
+    @Test
+    void aReleasesFirstRunFetchesWhatItNeedsAndBuildsALibraryAndItsBinding(@TempDir Path into)
+            throws Exception {
+        try (Served served = new Served()) {
+            Fetching fetching = fetching(served, into.resolve("cache"), VERSION,
+                    served.serveTheReleaseThisBuildMade());
+
+            Ran first = build(into, "first", fetching);
+
+            assertThat(first.ended()).as(first.said()).isZero();
+            assertThat(into.resolve("first/native/souther.json")).isNotEmptyFile();
+            assertThat(into.resolve("first/out/fetched.txt"))
+                    .hasContent("written by a fetched generator");
+            assertThat(served.asked).as("each fetched once, and nothing beside")
+                    .containsOnlyKeys(JAR, bundleAt()).containsEntry(JAR, 1)
+                    .containsEntry(bundleAt(), 1);
+        }
+    }
+
     private static List<Path> copies(Path temporary) throws IOException {
         try (Stream<Path> held = Files.list(temporary)) {
             return held.filter(it -> it.getFileName().toString().startsWith("souther-generator-"))
@@ -757,6 +796,9 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
     private static byte[] zip(Map<String, byte[]> files) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            // Nothing asked here turns on how small a bundle is, and packing the runtime's archive
+            // down is most of what a test serving one would spend.
+            zip.setLevel(Deflater.NO_COMPRESSION);
             for (Map.Entry<String, byte[]> each : files.entrySet()) {
                 zip.putNextEntry(new ZipEntry(each.getKey()));
                 zip.write(each.getValue());
@@ -771,19 +813,32 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
      * runtime archive beside it stands in for the one a release holds: a driver writing an object
      * links nothing, and the archive is most of a bundle's bytes, hashed and unpacked each time.
      */
-    private static final Bundled BUILT = new Bundled();
+    private static final Bundled BUILT = new Bundled(false);
+
+    /** The same driver with the runtime this build made beside it, which linking a library reads. */
+    private static final Bundled RELEASED = new Bundled(true);
 
     private static final class Bundled {
+        private final boolean withTheRuntime;
         private byte[] bundle;
         private String sha256;
 
+        Bundled(boolean withTheRuntime) {
+            this.withTheRuntime = withTheRuntime;
+        }
+
         synchronized byte[] bundle() throws IOException {
             if (bundle == null) {
+                Path built = Repository.file("native", "target", "debug");
                 Map<String, byte[]> files = new LinkedHashMap<>();
-                files.put(NativeBundle.DRIVER, Files.readAllBytes(
-                        Repository.file("native", "target", "debug", NativeBundle.DRIVER)));
-                files.put(NativeBundle.ARCHIVE, bytes("archive"));
-                files.put(NativeBundle.REQUIREMENTS, bytes("-lm\n"));
+                files.put(NativeBundle.DRIVER,
+                        Files.readAllBytes(built.resolve(NativeBundle.DRIVER)));
+                files.put(NativeBundle.ARCHIVE, withTheRuntime
+                        ? Files.readAllBytes(built.resolve(NativeBundle.ARCHIVE))
+                        : bytes("archive"));
+                files.put(NativeBundle.REQUIREMENTS, withTheRuntime
+                        ? Files.readAllBytes(built.resolve(NativeBundle.REQUIREMENTS))
+                        : bytes("-lm\n"));
                 bundle = zip(files);
             }
             return bundle;

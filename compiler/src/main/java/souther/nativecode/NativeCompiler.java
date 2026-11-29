@@ -52,10 +52,21 @@ public final class NativeCompiler {
     }
 
     /**
-     * As {@link #compile(CheckedProgram)}, handed to {@code driver}, which is started as
-     * {@code environment} says a process a run starts is: in its directory, with its variables.
+     * As {@link #compile(CheckedProgram)}, handed to {@code driver} and not to the one
+     * {@link #DRIVER_PROPERTY} names: for a caller that chose its driver itself.
      */
-    public static byte[] compile(CheckedProgram program, Path driver, Environment environment)
+    public static byte[] compile(CheckedProgram program, Path driver)
+            throws IOException, InterruptedException {
+        return compile(program, driver, Environment.ofThisProcess());
+    }
+
+    /**
+     * As {@link #compile(CheckedProgram, Path)}, for the command, which is run in an environment
+     * it was given: the driver is started as that environment says a process a run starts is, in
+     * its directory, with its variables. What this class offers anyone else is a caller's own
+     * process, and no environment is theirs to hand over.
+     */
+    static byte[] compile(CheckedProgram program, Path driver, Environment environment)
             throws IOException, InterruptedException {
         return run(ProgramWriter.written(program), List.of(), driver, environment);
     }
@@ -105,11 +116,11 @@ public final class NativeCompiler {
     }
 
     /**
-     * As {@link #library(CheckedProgram, List, Path, Path)}, for a caller that is itself run in an
-     * environment it was given, as the command is: the driver is started in that environment's
-     * directory, with its variables.
+     * As {@link #library(CheckedProgram, List, Path, Path)}, for the command, as
+     * {@link #compile(CheckedProgram, Path, Environment)} is: the driver is started in that
+     * environment's directory, with its variables.
      */
-    public static Library library(CheckedProgram program, List<byte[]> alongside, Path into,
+    static Library library(CheckedProgram program, List<byte[]> alongside, Path into,
                                   Path driver, Environment environment)
             throws IOException, InterruptedException {
         return library(ProgramWriter.written(program), alongside, into, driver, environment);

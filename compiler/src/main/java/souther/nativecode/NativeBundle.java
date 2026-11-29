@@ -65,7 +65,16 @@ final class NativeBundle {
     private NativeBundle() {
     }
 
-    /** The name of the platform this runs on, as a bundle is named for it. */
+    /**
+     * The name of the platform this runs on, as a bundle is named for it.
+     *
+     * <p>Asked of the JVM and not of the environment a command is run in. An environment says what
+     * a run was asked with: its directory, its variables, the properties it was given. Which
+     * machine starts the driver is not among what a run is asked with, since the driver is a
+     * program this JVM starts and runs on whatever this JVM runs on, and an environment naming
+     * another system would have the driver of a machine that is not here fetched and started. It is
+     * the one thing the backend reads of its process past its environment.
+     */
     static String platform() throws NotFetched {
         return platform(System.getProperty("os.name"), System.getProperty("os.arch"));
     }

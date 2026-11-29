@@ -115,13 +115,17 @@ class TheBackendJarIsWhatSoutherCompileRunsForTheNativeTargetTest {
      * read with is the one above it. A clone's build is not a release, so the generator's jar is
      * named to it, among the properties of the environment it is run in.
      *
-     * <p>The command is run as far as a generator answering it, and no further: a binding asked for
-     * without the option its generator wants is refused by that generator, which the command has
-     * by then loaded against the jar's API and asked. What a library and a binding are built into
-     * is the same under any loader, and is what the launcher's own test asks.
+     * <p>The command is run to the end, to a library and a binding of it. What it links and loads
+     * on the way is not all linked when the command is made: the program is checked and written
+     * for the driver, the manifest the driver wrote is read back, and a generator is loaded
+     * against the jar's API and handed it, each reaching classes and resources for the first time
+     * where it runs. A jar missing one of them, or finding one above it that is not the one it was
+     * built with, fails there and nowhere before. What is written is named beside the environment's
+     * directory, which is not the JVM's, so it is there only if the command took its place from
+     * what it was handed.
      */
     @Test
-    void theJarLoadedBesideSouthersCompilerRunsItsCommandAsFarAsAGenerator(@TempDir Path directory)
+    void theJarLoadedBesideSouthersCompilerBuildsALibraryAndItsBinding(@TempDir Path directory)
             throws Exception {
         Path sources = Files.createDirectories(directory.resolve("src"));
         Files.writeString(sources.resolve("money.sou"), MONEY);
@@ -151,17 +155,17 @@ class TheBackendJarIsWhatSoutherCompileRunsForTheNativeTargetTest {
                 assertThat(loader.loadClass(Compiler.class.getName())).as("Souther's compiler")
                         .isSameAs(Compiler.class);
 
-                ended = command.run(List.of("--library", "out/native", "--binding", "rust",
-                        "out/rust", "src"), environment);
+                ended = command.run(List.of("--library", "out/native", "--binding", "php",
+                        "out/php", "--binding-option", "namespace=Acme\\Shop", "src"),
+                        environment);
             } finally {
                 thread.setContextClassLoader(before);
             }
 
-            assertThat(printed.toString(StandardCharsets.UTF_8)).as("what the generator said")
-                    .contains("the Rust binding wants the option crate");
-            assertThat(ended).isEqualTo(2);
+            assertThat(ended).as(printed.toString(StandardCharsets.UTF_8)).isZero();
         }
-        assertThat(directory.resolve("out")).doesNotExist();
+        assertThat(directory.resolve("out/native/souther.json")).isNotEmptyFile();
+        assertThat(directory.resolve("out/php/Shop/Money/Behaviors.php")).isNotEmptyFile();
     }
 
     /**
