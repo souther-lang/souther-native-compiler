@@ -137,6 +137,13 @@ them has fields a host reads or writes. A host takes room of that size, hands it
 function that fills it, and keeps it for as long as what it stands for may be called; nothing is
 copied out of it and nothing is registered anywhere.
 
+Only those functions fill it. A capability is what `_bind` or `_implement` wrote, and what a host
+hands where a behavior requires one is the address of such a capability and nothing a host put
+together itself. What the library holds an implementation's answer to, the statuses it may answer
+and what the behavior declares of its answer, is held by the code those functions put in the
+capability and by the code that calls through it, each trusting the other to be there; room a host
+wrote into by hand has neither, and the library does not look for it.
+
 ## What a host calls for a module
 
 A host calls a function by a C identifier. The symbols one object built here calls in another carry
@@ -312,6 +319,17 @@ object carries its own surface in a section of its own, and the declarations, th
 export list are written from what the objects carry. A module two of them carry is refused, and so
 is an object that carries none, and a program missing a build it reaches is refused when it is
 linked rather than when a host loads it.
+
+What is not checked is that an object handed over with `--with` was built from the modules the
+program was checked against on `-cp`. The two are read apart: the class path says what the other
+build declares, and the object is what answers for it. An object of the same ABI generation built
+from an earlier or a later form of those modules links, and the program then runs against
+declarations it was not compiled for. What a behavior declares of its answer is the plainest case:
+a caller compiled before another build's host-implemented behavior gained an `ensures` holds
+nothing, and links with the object of the build that now declares one. So every object of a library
+is built from the same sources the others were checked against, and a build that changes is
+followed by a rebuild of each build that imports it, which is the build's to see to until an object
+says what it was built from and against.
 
 ## Loading a library
 

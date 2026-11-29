@@ -672,12 +672,18 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
                 crosses_objects(target)?;
                 None
             }
-            // Named and not defined: another build's object defines it. One a host implements is
-            // reached through a capability, as it is in the build that declares it.
-            Defined::Elsewhere if target.is == transport::Answers::Injected => None,
+            // Named and not defined: another build's object defines it, and what it takes and
+            // answers crosses to that object whichever way it is reached, so that is asked of it
+            // here, where it is known to be another build's, and of nothing that follows from it.
+            // One a host implements is reached through a capability, as it is in the build that
+            // declares it, and has no symbol.
             Defined::Elsewhere => {
                 crosses_objects(target)?;
-                Some(Linkage::Import)
+                if target.is == transport::Answers::Injected {
+                    None
+                } else {
+                    Some(Linkage::Import)
+                }
             }
             Defined::Nowhere => {
                 return Err(not_lowered(format!(
@@ -734,7 +740,6 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
             // The same, of a behavior another build declares: that build's object defines the
             // rules, and this one calls them at its own crossings.
             Ensures::CrossingElsewhere => {
-                crosses_objects(target)?;
                 let rules = accepted(module.declare_function(
                     &ensures_symbol(&target.module, &target.name),
                     Linkage::Import,

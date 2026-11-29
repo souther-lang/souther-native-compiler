@@ -32,14 +32,16 @@ class AbortStatusNumbersAgreeAcrossTheDriverAndTheHarnessTest {
      * The document {@code native/crates/compiler/tests/abort_status.rs} is held to. Read here
      * rather than described again, for the reason every other fixture this project checks in is.
      */
+    private static final String RECORD = "abort-status-abi" + ManifestReader.ABI + ".json";
+
     private static final Path FIXTURE =
-            Repository.file("native", "crates", "compiler", "tests", "abort-status-abi4.json");
+            Repository.file("native", "crates", "compiler", "tests", RECORD);
 
     @Test
     void everyStatusTheDriverAnswersIsReadBackAsTheAbortKindItNames() throws IOException {
         Map<String, Integer> written = parsed(Files.readString(FIXTURE, StandardCharsets.UTF_8));
 
-        assertThat(written).as("abort-status-abi4.json").hasSize(AbortKind.values().length);
+        assertThat(written).as(RECORD).hasSize(AbortKind.values().length);
         for (Map.Entry<String, Integer> entry : written.entrySet()) {
             AbortKind expected = AbortKind.valueOf(entry.getKey());
             assertThat(Running.abortKindOf(entry.getValue()))

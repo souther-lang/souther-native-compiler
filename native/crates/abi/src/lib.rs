@@ -32,8 +32,9 @@
 ///   objects built by drivers whose `native_status` disagrees about what `4` is are exactly as
 ///   incompatible as two objects with different calling conventions; they just still link, because
 ///   nothing about the *shape* of the call changed. A renumbering there bumps this the same as a
-///   calling-convention change does — see `abort-status-abi4.json` in the driver crate's own
-///   tests, named for the generation it is a fixture of.
+///   calling-convention change does — the driver crate keeps the numbers of each generation in
+///   `tests/abort-status-abi<n>.json`, read by this number, and its test refuses a number that
+///   moved under the generation that recorded it.
 ///
 /// `3` is `souther-native-compiler#46`, both at once. A behavior with no body that declares
 /// nothing to depend on is answered by whatever a host registered for it on the calling thread,
@@ -363,6 +364,13 @@ pub fn ensures_symbol(module: &str, behavior: &str) -> String {
 /// called another way under the same name links, and a duty that moves from one object to
 /// another changes no call at all. So each is said here, where a change to it is a line that
 /// moved.
+///
+/// These lines are words about the driver and are not read off it, as the tables are: the driver
+/// changing while a line stands is not seen here. What holds the driver to them is its own tests
+/// of what the objects it writes do, of who holds an answer among them, and the record of the
+/// numbers a language abort is answered as, which the driver keeps for each generation. What a
+/// line here gives is the place a change to the contract is written down and the generation
+/// asked to move, and no more than that.
 pub const BETWEEN_OBJECTS: &[(&str, &str)] = &[
     (
         "behavior",
