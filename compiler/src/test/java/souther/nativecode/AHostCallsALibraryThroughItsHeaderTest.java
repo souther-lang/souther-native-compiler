@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -240,7 +239,10 @@ class AHostCallsALibraryThroughItsHeaderTest {
                 souther@_m_shop_l_value_construct(2, both, &lines);
                 souther_list refused = NULL;
                 uint8_t counted_off = souther@_m_shop_l_value_construct(-1, both, &refused);
-                printf("refused: %u %d\\n", counted_off, refused == NULL);
+                uint8_t past_holds =
+                        souther@_m_shop_l_value_construct(INT64_C(2147483648), both, &refused);
+                uint8_t nowhere = souther@_m_shop_l_value_construct(2, NULL, &refused);
+                printf("refused: %u %u %u %d\\n", counted_off, past_holds, nowhere, refused == NULL);
                 souther_value second = NULL;
                 uint8_t inside = souther@_m_shop_l_value_at(lines, 1, &second);
                 souther_value past = NULL;
@@ -458,7 +460,9 @@ class AHostCallsALibraryThroughItsHeaderTest {
             $ffi->souther@_m_shop_l_value_construct(2, $both, FFI::addr($lines));
             $refused = $ffi->new("souther_list");
             $below = $ffi->souther@_m_shop_l_value_construct(-1, $both, FFI::addr($refused));
-            echo "refused: $below ", (int) FFI::isNull($refused), "\n";
+            $pastHolds = $ffi->souther@_m_shop_l_value_construct(2147483648, $both, FFI::addr($refused));
+            $nowhere = $ffi->souther@_m_shop_l_value_construct(2, null, FFI::addr($refused));
+            echo "refused: $below $pastHolds $nowhere ", (int) FFI::isNull($refused), "\n";
             $second = $ffi->new("souther_value");
             $inside = $ffi->souther@_m_shop_l_value_at($lines, 1, FFI::addr($second));
             $past = $ffi->new("souther_value");
@@ -575,7 +579,7 @@ class AHostCallsALibraryThroughItsHeaderTest {
             settled: status 0, case 3, amount 4, owing 0 4
             charged: status 0, case 0, status 0, case 1
             counted: status 0, case 1, quantity 5, status 0, case 0, made case 1 quantity 7, none read 0 9
-            refused: 0 1
+            refused: 0 0 0 1
             lines: length 2, at 1 1 quantity 2, at 2 0, at -1 0, untouched 1, counted 0 2, doubled 0 2
             basket: status 0, notes 0 1 1 gift wrap, group 1 1, written {"lines":[{"price":3,"quantity":2,"note":"gift wrap"},{"price":3,"quantity":2,"note":"gift wrap"}],"notes":[null,"gift wrap"],"groups":[[1],[]]}
             pair: status 0, 3 1, deep: status 0, 1 0 1

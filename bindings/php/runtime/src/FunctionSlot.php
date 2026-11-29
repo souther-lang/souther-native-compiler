@@ -91,10 +91,9 @@ final class FunctionSlot
                 ?? throw new InjectionProtocolViolation(
                     'the library called a function value whose run has ended');
             ($this->adapter)($this->library->current(), $closure, $handed);
-            return $this->library->status('ANSWERED');
+            return $this->library->answeredStatus();
         } catch (\Throwable $thrown) {
-            Pending::keep($thrown);
-            return $this->library->status('HOST_EXCEPTION');
+            return $this->library->kept($thrown);
         }
     }
 }

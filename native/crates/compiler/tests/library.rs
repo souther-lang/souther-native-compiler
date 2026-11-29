@@ -326,6 +326,13 @@ static souther_status nesting(void *by, int64_t a, int64_t *out) {
     return SOUTHER_ANSWERED;
 }
 
+/* Tries to close the scope the run calling it is in, which is refused while the call is in flight. */
+static souther_status closing(void *by, int64_t a, int64_t *out) {
+    printf("closed in flight %u\n", (unsigned) souther_scope_close(*(const int64_t *) by));
+    *out = a;
+    return SOUTHER_ANSWERED;
+}
+
 typedef struct {
     souther_capability capability;
     souther_hosted hosted;
@@ -392,7 +399,11 @@ int main(void) {
 
     implement(&by_nesting, nesting, (void *) by_twenty.requirements);
     twice("outer", &by_nesting);
-    souther_scope_close(scope);
+
+    implemented by_closing;
+    implement(&by_closing, closing, &scope);
+    twice("kept", &by_closing);
+    printf("closed after %u\n", (unsigned) souther_scope_close(scope));
     return 0;
 }
 "#;
@@ -414,7 +425,10 @@ fn a_host_implements_a_behavior_with_no_body_through_a_capability() {
          aborted 1\n\
          claimed 1\n\
          inner 0 42\n\
-         outer 0 2\n"
+         outer 0 2\n\
+         closed in flight 0\n\
+         kept 0 2\n\
+         closed after 1\n"
     );
 }
 

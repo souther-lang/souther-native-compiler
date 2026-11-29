@@ -63,7 +63,24 @@ func newStatuses(named map[string]Status) (statusTable, error) {
 			return statusTable{}, err
 		}
 	}
+	if s.hostException != hostException {
+		return statusTable{}, &StatusRenumbered{"HOST_EXCEPTION", s.hostException, hostException}
+	}
 	return s, nil
+}
+
+// StatusRenumbered is a status the ABI fixes that a manifest numbers otherwise: a library of
+// another generation than this package answers to, which the two would read each other's statuses
+// wrongly with.
+type StatusRenumbered struct {
+	Name string
+	// Numbered is what the manifest numbers it, and Fixed what the ABI does.
+	Numbered, Fixed Status
+}
+
+func (e *StatusRenumbered) Error() string {
+	return fmt.Sprintf("the library numbers %s %d, where the ABI this package answers to numbers it %d",
+		e.Name, e.Numbered, e.Fixed)
 }
 
 // status is the status a manifest gives a name, and whether it does.
@@ -154,7 +171,8 @@ func (s statusTable) outcome(status Status, c *caught) error {
 // Misuse is a program that uses a run in a way Rust's types do not let it: a value after its run
 // ended, a run from another goroutine, or a run that is not the innermost. It is a fault of the
 // program and not a condition to handle, so it is raised as a panic. Err is one of
-// [ErrExpired], [ErrRunOnAnotherGoroutine], [ErrNotTheInnermostRun] and [ErrNoValue].
+// [ErrExpired], [ErrRunOnAnotherGoroutine], [ErrNotTheInnermostRun], [ErrNoValue] and
+// [ErrNoCallOpen].
 type Misuse struct{ Err error }
 
 func (m *Misuse) Error() string { return m.Err.Error() }
@@ -171,6 +189,14 @@ var (
 	ErrNotTheInnermostRun = errors.New("something was made through a run that is not the innermost one")
 	// ErrNoValue is a value that was never made: the zero value of a handle.
 	ErrNoValue = errors.New("this handle holds no value: it is a zero value, and was not made by the library")
+	// ErrNoCallOpen is a host implementation the library reached while no call is open through
+	// the run it was made in: one made in a run and handed to a call of another library.
+	ErrNoCallOpen = errors.New("a host implementation was reached by no call open through the run it was made in")
 )
+
+// ErrScopeRefused is the library refusing to close the innermost scope this package opened, which
+// is this package and the library disagreeing about which scopes are open, and nothing a program
+// did. What a run came to stays what it came to, and this is joined to it.
+var ErrScopeRefused = errors.New("the library refused to close the innermost scope this package opened")
 
 func misuse(err error) { panic(&Misuse{err}) }

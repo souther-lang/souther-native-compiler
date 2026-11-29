@@ -54,10 +54,13 @@ var (
 	ErrNotTheInnermostRun = errors.New("something was made through a run that is not the innermost one")
 	// ErrNoValue is a value that was never made: the zero value of a handle.
 	ErrNoValue = errors.New("this handle holds no value: it is a zero value, and was not made by the library")
+	ErrNoCallOpen = errors.New("a host implementation was reached by no call open through the run it was made in")
 )
 var ErrNotTemporal = errors.New("numbers that name no value of a temporal type")
 
 var ErrNotUTF8 = errors.New("text handed to the library is not valid UTF-8")
+
+var ErrScopeRefused = errors.New("the library refused to close the innermost scope this package opened")
 
 
 FUNCTIONS
@@ -384,6 +387,15 @@ type Spec struct {
 type Status = uint32
 
 func Host[B any](origin *Run[B], f func(*Run[B]) error) Status
+
+func Hosted[B any, H any](userdata unsafe.Pointer, origin func(H) *Run[B], f func(H, *Run[B]) error) Status
+
+type StatusRenumbered struct {
+	Name string
+	Numbered, Fixed Status
+}
+
+func (e *StatusRenumbered) Error() string
 
 
 

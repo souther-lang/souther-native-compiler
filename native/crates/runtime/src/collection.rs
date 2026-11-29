@@ -29,7 +29,9 @@
 
 use crate::kernels::{answered, list_of};
 use crate::{Bool, Count, List, souther_alloc};
-use souther_native_abi::{LIST_LENGTH, NOTHING, list_at, member_at, room_for_members};
+use souther_native_abi::{
+    COLLECTION_HOLDS, LIST_LENGTH, NOTHING, list_at, member_at, room_for_members,
+};
 
 /// A set, as the functions here take and answer one: an address only this file reads behind.
 #[repr(C)]
@@ -55,18 +57,20 @@ pub struct HeldAt {
 pub struct Hash(pub i64);
 
 /// What a value hashes to, as generated code works it out for the type at the site that asks: a
-/// value as it stands in a slot.
+/// value as it stands in a slot. What `souther_native_abi::CALLBACKS` says of `Word::Hasher`, which
+/// the contract's tests hold this to.
 pub type Hasher = unsafe extern "C" fn(i64) -> Hash;
 
 /// Whether two values are equal, as generated code works it out for the type at the site that
-/// asks: nought or one.
+/// asks: nought or one. What `souther_native_abi::CALLBACKS` says of `Word::Equality`, held as
+/// [`Hasher`] is.
 pub type Equality = unsafe extern "C" fn(i64, i64) -> Bool;
 
-/// How many members a set holds, and how many keys a map: the JVM's number, what a
-/// `java.util.Set` or `Map` counts its size in, as a list's bound is (`lists::LIST_HOLDS` in the
-/// driver). An insertion or a union past it has no place and ends the run (upstream
-/// `KernelContracts`); one from a list never does, since no list holds more.
-const HOLDS: i64 = i32::MAX as i64;
+/// How many members a set holds, and how many keys a map: the bound every collection has
+/// (`souther_native_abi::COLLECTION_HOLDS`). An insertion or a union past it has no place and ends
+/// the run (upstream `KernelContracts`); one from a list never does, since no list holds more,
+/// whoever made the list.
+const HOLDS: i64 = COLLECTION_HOLDS;
 
 /// How many bits of the hash a level of the trie takes.
 const BITS: u32 = 5;

@@ -26,6 +26,7 @@
 set -euo pipefail
 
 . "$(dirname "$0")/require-go.sh"
+. "$(dirname "$0")/asking.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -64,8 +65,8 @@ export GIT_TERMINAL_PROMPT=0
 
 # Published as a release publishes it, rehearsed.
 "$publish" --rehearse "$work/remote.git" HEAD
-[ -n "$(git ls-remote "$work/remote.git" "refs/tags/$directory/v$version")" ] \
-    || fail "the tag $directory/v$version was not published"
+standing="$(ref_at "$work/remote.git" "refs/tags/$directory/v$version")"
+[ -n "$standing" ] || fail "the tag $directory/v$version was not published"
 
 # Publishing what is published is publishing nothing.
 said="$("$publish" --check "$work/remote.git" HEAD)"
@@ -124,7 +125,9 @@ refused() {
         *"$wanted"*) ;;
         *) fail "$why was refused for another reason than '$wanted': $said" ;;
     esac
-    [ -z "$(git ls-remote "$work/none.git")" ] || fail "$why was refused after something was pushed"
+    local pushed
+    pushed="$(ref_at "$work/none.git")"
+    [ -z "$pushed" ] || fail "$why was refused after something was pushed"
     echo "refused: $why"
 }
 # Where nothing is pushed: a repository that stays empty.
@@ -180,7 +183,8 @@ case "$said" in
     *"requires what is not released"*) echo "refused: a publication of a runtime requiring a pseudo-version" ;;
     *) fail "refused for another reason: $said" ;;
 esac
-[ -z "$(git ls-remote "$work/none.git")" ] || fail "a pseudo-version was refused after something was pushed"
+pushed="$(ref_at "$work/none.git")"
+[ -z "$pushed" ] || fail "a pseudo-version was refused after something was pushed"
 
 # And one requiring releases only is published. Its requirements are dropped, which fetching the
 # module by its path and version does not read.
@@ -191,8 +195,8 @@ git init --quiet --bare "$work/third.git"
 git -C "$work/third.git" config receive.shallowUpdate true
 said="$(cd "$work/synthetic" && GIT_CONFIG_KEY_0="url.file://$work/third.git.insteadOf" \
     "$publish" "$work/third.git" HEAD 2>&1)" || fail "a publication requiring releases only was refused: $said"
-[ -n "$(git ls-remote "$work/third.git" "refs/tags/$directory/v$version")" ] \
-    || fail "a publication requiring releases only pushed no tag: $said"
+standing="$(ref_at "$work/third.git" "refs/tags/$directory/v$version")"
+[ -n "$standing" ] || fail "a publication requiring releases only pushed no tag: $said"
 echo "a publication requiring releases only is published"
 
 # A rehearsal reaches nothing but a directory.

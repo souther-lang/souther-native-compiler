@@ -186,7 +186,8 @@ final class GoHost {
             throws IOException {
         Path host = into.resolve("host");
         Files.createDirectories(host);
-        StringBuilder work = new StringBuilder("go " + RuntimeModule.THE.go() + "\n\nuse (\n");
+        RuntimeModule runtime = RuntimeModule.the();
+        StringBuilder work = new StringBuilder("go " + runtime.go() + "\n\nuse (\n");
         StringBuilder require = new StringBuilder();
         StringBuilder replace = new StringBuilder();
         for (Binding binding : bindings) {
@@ -197,10 +198,10 @@ final class GoHost {
                     .append(relative).append("\n");
         }
         work.append("\t").append(RUNTIME).append("\n\t./host\n)\n\nreplace ")
-                .append(RuntimeModule.THE.path()).append(" ").append(RuntimeModule.THE.requirement())
+                .append(runtime.path()).append(" ").append(runtime.requirement())
                 .append(" => ").append(RUNTIME).append("\n").append(replace);
         Files.writeString(into.resolve("go.work"), work.toString(), StandardCharsets.UTF_8);
-        Files.writeString(host.resolve("go.mod"), "module host\n\ngo " + RuntimeModule.THE.go() + "\n\n" + require
+        Files.writeString(host.resolve("go.mod"), "module host\n\ngo " + runtime.go() + "\n\n" + require
                 + "require github.com/raoh-project/raoh-go " + raohVersion() + "\n",
                 StandardCharsets.UTF_8);
         Files.writeString(host.resolve("main.go"), main, StandardCharsets.UTF_8);

@@ -29,15 +29,23 @@ record RuntimeModule(String path, String version, String go) {
 
     private static final String RESOURCES = "/souther/bindings/go/runtime/";
 
-    /** The runtime module this generator was built with. */
-    static final RuntimeModule THE = read();
-
     /** What a {@code go.mod} requires this at. */
     String requirement() {
         return "v" + version;
     }
 
-    private static RuntimeModule read() {
+    /**
+     * The runtime module this generator was built with, read where it is asked for.
+     *
+     * <p>Not a static field: a field's initializer that throws leaves its class one the JVM refuses
+     * to initialize again, and every later use is a {@link NoClassDefFoundError} that says none of
+     * why. Read here, a jar built without the module's files is refused with its reason wherever
+     * the module is asked for.
+     *
+     * @throws IllegalStateException where the files were not built into this generator, or do not
+     *         say what a module is
+     */
+    static RuntimeModule the() {
         String mod = text("go.mod");
         Matcher path = Pattern.compile("(?m)^module\\s+(\\S+)\\s*$").matcher(mod);
         if (!path.find()) {

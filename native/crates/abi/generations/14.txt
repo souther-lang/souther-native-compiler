@@ -9,6 +9,8 @@ between requirements: a slot for the capability of each behavior required, in th
 between rules: called with each value the behavior takes and the answer, answers a status and writes nothing
 between status: one that is not ANSWERED is handed on as it was answered by every object it passes through, FAKE_NO_OUTPUT among them
 between value-entry: called with room for the answer alone, and answers a status
+called back Equality [Host(Int), Host(Int)] -> Host(Bool)
+called back Hasher [Host(Int)] -> Hash
 case CaseCrossing { case: "Bool", make: RuntimeFunction { name: "souther_case_bool_make", takes: [Given(Bool)], answers: Some(Value) }, read: Some(RuntimeFunction { name: "souther_case_bool_read", takes: [Given(Value), Room(Bool)], answers: Some(Bool) }) }
 case CaseCrossing { case: "Date", make: RuntimeFunction { name: "souther_case_date_make", takes: [Given(Date)], answers: Some(Value) }, read: Some(RuntimeFunction { name: "souther_case_date_read", takes: [Given(Value), Room(Date)], answers: Some(Bool) }) }
 case CaseCrossing { case: "DateTime", make: RuntimeFunction { name: "souther_case_datetime_make", takes: [Given(DateTime)], answers: Some(Value) }, read: Some(RuntimeFunction { name: "souther_case_datetime_read", takes: [Given(Value), Room(DateTime)], answers: Some(Bool) }) }
@@ -29,6 +31,7 @@ const ANSWERED = 0
 const CAPABILITY_ENVIRONMENT = 8
 const CAPABILITY_INVOKE = 0
 const CARRIED = 8
+const COLLECTION_HOLDS = 2147483647
 const DECODED_ISSUES = 1
 const DECODED_MALFORMED = 2
 const DECODED_VALUE = 0
@@ -77,6 +80,7 @@ entry _t_<type>_encode [Word(Given(Value))] -> Some(String)
 entry _t_<type>_f_<field> [Word(Given(Value)), Answered] -> None
 entry _v_<value> [Answered] -> Some(Status)
 generated souther_alloc [Given(Host(Count))] -> Some(Memory)
+generated souther_alloc_if_room [Given(Host(Count))] -> Some(Memory)
 generated souther_construct_begin [] -> Some(Host(Decoded))
 generated souther_date_add_days [Given(Host(Int)), Given(Host(Date)), Room(Host(Date))] -> Some(Host(Bool))
 generated souther_date_add_months [Given(Host(Int)), Given(Host(Date)), Room(Host(Date))] -> Some(Host(Bool))
@@ -133,6 +137,8 @@ generated souther_external_put [Given(Form), Given(Host(String)), Given(Form)] -
 generated souther_external_string [Given(Host(String))] -> Some(Form)
 generated souther_external_time [Given(Host(Time))] -> Some(Form)
 generated souther_hash_combine [Given(Hash), Given(Host(Int))] -> Some(Hash)
+generated souther_host_call_begin [] -> Some(Host(Count))
+generated souther_host_call_end [Given(Host(Count))] -> None
 generated souther_instant_compare [Given(Host(Instant)), Given(Host(Instant))] -> Some(Comparison)
 generated souther_instant_hash [Given(Host(Instant))] -> Some(Hash)
 generated souther_instant_literal [Given(Host(Int)), Given(Host(Int))] -> Some(Host(Instant))
@@ -301,7 +307,7 @@ host RuntimeFunction { name: "souther_string_of_utf8", takes: [Given(Bytes), Giv
 host RuntimeFunction { name: "souther_time_of_parts", takes: [Given(Int), Given(Int), Given(Int), Room(Time)], answers: Some(Bool) }
 host RuntimeFunction { name: "souther_time_parts", takes: [Given(Time), Room(Int), Room(Int), Room(Int)], answers: None }
 input bool: a byte without a sign, true where it is not nought
-input bytes: read for as many as the count says where the count is above nought; a count below nought is a datum refused, and what the bytes say is a datum
+input bytes: read for as many as the count says where the count is above nought; a count below nought, and one above nought where the address is null, is a datum refused, and what the bytes say is a datum
 input datum: answered whatever it is; one a function does not take is refused by what it answers, and ends nothing
 input handle: one the library answered, of the type the function names, whose scope is open on the calling thread
 meta bool: a JSON boolean
@@ -320,8 +326,10 @@ release when: before the library is unloaded, with no call into it in flight on 
 reserved 2147483632..=2147483647
 runtime says souther_runtime_abi_14
 scope arena: one to each thread
+scope close-in-flight: a scope open on the thread when the library called code a host wrote is refused until that call returns
 scope close-order: the innermost open scope of the calling thread, and no other
 scope close-refused: answered as false, and nothing changes
+scope room: a run with no room for what it works out ends the process; room for what a host's count says is a datum
 scope token: never answered twice, on any thread
 scope value-life: until the scope it was made in closes, on the thread that made it
 status FAKE_NO_OUTPUT = 2147483644

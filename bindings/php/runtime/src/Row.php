@@ -127,8 +127,8 @@ final readonly class Row
             $kept = null;
             $status = $ffi->{$this->run}($requirements, FFI::addr($answer));
         }
-        if ($status !== $library->status('ANSWERED')) {
-            return new RowEnded($library->failure($status));
+        if ($status !== $library->answeredStatus()) {
+            return new RowEnded($library->failure($status, $session->thrown()));
         }
         // An answer always, and a verdict where the row states one: a function that answered and
         // left either room as it was broke the protocol, which is not a row that failed.

@@ -3,7 +3,7 @@
 
 use souther_binding_runtime::{
     AlreadyRunning, Bound, Capability, Failure, Held, HostError, HostFailure, Hosted, Implemented,
-    RawScope, Requirement, Run, Runtime, Status, Statuses,
+    RawScope, Requirement, Run, Runtime, Status, Statuses, implemented,
 };
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -315,6 +315,26 @@ fn a_host_implementation_outside_any_call_is_lent_no_run() {
                 ANSWERED
             })
             .unwrap();
+        })
+        .unwrap();
+}
+
+/// An implementation reached with no call of its own library to run in says so to the call that
+/// reached it, and is not answered as one that failed and kept nothing.
+#[test]
+fn an_implementation_outside_its_call_says_so_to_the_call_that_reached_it() {
+    let orders = orders::runtime();
+    let prices = prices::runtime();
+    orders
+        .run(|run| {
+            let came_to = call_back(run, || implemented(&prices, |_| Ok(())));
+            let Err(Failure::Host(said)) = came_to else {
+                panic!("came to {came_to:?}");
+            };
+            assert_eq!(
+                said.downcast_ref::<HostFailure>(),
+                Some(&HostFailure::OutsideCall)
+            );
         })
         .unwrap();
 }

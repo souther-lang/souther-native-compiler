@@ -42,6 +42,7 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
 . "$(dirname "$0")/require-go.sh"
+. "$(dirname "$0")/asking.sh"
 
 mode=publish
 case "${1:-}" in
@@ -88,8 +89,9 @@ else
     esac
 fi
 
-# Where the tag stands already, it stands at this runtime.
-standing="$(git ls-remote "$remote" "refs/tags/$tag" | cut -f1)"
+# Where the tag stands already, it stands at this runtime. A remote that could not be asked ends this
+# (ref_at), and is not taken for one that has no such tag.
+standing="$(ref_at "$remote" "refs/tags/$tag")"
 published=false
 if [ -n "$standing" ]; then
     # Read in a repository of its own and never in this one: a shallow fetch here would mark the

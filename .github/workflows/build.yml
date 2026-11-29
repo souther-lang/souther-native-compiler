@@ -27,9 +27,9 @@ jobs:
         on: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.on }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '25'
@@ -37,11 +37,13 @@ jobs:
 
       # PHP with FFI, because what a build hands a host is held to a reader of C declarations
       # that has no preprocessor, and PHP's `FFI::cdef` is the one the tests run. The version is
-      # the one a binding for PHP is written for (#32). pdo_sqlite, for the database the cart
-      # example runs over. No intl: the library puts text in NFC where it takes it, by the Unicode
-      # version the language names rather than the one PHP's ICU was built with.
-      # Composer, which the build runs for the runtime's dependencies.
-      - uses: shivammathur/setup-php@v2
+      # the newest the runtime's composer.json takes that the build is held to; the tests need 8.3
+      # or later, since they have one PHP lint many files. The lowest it takes is run after the
+      # build, below. pdo_sqlite, for the database the cart example runs over. No intl: the library
+      # puts text in NFC where it takes it, by the Unicode version the language names rather than
+      # the one PHP's ICU was built with. Composer, which the build runs for the runtime's
+      # dependencies.
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
         with:
           php-version: '8.4'
           extensions: ffi, pdo_sqlite
@@ -51,7 +53,7 @@ jobs:
       # Go, which a Go binding is built with by cgo, and the Go runtime's tests are run with. The
       # version is the runtime module's own, from its go.mod: the one place it is said, and the one
       # Raoh's need for a Go with generic methods is read from.
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: bindings/go/runtime/go.mod
           cache-dependency-path: |
@@ -74,7 +76,7 @@ jobs:
       # keeps nothing of its own: each push of one saved some 800MB under a key no other branch reads,
       # the repository's 10GB of caches filled, and GitHub let go of develop's first, so the next pull
       # request found no cache at all and built every crate from nothing.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ hashFiles('native/Cargo.toml', '**/.cargo/config.toml', '**/.cargo/config') }}
           save-if: ${{ github.ref == 'refs/heads/develop' }}
@@ -142,16 +144,45 @@ jobs:
           && scripts/publish-go-runtime.sh --check origin HEAD
           && scripts/go-cart-example.sh'
 
+      # PHP at the lowest version the runtime's composer.json takes, read from that file, which is
+      # where it is promised: a host may run the runtime and a binding on it, so what a host does is
+      # run again there. The command line, Composer installing the runtime, publishing it rehearsed,
+      # and the cart example; the build's tests are not, since they need a PHP that lints many files
+      # at once.
+      - name: The lowest PHP the runtime takes
+        id: php-floor
+        run: |
+          manifest=bindings/php/runtime/composer.json
+          constraint="$(jq -r '.require.php' "$manifest")"
+          lowest='^(\^|>=)([0-9]+\.[0-9]+)(\.[0-9]+)?$'
+          if ! [[ "$constraint" =~ $lowest ]]; then
+            echo "$manifest requires PHP '$constraint', and this reads a lowest version only out of ^x.y or >=x.y" >&2
+            exit 1
+          fi
+          echo "version=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+        with:
+          php-version: ${{ steps.php-floor.outputs.version }}
+          extensions: ffi, pdo_sqlite
+          ini-values: ffi.enable=1
+          tools: composer
+
+      - run: >-
+          scripts/php-from-the-command-line.sh
+          && scripts/verify-php-runtime-release.sh
+          && scripts/php-cart-example.sh
+
   # Every souther issue this repository names is a premise that the pinned souther does not yet
   # answer it, and the code around the reference works around the gap. A premise the pin has
   # overtaken is a workaround for an answer the program now gives, and nothing else would say so.
   premises:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       # Maven, because what a premise is held against is the commit the souther-compiler jar the
       # build resolves says it was built from.
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '25'

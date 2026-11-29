@@ -24,8 +24,9 @@ use cranelift::frontend::FunctionBuilder;
 use cranelift::module::Module;
 use cranelift::object::ObjectModule;
 use souther_native_abi::{
-    DECIMAL_ADD, DECIMAL_FROM_INT, DECIMAL_MULTIPLY, HELD, LIST_LENGTH, NOTHING, RATIONAL_ADD,
-    RATIONAL_FROM_INT, RATIONAL_MULTIPLY, SLOT, Status, list_at, room_for_held, room_for_list,
+    COLLECTION_HOLDS, DECIMAL_ADD, DECIMAL_FROM_INT, DECIMAL_MULTIPLY, HELD, LIST_LENGTH, NOTHING,
+    RATIONAL_ADD, RATIONAL_FROM_INT, RATIONAL_MULTIPLY, SLOT, Status, list_at, room_for_held,
+    room_for_list,
 };
 
 use crate::ordering::{Placing, ordered, place_of};
@@ -183,11 +184,9 @@ pub(crate) fn reversed(
 ///
 /// How many elements a list holds.
 ///
-/// The language says a collection holds a bounded number of elements and that the bound is the
-/// carrier's (spec §what-a-collection-holds). The JVM carrier's is the largest `int`, and this is
-/// that number, so that a program aborts where it aborts on either. A list is laid out with a
-/// length of sixty-four bits, so the bound is this backend's to hold and not the layout's.
-pub(crate) const LIST_HOLDS: i64 = i32::MAX as i64;
+/// The bound every collection has (`souther_native_abi::COLLECTION_HOLDS`), which the runtime holds
+/// a set and a map to and a host's list is held to where a host builds one.
+pub(crate) const LIST_HOLDS: i64 = COLLECTION_HOLDS;
 
 /// Ends the run for `status` where a list of `length` elements is more than a list holds, before
 /// anything is made of it. `length` is not below nought.

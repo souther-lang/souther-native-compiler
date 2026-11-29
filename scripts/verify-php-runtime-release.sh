@@ -24,6 +24,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
+. "$root/scripts/asking.sh"
+
 # What this clone is, which publishing reads and does not change.
 clone() {
     git rev-parse --is-shallow-repository
@@ -93,7 +95,7 @@ cat > "$work/host/composer.json" <<JSON
     "prefer-stable": true
 }
 JSON
-(cd "$work/host" && COMPOSER_HOME="$work/composer" composer install --quiet --no-interaction)
+(cd "$work/host" && COMPOSER_HOME="$work/composer" said_if_it_fails composer install --no-interaction)
 said="$(cd "$work/host" && php -d display_errors=stderr -r 'require "vendor/autoload.php"; echo \Souther\Runtime\Binding::PROTOCOL;')"
 [ "$said" = "$protocol" ] || fail "the host printed '$said', not the protocol '$protocol' of the runtime it required"
 echo "a host that requires souther-lang/php-runtime $version from the mirror loads it"
@@ -121,7 +123,9 @@ refused() {
         *"$wanted"*) ;;
         *) fail "$why was refused for another reason than '$wanted': $said" ;;
     esac
-    [ -z "$(git ls-remote "$work/none.git")" ] || fail "$why was refused after something was pushed"
+    local pushed
+    pushed="$(ref_at "$work/none.git")"
+    [ -z "$pushed" ] || fail "$why was refused after something was pushed"
     echo "refused: $why"
 }
 
@@ -156,8 +160,8 @@ git_in commit --quiet --allow-empty -am "requires releases only"
 git init --quiet --bare "$work/third.git"
 said="$(cd "$work/synthetic" && "$publish" "$work/third.git" HEAD 2>&1)" \
     || fail "a publication requiring releases only was refused: $said"
-[ -n "$(git ls-remote "$work/third.git" "refs/tags/v$version")" ] \
-    || fail "a publication requiring releases only pushed no tag: $said"
+standing="$(ref_at "$work/third.git" "refs/tags/v$version")"
+[ -n "$standing" ] || fail "a publication requiring releases only pushed no tag: $said"
 echo "a publication requiring releases only is published"
 
 # A rehearsal reaches nothing but a directory.

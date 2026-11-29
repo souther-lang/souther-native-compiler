@@ -73,12 +73,7 @@ impl NativeLibrary {
         // SAFETY: what the caller says.
         let library = match unsafe { libloading::Library::new(&path) } {
             Ok(library) => library,
-            Err(source) => {
-                return Err(LoadError::Open {
-                    path,
-                    reason: source.to_string(),
-                });
-            }
+            Err(reason) => return Err(LoadError::Open { path, reason }),
         };
         // SAFETY: the query is the same function in every generation that has it:
         // `uint32_t souther_abi_generation(void)`.
@@ -94,10 +89,10 @@ impl NativeLibrary {
         // SAFETY: the library is of the generation that states it as `ReleaseFn`.
         let release = match unsafe { library.get::<ReleaseFn>(b"souther_release") } {
             Ok(release) => *release,
-            Err(source) => {
+            Err(reason) => {
                 return Err(LoadError::Missing {
                     name: "souther_release".to_owned(),
-                    reason: source.to_string(),
+                    reason,
                 });
             }
         };
@@ -133,9 +128,9 @@ impl NativeLibrary {
         // SAFETY: what the caller says.
         match unsafe { self.library.get::<F>(name.as_bytes()) } {
             Ok(symbol) => Ok(*symbol),
-            Err(source) => Err(LoadError::Missing {
+            Err(reason) => Err(LoadError::Missing {
                 name: name.to_owned(),
-                reason: source.to_string(),
+                reason,
             }),
         }
     }
@@ -190,12 +185,21 @@ impl Drop for NativeLibrary {
 }
 
 /// Why a library could not be loaded as its binding says it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// What the loader said is kept as it said it, and is this error's source as well as part of what
+/// it says, so a reporter that walks the chain and one that prints the error each have all of it.
+#[derive(Debug)]
 pub enum LoadError {
     /// The loader has no library at the path.
-    Open { path: PathBuf, reason: String },
+    Open {
+        path: PathBuf,
+        reason: libloading::Error,
+    },
     /// The library exports no function of the name the binding calls.
-    Missing { name: String, reason: String },
+    Missing {
+        name: String,
+        reason: libloading::Error,
+    },
     /// The library answers to another ABI generation than [`ABI_GENERATION`], or has no query for
     /// one, which a library of generation 8 or earlier does not.
     Generation { path: PathBuf, found: Option<u32> },
@@ -239,7 +243,14 @@ impl fmt::Display for LoadError {
     }
 }
 
-impl std::error::Error for LoadError {}
+impl std::error::Error for LoadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            LoadError::Open { reason, .. } | LoadError::Missing { reason, .. } => Some(reason),
+            LoadError::Status(_) | LoadError::Generation { .. } | LoadError::Outcome(_) => None,
+        }
+    }
+}
 
 type Of<A, R> = unsafe extern "C" fn(A) -> R;
 type Of2<A, B, R> = unsafe extern "C" fn(A, B) -> R;

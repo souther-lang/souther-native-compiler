@@ -85,10 +85,9 @@ final class InjectionSlot
                 ?? throw new InjectionProtocolViolation(
                     'the library called an implementation nothing holds a capability of');
             ($this->adapter)($this->library->current(), $implementation, $handed);
-            return $this->library->status('ANSWERED');
+            return $this->library->answeredStatus();
         } catch (\Throwable $thrown) {
-            Pending::keep($thrown);
-            return $this->library->status('HOST_EXCEPTION');
+            return $this->library->kept($thrown);
         }
     }
 }

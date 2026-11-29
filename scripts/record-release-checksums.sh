@@ -23,15 +23,27 @@ shift 2
 mkdir -p "$(dirname "$into")"
 : > "$into"
 
-for sum in "$bundles"/souther-native-*.zip.sha256; do
-    [ -e "$sum" ] || continue
-    name="$(basename "$sum" .zip.sha256)"
+# What is recorded is the digest of the bundle, computed here from the file the release attaches. The
+# .sha256 beside it was written by the job that packed it and came here through an artifact store, so
+# it is a claim about the bundle and not the bundle: where it is there, it is held to the digest, and a
+# bundle that is not what its job said it packed is refused.
+for bundle in "$bundles"/souther-native-*.zip; do
+    [ -e "$bundle" ] || continue
+    name="$(basename "$bundle" .zip)"
     platform="$(printf '%s' "$name" | sed -nE 's/^souther-native-.+-((linux|macos)-(x86_64|aarch64))$/\1/p')"
     if [ -z "$platform" ]; then
         echo "not a bundle's name: $name" >&2
         exit 2
     fi
-    echo "native.$platform=$(tr -d '[:space:]' < "$sum")" >> "$into"
+    digest="$(shasum -a 256 "$bundle" | cut -d ' ' -f 1)"
+    if [ -f "$bundle.sha256" ]; then
+        said="$(tr -d '[:space:]' < "$bundle.sha256")"
+        if [ "$said" != "$digest" ]; then
+            echo "$bundle is $digest, and $bundle.sha256 says $said: it is not the bundle its job packed" >&2
+            exit 1
+        fi
+    fi
+    echo "native.$platform=$digest" >> "$into"
 done
 
 for generator in "$@"; do

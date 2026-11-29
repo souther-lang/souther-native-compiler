@@ -29,7 +29,7 @@ use crate::temporal::{
     Date, DateTime, Instant, Time, date_of, date_time_of, instant_of, parse_date, parse_date_time,
     parse_instant, parse_time, time_of,
 };
-use crate::{Bool, Count, STRING_HOLDS, Text, Value, souther_alloc, string_of, text};
+use crate::{Bool, Count, STRING_HOLDS, Text, Value, handed_bytes, souther_alloc, string_of, text};
 use souther_native_abi::{
     DECODED_ISSUES, DECODED_MALFORMED, DECODED_VALUE, META_TYPES, case_names_read,
 };
@@ -297,11 +297,12 @@ unsafe fn admitted_text<'a>(
 
 /// Begins reading `length` bytes at `bytes` as a document in the external form.
 ///
-/// A count below nought is no document, and the reading comes to that: malformed at byte nought.
+/// A count no bytes have, one below nought or one above it with no address, is no document, and
+/// the reading comes to that: malformed at byte nought.
 ///
 /// # Safety
-/// `bytes` points at `length` bytes that may be read, where `length` is above nought, for as long
-/// as this call runs: nothing after it reads them.
+/// `bytes` points at `length` bytes that may be read, where `length` is above nought and `bytes` is
+/// not null, for as long as this call runs: nothing after it reads them.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn souther_decode_begin(bytes: *const u8, length: Count) -> *mut Decoding {
     unsafe { begun(bytes, length, Form::Text) }
@@ -344,11 +345,10 @@ pub extern "C" fn souther_construct_begin() -> *mut Decoding {
 /// # Safety
 /// As [`souther_decode_begin`].
 unsafe fn begun(bytes: *const u8, length: Count, form: Form) -> *mut Decoding {
-    // A count below nought is no document: the text stops being JSON before it starts.
-    let parsing = match usize::try_from(length.0) {
-        Ok(0) => parsed(&[], form),
-        Ok(length) => parsed(unsafe { std::slice::from_raw_parts(bytes, length) }, form),
-        Err(_) => Err(souther_json_syntax::Malformed { at: 0 }),
+    // A count no bytes have is no document: the text stops being JSON before it starts.
+    let parsing = match unsafe { handed_bytes(bytes, length) } {
+        Some(bytes) => parsed(bytes, form),
+        None => Err(souther_json_syntax::Malformed { at: 0 }),
     };
     let (document, malformed_at) = match parsing {
         Ok(root) => (Box::into_raw(Box::new(root)), -1),

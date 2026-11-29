@@ -4,6 +4,7 @@ package souther
 
 import (
 	"errors"
+	"runtime/cgo"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,7 +14,6 @@ import (
 const (
 	answered       Status = 0
 	divisionByZero Status = 4
-	hostException  Status = 0x7fffffff
 )
 
 func statuses(t *testing.T) statusTable {
@@ -522,6 +522,54 @@ func TestACallbackOutsideACallFails(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// A callback that cannot reach the call it came from keeps what went wrong for the call the thread
+// is in, which raises it once the library has returned: an implementation whose run ended, and
+// userdata that holds nothing.
+func TestACallbackWithNoCallOfItsOwnIsRaisedWhereTheCallReturns(t *testing.T) {
+	lib, _ := libraryOf[tagA](t, 1)
+	var ended *Run[tagA]
+	_ = lib.Run(func(r *Run[tagA]) error { ended = r; return nil })
+	_ = lib.Run(func(r *Run[tagA]) error {
+		misused(t, ErrExpired, func() {
+			_ = Call(r, func() Status { return callback(ended, func(*Run[tagA]) error { return nil }) })
+		})
+		var nothing cgo.Handle
+		origin := func(r *Run[tagA]) *Run[tagA] { return r }
+		got := func() (payload any) {
+			defer func() { payload = recover() }()
+			_ = Call(r, func() Status {
+				return Hosted(unsafe.Pointer(&nothing), origin, func(*Run[tagA], *Run[tagA]) error { return nil })
+			})
+			return nil
+		}()
+		if got == nil {
+			t.Error("reading userdata that holds nothing was not raised where the call returned")
+		}
+		return nil
+	})
+}
+
+// Closing a run's scope never takes the place of what the run came to: a refusal is joined to the
+// error its function returned, and a panic goes on as it was raised.
+func TestAScopeTheLibraryRefusesToCloseLeavesWhatTheRunCameTo(t *testing.T) {
+	a := &arena{}
+	refusing := func(int64) bool { return false }
+	lib := newLibrary[tagA](newRuntime(1, a.scopeOpen, refusing, statuses(t)))
+	failed := errors.New("what the run came to")
+	err := lib.Run(func(*Run[tagA]) error { return failed })
+	if !errors.Is(err, failed) || !errors.Is(err, ErrScopeRefused) {
+		t.Errorf("came to %v", err)
+	}
+	raised := func() (payload any) {
+		defer func() { payload = recover() }()
+		_ = lib.Run(func(*Run[tagA]) error { panic(failed) })
+		return nil
+	}()
+	if raised != failed {
+		t.Errorf("panicked with %v", raised)
+	}
 }
 
 func TestWhatARunKeptIsReleasedAfterTheArenaIsDroppedBack(t *testing.T) {

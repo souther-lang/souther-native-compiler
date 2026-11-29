@@ -49,7 +49,9 @@ nothing else installed by hand for it. A C and a C++ compiler are needed too, by
 what came out and run it, and PHP 8.3 or later with the `ffi` and `intl` extensions, by the tests
 that read what a host is handed the way an FFI with no preprocessor does and run a generated PHP
 binding. A binding runs on PHP 8.2; the tests ask for 8.3 because they have one PHP lint many files,
-which 8.3 is the first to do. Maven also runs Composer, which has to be installed, for what the PHP
+which 8.3 is the first to do. CI runs what a host does once more on the lowest PHP the runtime's
+`composer.json` takes, read from that file: the command line, the runtime rehearsed as published,
+and the cart example. Maven also runs Composer, which has to be installed, for what the PHP
 runtime in `bindings/php/runtime` depends on, as its `composer.lock` fixes it.
 
 The Rust runtime in `bindings/rust/runtime` is a crate of its own, which Maven formats, lints and
@@ -160,7 +162,9 @@ The version a release has is the tag's. The workflow sets every module to it
 version, and nothing is committed for the release but what it is built against: `souther.version` in
 the top-level `pom.xml`, which has to name a Souther release that is already on Maven Central, since
 the backend runs only under the CLI of exactly that version and a published pom that names a snapshot
-names something Central does not hold. The publication's jars each have their sources and their
+names something Central does not hold. A snapshot would also be resolved twice, once by the build the
+release calls and once by the job that builds the publication, and could be two builds of Souther;
+`verify-release-build.sh` refuses a publication whose poms name any snapshot. The publication's jars each have their sources and their
 Javadoc beside them, which Central requires: the publication step builds with the `publication`
 profile, which attaches them, and `verify-release-build.sh` refuses a jar without them.
 

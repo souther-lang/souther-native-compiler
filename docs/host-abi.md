@@ -46,7 +46,8 @@ function generated for a host, a constructor, a decoder or a list's reader, with
 answers whatever the model it is over (`HOST_ENTRIES`), which every such function is made from;
 every word
 and what it is on the machine; the storage a host lays out; the scope contract; the input contract;
-the statuses and the range reserved for a host; how a value is hashed; and the constants generated
+the statuses and the range reserved for a host; how a value is hashed, and what the hasher and the
+equality generated code writes for the runtime to call back take and answer; and the constants generated
 code and the runtime agree on. The record only grows: a host or an object can be built on any day of a
 generation's life, so what is added under a generation is recorded under it, and taking it away
 later is a change of generation. A test fails when a recorded line is gone or changed without a new
@@ -101,8 +102,12 @@ by ending the process. So `souther_string_of_utf8` answers false for a count bel
 that are not UTF-8; making a `Decimal`, a `Date`, a `Time`, a `DateTime` or an `Instant` from its
 parts answers whether the parts name one, so a month of 13 or integer text that is no integer is
 answered as that; reading a carried case out of a value of another case answers false; and building
-a list of a count no list has answers false with nothing written. Bytes are read for as many as the
-count says, where the count is above nought. A test hands every function a host calls data it has
+a list of a count no list has answers false with nothing written: one below nought, one past what a
+list holds (`COLLECTION_HOLDS`, the JVM's largest `int`), one no room can be taken for, or one above
+nought with a column that is null. Bytes are read for as many as the count says, where the count is
+above nought; a count above nought with a null address is a datum refused like a count below nought.
+A run that has no room for what it works out itself, as opposed to what a host's count says, ends the
+process. A test hands every function a host calls data it has
 wrong and fails where one ends the process
 ([`native/crates/runtime/src/contract.rs`](../native/crates/runtime/src/contract.rs)).
 
@@ -125,8 +130,14 @@ was made in closes, and only on the thread that made it.
 Scopes nest, and close in the order they were opened. `souther_scope_close` closes only the
 innermost scope open on the calling thread. A token that is not that one, whether it was never
 answered, was closed already, is out of order or was opened on another thread, is answered false and
-nothing changes. No token is answered twice, on any thread. The scope contract is the record's
-`scope` lines.
+nothing changes. No token is answered twice, on any thread.
+
+While the library is calling code a host wrote, an implementation of a behavior or a function value
+of the host's, the run that called it is still using what it made, so every scope that was open on
+the thread when that call began is answered false until the call returns. A scope the host's code
+opens inside the call is its own, and closes as any other. Generated code brackets each such call
+with `souther_host_call_begin` and `souther_host_call_end`, which a host never calls. The scope
+contract is the record's `scope` lines.
 
 ## Storage a host lays out
 

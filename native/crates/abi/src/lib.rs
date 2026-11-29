@@ -767,8 +767,10 @@ pub enum HostListOperation {
     /// the one at an index being what each column holds at that index, written through the room. A
     /// column is a [`HostParameter::Slice`] of one of the words the element crosses as
     /// ([`HostShape::words`]), so an element crossing as a presence and a value is two columns. The
-    /// count is a datum ([`HOST_INPUT_CONTRACT`]): one below nought, or one no room could be taken
-    /// for, is answered as nought with nothing written, and ends nothing.
+    /// count is a datum ([`HOST_INPUT_CONTRACT`]): one below nought, one past what a list holds
+    /// ([`COLLECTION_HOLDS`]), or one no room could be taken for ([`ALLOCATE_IF_ROOM`]), is answered
+    /// as nought with nothing written, and ends nothing. So is a count above nought with a column
+    /// that is null, since a column is bytes the count says how many of to read.
     Construct,
     /// `(list) -> count`: how many elements the list holds.
     Length,
@@ -1114,6 +1116,18 @@ pub const LIST_LENGTH: i64 = 0;
 
 /// Where a list's first element is.
 pub const LIST_ELEMENTS: i64 = SLOT;
+
+/// The most elements a list holds, and the most members a set and keys a map hold.
+///
+/// The language says a collection holds a bounded number of elements and that the bound is the
+/// carrier's (spec §what-a-collection-holds). The JVM carrier's is the largest `int`, and this is
+/// that number, so that a program aborts where it aborts on either. A list is laid out with a
+/// length of sixty-four bits, so the bound is held by what makes a list and not by the layout:
+/// generated code ends a run that would make a longer one, the runtime answers a set or a map past
+/// it as having no place, and a host's list of more is a count no list has
+/// ([`HostListOperation::Construct`]). One number for all three, so that what one makes the others
+/// take.
+pub const COLLECTION_HOLDS: i64 = i32::MAX as i64;
 
 /// The offset of a list's element, by its index.
 pub const fn list_at(index: i64) -> i64 {
@@ -1765,6 +1779,27 @@ pub const HASH_PRESENT: i64 = 1;
 /// that bracketed the call, so nothing generated has to know what owns what.
 pub const ALLOCATE: &str = "souther_alloc";
 
+/// The symbol generated code takes room from where how much it takes is worked out from a count a
+/// host handed: the room [`ALLOCATE`] answers, or null where none can be taken. A count is a datum
+/// ([`HOST_INPUT_CONTRACT`]), so a count no room can be taken for is refused by what the function
+/// answers ([`HostListOperation::Construct`]) and does not end the process, as room a run itself
+/// works out it needs does where there is none ([`SCOPE_CONTRACT`]).
+pub const ALLOCATE_IF_ROOM: &str = "souther_alloc_if_room";
+
+/// The symbol generated code calls just before it calls code a host wrote, an implementation of a
+/// behavior or a function value a host made, answering what it hands [`HOST_CALL_END`] once that
+/// call has returned.
+///
+/// The run that makes the call is still using what it made in every scope open on the thread when
+/// the call began, so until the call returns the runtime refuses to close any of those
+/// ([`SCOPE_CONTRACT`]). A scope the host opens inside the call is its own, and closes as any other.
+pub const HOST_CALL_BEGIN: &str = "souther_host_call_begin";
+
+/// The symbol generated code calls once code a host wrote has returned, with what
+/// [`HOST_CALL_BEGIN`] answered before the call: the scopes the run was using may be closed again
+/// once nothing that uses them is in flight.
+pub const HOST_CALL_END: &str = "souther_host_call_end";
+
 /// The symbol a host opens a scope with: the stretch of a run that everything the library answers
 /// inside it lives for, answered as a token to close it with.
 ///
@@ -1832,7 +1867,8 @@ pub const HOST_INPUT_CONTRACT: &[(&str, &str)] = &[
     (
         "bytes",
         "read for as many as the count says where the count is above nought; a count below \
-         nought is a datum refused, and what the bytes say is a datum",
+         nought, and one above nought where the address is null, is a datum refused, and what \
+         the bytes say is a datum",
     ),
     ("bool", "a byte without a sign, true where it is not nought"),
     (
@@ -1858,7 +1894,17 @@ pub const SCOPE_CONTRACT: &[(&str, &str)] = &[
         "the innermost open scope of the calling thread, and no other",
     ),
     ("close-refused", "answered as false, and nothing changes"),
+    (
+        "close-in-flight",
+        "a scope open on the thread when the library called code a host wrote is refused until \
+         that call returns",
+    ),
     ("token", "never answered twice, on any thread"),
+    (
+        "room",
+        "a run with no room for what it works out ends the process; room for what a host's count \
+         says is a datum",
+    ),
 ];
 
 /// The runtime's external form: what a value is written as at a boundary, built as a tree by
@@ -3191,6 +3237,48 @@ pub enum Word {
     Equality,
 }
 
+/// What a function is called with and answers where a [`Word`] is its address: one generated code
+/// writes and the runtime calls back.
+///
+/// Said once here, so that what the driver declares such a function as and the function type the
+/// runtime calls it through are read off one statement, and neither is written down a second time.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Callback {
+    /// The word that is the function's address.
+    pub word: Word,
+    /// What it takes, in order.
+    pub takes: &'static [Word],
+    /// What it answers.
+    pub answers: Word,
+}
+
+/// Every function generated code writes for the runtime to call back, by the word its address is.
+pub const CALLBACKS: &[Callback] = &[
+    Callback {
+        word: Word::Hasher,
+        takes: &[Word::Host(HostWord::Int)],
+        answers: Word::Hash,
+    },
+    Callback {
+        word: Word::Equality,
+        takes: &[Word::Host(HostWord::Int), Word::Host(HostWord::Int)],
+        answers: Word::Host(HostWord::Bool),
+    },
+];
+
+/// What the function `word` is the address of takes and answers: the one entry of [`CALLBACKS`]
+/// for it.
+///
+/// # Panics
+///
+/// Where `word` is not the address of a function the runtime calls back.
+pub fn callback(word: Word) -> &'static Callback {
+    CALLBACKS
+        .iter()
+        .find(|it| it.word == word)
+        .unwrap_or_else(|| panic!("{word:?} is not the address of a function called back"))
+}
+
 /// One parameter of a function of the runtime's that generated code calls.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Parameter {
@@ -3243,6 +3331,21 @@ pub const GENERATED_RUNTIME: &[GeneratedCall] = {
             name: ALLOCATE,
             takes: &[Given(Host(Count))],
             answers: Some(Memory),
+        },
+        GeneratedCall {
+            name: ALLOCATE_IF_ROOM,
+            takes: &[Given(Host(Count))],
+            answers: Some(Memory),
+        },
+        GeneratedCall {
+            name: HOST_CALL_BEGIN,
+            takes: &[],
+            answers: Some(Host(Count)),
+        },
+        GeneratedCall {
+            name: HOST_CALL_END,
+            takes: &[Given(Host(Count))],
+            answers: None,
         },
         GeneratedCall {
             name: STRING_COMPARE,

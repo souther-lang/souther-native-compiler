@@ -72,11 +72,13 @@ Souther\Runtime\NativeHandle::read(): FFI\CData
 Souther\Runtime\NativeHandle::session(): Souther\Runtime\Session 
 Souther\Runtime\NativeLibrary final extends - implements 
 Souther\Runtime\NativeLibrary::ABI_GENERATION constant
+Souther\Runtime\NativeLibrary::answeredStatus(): int 
 Souther\Runtime\NativeLibrary::close(Souther\Runtime\Session $session): void 
 Souther\Runtime\NativeLibrary::current(): Souther\Runtime\Session 
-Souther\Runtime\NativeLibrary::failure(int $status): Throwable 
+Souther\Runtime\NativeLibrary::failure(int $status, Throwable|null $kept =): Throwable 
 Souther\Runtime\NativeLibrary::ffi(): FFI 
 Souther\Runtime\NativeLibrary::innermostHere(): Souther\Runtime\Session|null 
+Souther\Runtime\NativeLibrary::kept(Throwable $thrown): int 
 Souther\Runtime\NativeLibrary::load(string $declarations, string $library, array $statuses, array $outcomes): Souther\Runtime\NativeLibrary static
 Souther\Runtime\NativeLibrary::open(array $injected): Souther\Runtime\Session 
 Souther\Runtime\NativeLibrary::outcome(string $name): int 
@@ -87,9 +89,6 @@ Souther\Runtime\NativeValue interface extends - implements
 Souther\Runtime\NativeValue::nativeHandle(): Souther\Runtime\NativeHandle abstract
 Souther\Runtime\NotTheInnermostRun final extends LogicException implements Souther\Runtime\SoutherFailure,Stringable,Throwable
 Souther\Runtime\OutsideAnyRun final extends LogicException implements Souther\Runtime\SoutherFailure,Stringable,Throwable
-Souther\Runtime\Pending final extends - implements 
-Souther\Runtime\Pending::keep(Throwable $thrown): void static
-Souther\Runtime\Pending::take(): Throwable|null static
 Souther\Runtime\Requirement interface extends - implements 
 Souther\Runtime\Requirement::capability(Souther\Runtime\Session $session): FFI\CData abstract
 Souther\Runtime\Row final readonly extends - implements 
@@ -157,6 +156,8 @@ Souther\Runtime\Session::list(string $construct, array $columns, array $elements
 Souther\Runtime\Session::openedAfter(Souther\Runtime\Session $other): bool 
 Souther\Runtime\Session::string(string $text): FFI\CData 
 Souther\Runtime\Session::text(FFI\CData $string): string 
+Souther\Runtime\Session::threw(Throwable $thrown): void 
+Souther\Runtime\Session::thrown(): Throwable|null 
 Souther\Runtime\Session::time(Souther\Runtime\Time $time): FFI\CData 
 Souther\Runtime\Session::timeOf(FFI\CData $time): Souther\Runtime\Time 
 Souther\Runtime\Some final readonly extends - implements 

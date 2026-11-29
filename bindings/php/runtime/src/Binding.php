@@ -175,6 +175,10 @@ abstract class Binding
      * The body is handed nothing. What it calls of the binding finds this run itself, as the
      * innermost one going ({@see innermostOf()}).
      *
+     * What the body came to is what the run comes to: its value, or what it threw. Ending the run
+     * is done whole whatever the body came to, and what goes wrong ending it never takes the
+     * body's place: it is raised as an `E_USER_WARNING` beside it.
+     *
      * @template T
      * @param callable(): T $body
      * @return T
@@ -186,18 +190,34 @@ abstract class Binding
         // otherwise stay open above the scopes of the runs it was refused beside.
         $session = $this->library->open(array_merge(...array_map(
             static fn (Injections $set): array => $set->implemented(), $injections)));
-        $scope = $ffi->souther_scope_open();
+        $scope = null;
+        $failure = null;
+        $value = null;
         try {
-            return $body();
-        } finally {
-            $this->library->close($session);
-            // The innermost scope this fiber's thread has open, since runs nest as calls do. The
-            // library refusing it is this runtime and the library disagreeing, and nothing a host
-            // program did.
-            if ($ffi->souther_scope_close($scope) === 0) {
-                throw new \LogicException('the library refused to close the innermost scope this runtime opened');
-            }
+            $scope = $ffi->souther_scope_open();
+            $value = $body();
+        } catch (\Throwable $thrown) {
+            $failure = $thrown;
         }
+        $ending = [];
+        try {
+            $this->library->close($session);
+        } catch (\Throwable $thrown) {
+            $ending[] = $thrown::class . ': ' . $thrown->getMessage();
+        }
+        // The innermost scope this fiber's thread has open, since runs nest as calls do. The
+        // library refusing it is this runtime and the library disagreeing, and nothing a host
+        // program did.
+        if ($scope !== null && $ffi->souther_scope_close($scope) === 0) {
+            $ending[] = 'the library refused to close the innermost scope this runtime opened';
+        }
+        if ($ending !== []) {
+            trigger_error('ending a Souther run: ' . implode('; ', $ending), E_USER_WARNING);
+        }
+        if ($failure !== null) {
+            throw $failure;
+        }
+        return $value;
     }
 
     /** @internal */

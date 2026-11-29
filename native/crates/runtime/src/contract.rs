@@ -20,8 +20,8 @@ use crate::rational::*;
 use crate::temporal::*;
 use crate::*;
 use souther_native_abi::{
-    BUILT_IN_CASES, GENERATED_RUNTIME, HOST_CASES, HOST_RUNTIME, HostWord, Parameter,
-    Representation, RuntimeFunction, Word,
+    BUILT_IN_CASES, CALLBACKS, GENERATED_RUNTIME, HOST_CASES, HOST_RUNTIME, HostWord, Parameter,
+    Representation, RuntimeFunction, Word, callback,
 };
 use std::collections::BTreeSet;
 
@@ -248,6 +248,18 @@ fn functions() -> Vec<(&'static str, Shape)> {
         (
             "souther_alloc",
             shape_of(souther_alloc as extern "C" fn(Count) -> *mut u8),
+        ),
+        (
+            "souther_alloc_if_room",
+            shape_of(souther_alloc_if_room as extern "C" fn(Count) -> *mut u8),
+        ),
+        (
+            "souther_host_call_begin",
+            shape_of(souther_host_call_begin as extern "C" fn() -> Count),
+        ),
+        (
+            "souther_host_call_end",
+            shape_of(souther_host_call_end as extern "C" fn(Count)),
         ),
         (
             "souther_scope_open",
@@ -1626,6 +1638,36 @@ fn every_function_is_what_the_table_naming_it_says() {
     }
 }
 
+/// The function type the runtime calls each callback through is what `souther_native_abi` says the
+/// callback takes and answers, which is what the driver declares the function generated code
+/// writes as: so the two sides read one statement of it.
+#[test]
+fn every_callback_is_called_as_the_abi_says() {
+    let written = [
+        (Word::Hasher, <Hasher as Shaped>::shape()),
+        (Word::Equality, <Equality as Shaped>::shape()),
+    ];
+    let said: BTreeSet<String> = CALLBACKS
+        .iter()
+        .map(|it| format!("{:?}", it.word))
+        .collect();
+    let held: BTreeSet<String> = written
+        .iter()
+        .map(|(word, _)| format!("{word:?}"))
+        .collect();
+    assert_eq!(said, held, "every callback, and no other");
+    for (word, shape) in written {
+        let callback = callback(word);
+        let takes = callback
+            .takes
+            .iter()
+            .copied()
+            .map(Parameter::Given)
+            .collect();
+        assert_eq!(shape, (takes, Some(callback.answers)), "{word:?}");
+    }
+}
+
 /// What the runtime defines for its own tests and the driver's to count with, and for no other
 /// party: in neither table, so no header declares it and no library exports it.
 const INSTRUMENTS: &[&str] = &["souther_arena_taken"];
@@ -1823,6 +1865,9 @@ fn hostile() -> Vec<(&'static str, Hostile)> {
                         unsafe { souther_string_of_utf8(bytes.as_ptr(), Count(count), &mut out) };
                     assert_eq!(made, Bool::FALSE, "{bytes:?} counted {count}");
                 }
+                let nowhere =
+                    unsafe { souther_string_of_utf8(std::ptr::null(), Count(3), &mut out) };
+                assert_eq!(nowhere, Bool::FALSE, "bytes counted at no address");
                 souther_scope_close(scope);
             }),
         ),
@@ -1845,6 +1890,9 @@ fn hostile() -> Vec<(&'static str, Hostile)> {
                     };
                     assert_eq!(made, Bool::FALSE, "{digits:?} counted {count} at {scale}");
                 }
+                let nowhere =
+                    unsafe { souther_decimal_of_parts(std::ptr::null(), Count(2), 0, &mut out) };
+                assert_eq!(nowhere, Bool::FALSE, "digits counted at no address");
                 souther_scope_close(scope);
             }),
         ),
@@ -1923,6 +1971,9 @@ fn hostile() -> Vec<(&'static str, Hostile)> {
                 // And a count below nought is a document that is none, and ends nothing.
                 let none = unsafe { souther_decode_begin(document.as_ptr(), Count(-1)) };
                 assert_eq!(unsafe { souther_decoded_malformed_at(none) }, Count(0));
+                // So is a count above nought at no address.
+                let nowhere = unsafe { souther_decode_host_begin(std::ptr::null(), Count(2)) };
+                assert_eq!(unsafe { souther_decoded_malformed_at(nowhere) }, Count(0));
                 souther_scope_close(scope);
             }),
         ),
