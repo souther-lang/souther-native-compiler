@@ -73,7 +73,7 @@ record Fetching(Path cache, boolean offline, URI maven, URI releases, @Nullable 
                     BindingApi.class.getPackage().getImplementationVersion(),
                     ReleaseChecksums.carried(), Downloads.http());
         } catch (IllegalArgumentException mixed) {
-            throw new NotFetched(mixed.getMessage(), mixed);
+            throw new NotFetched(Said.why(mixed), mixed);
         }
     }
 

@@ -276,9 +276,15 @@ public final class NativeCompiler {
             if (ended == NOT_LOWERED) {
                 throw new NotLowered(Files.readString(said, StandardCharsets.UTF_8).strip());
             }
+            String remarked = Files.readString(said, StandardCharsets.UTF_8).strip();
             if (ended != 0) {
-                throw new IOException("the driver could not do it: "
-                        + Files.readString(said, StandardCharsets.UTF_8).strip());
+                throw new IOException("the driver could not do it: " + remarked);
+            }
+            // A driver that did what it was asked may still have something to say: what its
+            // linker remarked, or something of its own it could not remove. It is said to
+            // whoever the run answers, as what the driver says when it fails is.
+            if (!remarked.isEmpty()) {
+                environment.err().println(remarked);
             }
             return object;
         }

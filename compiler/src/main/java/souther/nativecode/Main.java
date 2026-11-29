@@ -17,13 +17,16 @@ import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Compiles the sources named on the command line into one object file, or builds them into a
@@ -206,6 +209,26 @@ public final class Main implements TargetCommand {
         return run(arguments, environment, () -> allowed);
     }
 
+    /**
+     * Puts {@code written} at {@code into}, whole or not at all: written beside where it goes and
+     * moved there in one step, as a library's directory and a binding's are. Written straight onto
+     * the path, a write that failed part of the way would leave the start of an object where the
+     * last build's whole one was.
+     */
+    private static void put(Path into, byte[] written) throws IOException {
+        Path parent = into.toAbsolutePath().getParent();
+        Files.createDirectories(parent);
+        Path writing = parent.resolve("." + into.getFileName() + ".writing-" + UUID.randomUUID());
+        try (Holding held = new Holding()) {
+            held.hold(writing, () -> Files.deleteIfExists(writing));
+            Files.write(writing, written);
+            Files.move(writing, into, StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+            // Moved into place, so there is nothing left to let go of.
+            held.handOver();
+        }
+    }
+
     /** Where what a command may fetch is read from, asked only once there is a command to run. */
     private interface Allowed {
         Fetching fetching() throws NotFetched;
@@ -217,8 +240,10 @@ public final class Main implements TargetCommand {
         Command command;
         try {
             command = read(arguments.toArray(String[]::new), environment);
-        } catch (NotACommand e) {
-            problems.println(e.getMessage());
+        } catch (NotACommand | InvalidPathException e) {
+            // A path no file system reads is the command written wrong, as an option that is
+            // none is: said, and not left to end the run as a failure of this code's own.
+            problems.println(Said.why(e));
             problems.print(USAGE);
             return WRONG_COMMAND;
         }
@@ -236,7 +261,7 @@ public final class Main implements TargetCommand {
                         fetching(allowed, command, problems), environment);
             };
         } catch (NotFetched e) {
-            problems.println(e.getMessage());
+            problems.println(Said.why(e));
             return WRONG_COMMAND;
         }
     }
@@ -255,7 +280,7 @@ public final class Main implements TargetCommand {
         try {
             read = readSources(command.sources());
         } catch (IOException e) {
-            problems.println(e.getMessage());
+            problems.println(Said.why(e));
             return WRONG_COMMAND;
         }
         if (read.texts().isEmpty()) {
@@ -271,10 +296,7 @@ public final class Main implements TargetCommand {
                         written = NativeCompiler.compile(command.checked(read),
                                 driver(held, fetching, environment), environment);
                     }
-                    if (object.into().getParent() != null) {
-                        Files.createDirectories(object.into().getParent());
-                    }
-                    Files.write(object.into(), written);
+                    put(object.into(), written);
                     out.println("wrote " + object.into() + " from " + sources(read));
                 }
                 case Output.Library library -> {
@@ -282,7 +304,7 @@ public final class Main implements TargetCommand {
                 }
             }
         } catch (GeneratorFailed e) {
-            problems.println(e.getMessage());
+            problems.println(Said.why(e));
             return REFUSED;
         } catch (CompileException e) {
             Refusal.lines(e, read).forEach(problems::println);
@@ -290,10 +312,10 @@ public final class Main implements TargetCommand {
         } catch (NotLowered e) {
             // What this backend has not got round to, which is a different thing from a program
             // the language refuses — so it says which it was rather than one word for both.
-            problems.println("this backend does not write that yet: " + e.getMessage());
+            problems.println("this backend does not write that yet: " + Said.why(e));
             return REFUSED;
         } catch (IOException e) {
-            problems.println(e.getMessage());
+            problems.println(Said.why(e));
             return WRONG_COMMAND;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -329,7 +351,7 @@ public final class Main implements TargetCommand {
                     generator.preflight(binding.options());
                     BindingDirectory.replaceable(binding.into(), generator.id());
                 } catch (NotBindable e) {
-                    problems.println(e.getMessage());
+                    problems.println(Said.why(e));
                     return WRONG_COMMAND;
                 }
             }
@@ -355,7 +377,7 @@ public final class Main implements TargetCommand {
                     generator.generate(input, directory.staging(), binding.options());
                 } catch (NotBindable e) {
                     problems.println("the binding " + binding.into() + " is not written: "
-                            + e.getMessage());
+                            + Said.why(e));
                     return REFUSED;
                 }
             }
@@ -377,7 +399,7 @@ public final class Main implements TargetCommand {
             generator.close();
         } catch (IOException e) {
             problems.println("could not delete the copy of " + generator.named() + "'s jar: "
-                    + e.getMessage());
+                    + Said.why(e));
         }
     }
 
@@ -421,7 +443,7 @@ public final class Main implements TargetCommand {
             }
             return WROTE_IT;
         } catch (IOException e) {
-            problems.println(e.getMessage());
+            problems.println(Said.why(e));
             return WRONG_COMMAND;
         }
     }
@@ -467,7 +489,7 @@ public final class Main implements TargetCommand {
                     try {
                         asking = Asked.of(generator, environment);
                     } catch (IllegalArgumentException e) {
-                        throw new NotACommand(held + ": " + e.getMessage());
+                        throw new NotACommand(held + ": " + Said.why(e));
                     }
                     if (asking instanceof Asked.Standard standard && named.stream()
                             .anyMatch(before -> before.asked().equals(standard))) {

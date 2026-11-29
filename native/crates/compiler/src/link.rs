@@ -23,6 +23,8 @@
 //! run against it. Any other host is refused before anything is written, rather than handed the
 //! flags of whichever linker it is not.
 
+use crate::files;
+use crate::replaced::beside;
 use anyhow::{Context, Result, bail};
 use std::ffi::OsString;
 use std::fs;
@@ -107,9 +109,12 @@ impl Linker {
         runtime: &Path,
         exported: &[String],
         into: &Path,
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
         let prefix = self.prefix();
-        let listed = into.with_extension("exported");
+        // Beside the directory the library is written into and not in it: the directory is put
+        // in place whole, and a list that would not delete would be put there with it, where the
+        // next build finds a file no build writes and refuses the directory.
+        let listed = beside(into.parent().unwrap_or(into), ".exported");
         let mut command = Command::new("cc");
         command.arg("-o").arg(into);
         match self {
@@ -118,7 +123,7 @@ impl Linker {
                 for symbol in exported {
                     list.push_str(&format!("{prefix}{symbol}\n"));
                 }
-                fs::write(&listed, list)?;
+                files::write(&listed, list)?;
                 command
                     .arg("-dynamiclib")
                     .arg(format!(
@@ -135,7 +140,7 @@ impl Linker {
                     script.push_str(&format!("    {symbol};\n"));
                 }
                 script.push_str("  local: *;\n};\n");
-                fs::write(&listed, script)?;
+                files::write(&listed, script)?;
                 command
                     .arg("-shared")
                     .arg(format!("-Wl,--version-script={}", listed.display()))
@@ -149,16 +154,38 @@ impl Linker {
         }
         command.args(objects).args(runtime_arguments(runtime)?);
         let ran = command.output();
-        let _ = fs::remove_file(&listed);
-        let ran = ran?;
+        let unlisted = fs::remove_file(&listed);
+        let ran = ran.context("could not run cc, which links the library")?;
+        // Both of what it wrote: a linker says what is wrong on the one and, some of them and
+        // some of the time, on the other.
+        let said = [&ran.stderr, &ran.stdout]
+            .map(|it| String::from_utf8_lossy(it).trim().to_string())
+            .into_iter()
+            .filter(|it| !it.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
         if !ran.status.success() {
             bail!(
-                "the linker did not make {}: {}",
+                "the linker did not make {} ({}): {said}",
                 into.display(),
-                String::from_utf8_lossy(&ran.stderr).trim()
+                ran.status
             );
         }
-        Ok(())
+        // What there is to say of a link that made the library: what the linker remarked, which
+        // is a warning since it went on, and a list that is still there. Neither changes what was
+        // made, and both are for whoever asked for it to read.
+        let mut noted = Vec::new();
+        if !said.is_empty() {
+            noted.push(format!("the linker said: {said}"));
+        }
+        if let Err(problem) = unlisted {
+            noted.push(format!(
+                "the list of what the library exports is left at {}, which could not be \
+                 removed: {problem}",
+                listed.display()
+            ));
+        }
+        Ok(noted)
     }
 }
 

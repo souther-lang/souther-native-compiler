@@ -15,6 +15,7 @@ mod closures;
 mod codec;
 mod coherent;
 mod equality;
+mod files;
 mod growing;
 mod hashing;
 mod host;
@@ -89,7 +90,6 @@ use souther_native_abi::{
 use specialize::{Instance, InstanceId, Specializations};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
-use std::fs;
 use std::path::{Path, PathBuf};
 use transport::{
     AbortKind, AlternativesForm, Arm, ArmBinding, Carrier, Case, Declaration, DeclaredBy,
@@ -262,6 +262,11 @@ pub struct Library {
     /// The object and the runtime linked into one shared library, exporting what the header
     /// declares and nothing else.
     pub library: PathBuf,
+    /// What there is to say of a build that wrote all of the above: what the linker remarked on
+    /// its way to making the library, and anything of the build's own it could not remove once
+    /// the build stood in place. None of it changes what was written, so it is no error, and it
+    /// is for whoever asked for the build to read, so it is not dropped either.
+    pub noted: Vec<String>,
 }
 
 /// What the declarations are called beside the header, which includes them by this name.
@@ -373,9 +378,10 @@ pub fn library_for(document: &str, linking: &Linking, into: &Path) -> Result<Lib
         declarations: staged.join(DECLARATIONS),
         manifest: staged.join("souther.json"),
         library: staged.join(library),
+        noted: Vec::new(),
     };
     match build(&written, &object, linking, &linker) {
-        Ok(()) => {
+        Ok(mut noted) => {
             let placed = replacing.commit(&[
                 &written.object,
                 &written.header,
@@ -383,14 +389,16 @@ pub fn library_for(document: &str, linking: &Linking, into: &Path) -> Result<Lib
                 &written.manifest,
                 &written.library,
             ])?;
+            noted.extend(placed.left);
             let [object, header, declarations, manifest, library] =
-                <[PathBuf; 5]>::try_from(placed).expect("five were handed over");
+                <[PathBuf; 5]>::try_from(placed.at).expect("five were handed over");
             Ok(Library {
                 object,
                 header,
                 declarations,
                 manifest,
                 library,
+                noted,
             })
         }
         Err(problem) => {
@@ -400,9 +408,15 @@ pub fn library_for(document: &str, linking: &Linking, into: &Path) -> Result<Lib
     }
 }
 
-/// Writes a build into where `written` names, all of it or an error.
-fn build(written: &Library, object: &[u8], linking: &Linking, linker: &link::Linker) -> Result<()> {
-    fs::write(&written.object, object)?;
+/// Writes a build into where `written` names, all of it or an error, answering what there is to
+/// say of one it wrote ([`Library::noted`]).
+fn build(
+    written: &Library,
+    object: &[u8],
+    linking: &Linking,
+    linker: &link::Linker,
+) -> Result<Vec<String>> {
+    files::write(&written.object, object)?;
 
     // Every module once: a module is declared by one build, so one in two objects is two builds
     // of it, or one object handed over twice, and either would be a link of two definitions.
@@ -410,7 +424,7 @@ fn build(written: &Library, object: &[u8], linking: &Linking, linker: &link::Lin
     let mut objects = vec![written.object.as_path()];
     let mut carried = vec![(written.object.display().to_string(), object.to_vec())];
     for path in &linking.builds {
-        carried.push((path.display().to_string(), fs::read(path)?));
+        carried.push((path.display().to_string(), files::read(path)?));
         objects.push(path);
     }
     for (named, bytes) in &carried {
@@ -425,9 +439,9 @@ fn build(written: &Library, object: &[u8], linking: &Linking, linker: &link::Lin
     }
     let manifest = interface::manifest_of(modules.into_values().collect())?;
 
-    fs::write(&written.header, header())?;
-    fs::write(&written.declarations, interface::declarations(&manifest))?;
-    fs::write(&written.manifest, interface::written(&manifest))?;
+    files::write(&written.header, header())?;
+    files::write(&written.declarations, interface::declarations(&manifest))?;
+    files::write(&written.manifest, interface::written(&manifest))?;
     linker.shared_library(
         &objects,
         &linking.runtime,

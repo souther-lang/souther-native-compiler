@@ -37,6 +37,12 @@ import java.util.stream.Stream;
  * SHA-256 of a jar fetched from a repository, and only the SHA-256 of a jar on this machine, whose
  * path is where one run happened to find it and would carry a user's directories into the output.
  * The artifact is a record of what ran, and decides nothing.
+ *
+ * <p>What anything outside the command has of this is {@link #written}, the whole of writing a
+ * binding in one call, with the mark it writes and what the mark is made of: a generator's own
+ * tests write a binding as the command does through it. Staging one, putting it in place and
+ * dropping it are steps of the command's, which decides between them what is let go of when, and
+ * no one else has the steps apart.
  */
 public final class BindingDirectory {
 
@@ -84,7 +90,7 @@ public final class BindingDirectory {
      *
      * @throws NotBindable where {@code target} holds anything else
      */
-    public static Path replaceable(Path target, String generator) throws IOException {
+    static Path replaceable(Path target, String generator) throws IOException {
         Path absolute = target.toAbsolutePath().normalize();
         if (!Files.exists(absolute) || empty(absolute)) {
             return absolute;
@@ -107,7 +113,7 @@ public final class BindingDirectory {
      *
      * @throws NotBindable where {@code target} holds what no generation of that generator wrote
      */
-    public static BindingDirectory staging(Path target, Mark mark) throws IOException {
+    static BindingDirectory staging(Path target, Mark mark) throws IOException {
         Path absolute = replaceable(target, mark.generator());
         Path parent = absolute.getParent();
         Files.createDirectories(parent);
@@ -139,12 +145,12 @@ public final class BindingDirectory {
     }
 
     /** Where the binding is written until it is put in place. */
-    public Path staging() {
+    Path staging() {
         return staging;
     }
 
     /** Where the binding goes. */
-    public Path target() {
+    Path target() {
         return target;
     }
 
@@ -176,7 +182,7 @@ public final class BindingDirectory {
      * Drops what was written, where it was not put in place; after {@link #commit} there is nothing
      * left to drop, and this does nothing.
      */
-    public void abandon() throws IOException {
+    void abandon() throws IOException {
         remove(staging);
     }
 

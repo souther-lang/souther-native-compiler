@@ -131,7 +131,7 @@ final class NativeBundle {
         } catch (NotFetched e) {
             throw e;
         } catch (IOException e) {
-            throw new NotFetched("could not unpack the driver: " + e.getMessage(), e);
+            throw new NotFetched("could not unpack the driver: " + Said.why(e), e);
         }
     }
 
@@ -179,7 +179,7 @@ final class NativeBundle {
             Files.delete(kept);
             return null;
         } catch (IOException e) {
-            throw new NotFetched("could not read the kept " + kept + ": " + e.getMessage(), e);
+            throw new NotFetched("could not read the kept " + kept + ": " + Said.why(e), e);
         }
     }
 
@@ -190,7 +190,7 @@ final class NativeBundle {
         try {
             bytes = fetching.downloads().get(bundle);
         } catch (IOException e) {
-            throw new NotFetched("could not fetch " + bundle + ": " + e.getMessage(), e);
+            throw new NotFetched("could not fetch " + bundle + ": " + Said.why(e), e);
         }
         if (!Fetching.sha256(bytes).equals(expected)) {
             throw new NotFetched(bundle + " does not match the checksum this compiler was released"
@@ -202,7 +202,7 @@ final class NativeBundle {
         } catch (NotFetched e) {
             throw e;
         } catch (IOException e) {
-            throw new NotFetched("could not read " + bundle + ": " + e.getMessage(), e);
+            throw new NotFetched("could not read " + bundle + ": " + Said.why(e), e);
         }
         try {
             Files.createDirectories(kept.getParent());
@@ -217,7 +217,7 @@ final class NativeBundle {
                 held.handOver();
             }
         } catch (IOException e) {
-            throw new NotFetched("could not keep " + bundle + ": " + e.getMessage(), e);
+            throw new NotFetched("could not keep " + bundle + ": " + Said.why(e), e);
         }
         return bytes;
     }

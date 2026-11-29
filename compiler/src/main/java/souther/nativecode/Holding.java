@@ -83,7 +83,7 @@ final class Holding implements AutoCloseable {
             } catch (Exception e) {
                 if (failed == null) {
                     failed = new IOException("could not let go of what a step held: "
-                            + e.getMessage(), e);
+                            + Said.why(e), e);
                 } else {
                     failed.addSuppressed(e);
                 }

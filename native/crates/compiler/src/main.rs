@@ -65,6 +65,17 @@ fn asked() -> Result<Asked, String> {
     })
 }
 
+/// Writes what was asked for on stdout, all of it: written and then flushed here, where a write
+/// that fails is an error. Left to be flushed as the process ends, the last of it is written
+/// after this has answered that it ended well, and a failure then is seen by nobody.
+fn handed_back(answer: &[u8]) -> anyhow::Result<()> {
+    use anyhow::Context;
+    let mut out = stdout().lock();
+    out.write_all(answer)
+        .and_then(|()| out.flush())
+        .context("could not write what was asked for on stdout")
+}
+
 fn main() -> ExitCode {
     let asked = match asked() {
         Ok(asked) => asked,
@@ -75,14 +86,12 @@ fn main() -> ExitCode {
     };
     let mut document = String::new();
     if let Err(problem) = stdin().read_to_string(&mut document) {
-        eprintln!("{problem}");
+        eprintln!("could not read the program handed over on stdin: {problem}");
         return ExitCode::from(ended::BADLY);
     }
 
     let done = match asked {
-        Asked::Object => {
-            object_for(&document).and_then(|object| stdout().write_all(&object).map_err(Into::into))
-        }
+        Asked::Object => object_for(&document).and_then(|object| handed_back(&object)),
         Asked::Library { into, linking } => {
             library_for(&document, &linking, &into).and_then(|written| {
                 let mut said = String::new();
@@ -95,14 +104,21 @@ fn main() -> ExitCode {
                 ] {
                     said.push_str(&format!("{}\n", path.display()));
                 }
-                stdout().write_all(said.as_bytes()).map_err(Into::into)
+                // On stderr, which is where this says anything that is not what it was asked
+                // for, and read by whoever started it whether or not it ended well.
+                for note in &written.noted {
+                    eprintln!("{note}");
+                }
+                handed_back(said.as_bytes())
             })
         }
     };
     match done {
         Ok(()) => ExitCode::from(ended::WITH_AN_OBJECT),
         Err(problem) => {
-            eprintln!("{problem}");
+            // The whole of it: what was being done and everything that caused it to fail. The
+            // first of them alone says what was being done and not why it could not be.
+            eprintln!("{problem:#}");
             // Which of the two it was, said as the number rather than left for the other side to
             // work out from the words.
             ExitCode::from(if problem.downcast_ref::<NotLowered>().is_some() {

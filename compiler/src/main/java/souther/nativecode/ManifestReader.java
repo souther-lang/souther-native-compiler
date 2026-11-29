@@ -74,7 +74,7 @@ public final class ManifestReader {
         } catch (IllegalArgumentException broken) {
             // What a part of it holds of itself, refused where the part is made.
             throw new IllegalArgumentException(path + " is not a manifest this generator reads: "
-                    + broken.getMessage(), broken);
+                    + Said.why(broken), broken);
         }
         return decoded.orElseThrow(issues -> new IllegalArgumentException(
                 path + " is not a manifest this generator reads: " + issues));

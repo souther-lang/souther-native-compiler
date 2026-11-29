@@ -33,7 +33,7 @@ record GeneratorDescriptor(String id, int api, Set<Integer> abiGenerations) {
         try (JarFile file = new JarFile(jar.jar().toFile(), false)) {
             manifest = file.getManifest();
         } catch (IOException e) {
-            throw new NotAGenerator(jar.ref() + " is not a jar: " + e.getMessage(), e);
+            throw new NotAGenerator(jar.ref() + " is not a jar: " + Said.why(e), e);
         }
         if (manifest == null) {
             throw new NotAGenerator(jar.ref() + " has no META-INF/MANIFEST.MF, so it says nothing of"
