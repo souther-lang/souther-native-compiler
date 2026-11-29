@@ -13,7 +13,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -125,14 +124,16 @@ public final class BindingDirectory {
     /**
      * {@code target} as {@code writing} wrote it, marked with {@code mark} and put in place whole, or
      * as it was where writing threw: what the command does with one binding, for a test that writes
-     * one the same way.
+     * one the same way. Unlike the command, which says what it could not remove and answers as it
+     * was going to, this throws where what was there before could not be removed: a test has no
+     * one to say it to, and a directory left beside the binding is something it is to see.
      */
     public static Path written(Path target, Mark mark, Writing writing) throws IOException {
         BindingDirectory directory = staging(target, mark);
         try (Holding held = new Holding()) {
             held.hold(directory, directory::abandon);
             writing.into(directory.staging());
-            directory.commit();
+            directory.commit(held);
             return directory.target();
         }
     }
@@ -147,8 +148,12 @@ public final class BindingDirectory {
         return target;
     }
 
-    /** Marks what was written as the generator's binding, and puts it in place of what was there. */
-    public void commit() throws IOException {
+    /**
+     * Marks what was written as the generator's binding, and puts it in place of what was there.
+     * What was there is {@code held}'s to remove from then on: the binding is in place whether or
+     * not that goes, so removing it is no part of this, and is let go of with the step that asked.
+     */
+    void commit(Holding held) throws IOException {
         Files.writeString(staging.resolve(MARK), written(mark), StandardCharsets.UTF_8);
         if (!Files.exists(target)) {
             Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE);
@@ -164,7 +169,7 @@ public final class BindingDirectory {
             Files.move(former, target, StandardCopyOption.ATOMIC_MOVE);
             throw e;
         }
-        remove(former);
+        held.hold(former, () -> remove(former));
     }
 
     /**

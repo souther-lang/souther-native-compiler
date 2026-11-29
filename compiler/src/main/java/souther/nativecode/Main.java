@@ -360,7 +360,7 @@ public final class Main implements TargetCommand {
                 }
             }
             for (int at = 0; at < staged.size(); at++) {
-                staged.get(at).commit();
+                staged.get(at).commit(held);
                 out.println("wrote the binding " + library.bindings().get(at).into() + " with "
                         + generators.get(at).named());
             }

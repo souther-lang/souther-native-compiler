@@ -72,6 +72,7 @@ final class Bindings {
                             .filter(provider -> provider.type().getClassLoader() == loader)
                             .toList();
                 } catch (ServiceConfigurationError | LinkageError | RuntimeException e) {
+                    GeneratorFailed.unlessItEndsTheProcess(e);
                     throw new NotAGenerator(jar.ref() + " names a generator that does not load: "
                             + GeneratorFailed.whole(e), e);
                 }

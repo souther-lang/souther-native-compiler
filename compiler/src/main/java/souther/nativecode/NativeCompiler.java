@@ -190,8 +190,11 @@ public final class NativeCompiler {
     private static Library library(String document, List<byte[]> alongside, Path into,
                                    Path driver, Environment environment)
             throws IOException, InterruptedException {
-        Path handed = Files.createTempDirectory("souther-native-alongside");
-        try {
+        // What the objects are handed over in is this call's own and nothing of what it answers:
+        // a directory that would not delete is said, and the library the driver wrote stands.
+        try (Holding held = Holding.saying(environment.err())) {
+            Path handed = Files.createTempDirectory("souther-native-alongside");
+            held.hold(handed, () -> NativeBundle.delete(handed));
             List<String> arguments = new ArrayList<>(
                     List.of("--library", into.toAbsolutePath().toString()));
             for (int at = 0; at < alongside.size(); at++) {
@@ -210,13 +213,6 @@ public final class NativeCompiler {
             }
             return new Library(written.get(0), written.get(1), written.get(2), written.get(3),
                     written.get(4));
-        } finally {
-            try (var files = Files.list(handed)) {
-                for (Path file : files.toList()) {
-                    Files.delete(file);
-                }
-            }
-            Files.delete(handed);
         }
     }
 
@@ -247,8 +243,11 @@ public final class NativeCompiler {
 
         // What the driver says goes to a file rather than to a pipe this side reads second: two
         // pipes read one after the other deadlock where the one not being read fills up first.
-        Path said = Files.createTempFile("souther-native-", ".problems");
-        try {
+        // The file is this call's own: one that would not delete is said, and changes neither the
+        // object the driver wrote nor the reason it wrote none.
+        try (Holding held = Holding.saying(environment.err())) {
+            Path said = Files.createTempFile("souther-native-", ".problems");
+            held.hold(said, () -> Files.deleteIfExists(said));
             ProcessBuilder builder = new ProcessBuilder(command)
                     .directory(environment.workingDirectory().toAbsolutePath().toFile())
                     .redirectError(said.toFile());
@@ -269,7 +268,9 @@ public final class NativeCompiler {
             } finally {
                 // A driver still running here is one this gave up on, a pipe to it failing or the
                 // wait for it interrupted. The JVM it was started from goes on past this call, so
-                // nothing else would end it.
+                // nothing else would end it, or the linker it started. Asked to end and not
+                // waited for: whether they have ended is not something this call's answer turns on.
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
                 process.destroyForcibly();
             }
             if (ended == NOT_LOWERED) {
@@ -280,8 +281,6 @@ public final class NativeCompiler {
                         + Files.readString(said, StandardCharsets.UTF_8).strip());
             }
             return object;
-        } finally {
-            Files.deleteIfExists(said);
         }
     }
 

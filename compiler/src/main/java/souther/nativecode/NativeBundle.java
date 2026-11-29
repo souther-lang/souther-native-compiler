@@ -213,6 +213,8 @@ final class NativeBundle {
                 Files.write(partial, bytes);
                 Files.move(partial, kept, StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
+                // Moved into place, so there is nothing left to let go of.
+                held.handOver();
             }
         } catch (IOException e) {
             throw new NotFetched("could not keep " + bundle + ": " + e.getMessage(), e);
@@ -295,7 +297,7 @@ final class NativeBundle {
         }
     }
 
-    private static void delete(Path directory) throws IOException {
+    static void delete(Path directory) throws IOException {
         if (!Files.exists(directory)) {
             return;
         }
