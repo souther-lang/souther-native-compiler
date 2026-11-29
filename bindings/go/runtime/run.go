@@ -323,65 +323,80 @@ func Called[B any](r *Run[B], native func() Status) error {
 	depth := len(r.held.calls) - 1
 	var status Status
 	var kept *caught
-	// What a callback left with no frame to leave it in is this call's only where this call
-	// reached it: what an earlier callback left outside any call is dropped first.
-	strays.take(r.thread)
 	func() {
+		calling.enter(r.thread)
 		// What a callback kept is read before the frame is dropped, on the way out either way.
 		defer func() {
 			kept = r.held.calls[depth].caught
 			// Nothing of what a callback kept stays in the slice's spare room.
 			r.held.calls[depth] = frame{}
 			r.held.calls = r.held.calls[:depth]
+			if strayed := calling.leave(r.thread); kept == nil {
+				kept = strayed
+			}
 		}()
 		status = native()
 	}()
-	if stray := strays.take(r.thread); kept == nil {
-		kept = stray
-	}
 	return r.lib.rt.statuses.outcome(status, kept)
 }
 
-// strayed is what a callback met before it could find the call that reached it, by the thread it
-// was met on: a panic, kept for the call into the library that the thread is in.
-type strayed struct {
+// inFlight is a call into a library going on on a thread, and what a callback that could not find
+// the run it was reached through met meanwhile.
+type inFlight struct {
+	thread thread
+	caught *caught
+}
+
+// calling is every call into a library going on, on any thread, each thread's innermost the last of
+// its own. Each is entered by the call it stands for and left by it when the library returns, so
+// what a callback keeps here belongs to that call and goes with it.
+var calling callingCalls
+
+type callingCalls struct {
 	sync.Mutex
-	kept []struct {
-		thread thread
-		caught *caught
-	}
+	calls []inFlight
 }
 
-var strays strayed
-
-// keep keeps c for the call this thread is in, where nothing is kept for it yet: the first is what
-// the library was told of.
-func (s *strayed) keep(c *caught) {
-	s.Lock()
-	defer s.Unlock()
-	here := currentThread()
-	for _, it := range s.kept {
-		if it.thread.equal(here) {
-			return
-		}
-	}
-	s.kept = append(s.kept, struct {
-		thread thread
-		caught *caught
-	}{here, c})
+// enter is a call on t going on.
+func (c *callingCalls) enter(t thread) {
+	c.Lock()
+	defer c.Unlock()
+	c.calls = append(c.calls, inFlight{thread: t})
 }
 
-// take is what is kept for t, which is no longer kept.
-func (s *strayed) take(t thread) *caught {
-	s.Lock()
-	defer s.Unlock()
-	for i, it := range s.kept {
-		if it.thread.equal(t) {
-			s.kept = append(s.kept[:i], s.kept[i+1:]...)
-			return it.caught
+// leave is t's innermost call ended, answering what was kept for it.
+func (c *callingCalls) leave(t thread) *caught {
+	c.Lock()
+	defer c.Unlock()
+	for i := len(c.calls) - 1; i >= 0; i-- {
+		if c.calls[i].thread.equal(t) {
+			kept := c.calls[i].caught
+			last := len(c.calls) - 1
+			copy(c.calls[i:], c.calls[i+1:])
+			// Nothing of what a callback kept stays in the slice's spare room.
+			c.calls[last] = inFlight{}
+			c.calls = c.calls[:last]
+			return kept
 		}
 	}
 	return nil
+}
+
+// keep keeps what a callback met for the innermost call going on on this thread, where nothing is
+// kept for it yet: the first is what the library was told of. Where no call is going on on this
+// thread, nothing reached the callback through this package, and nothing is kept.
+func (c *callingCalls) keep(met *caught) {
+	c.Lock()
+	defer c.Unlock()
+	here := currentThread()
+	for i := len(c.calls) - 1; i >= 0; i-- {
+		if c.calls[i].thread.equal(here) {
+			if c.calls[i].caught == nil {
+				c.calls[i].caught = met
+			}
+			return
+		}
+	}
 }
 
 // hostException is the status a host's implementation answers to say it failed, which the ABI
@@ -399,7 +414,7 @@ func Hosted[B any, H any](userdata unsafe.Pointer, origin func(H) *Run[B], f fun
 	if stray := guarded(func() {
 		held = UserdataValue(userdata).(H)
 	}); stray != nil {
-		strays.keep(stray)
+		calling.keep(stray)
 		return hostException
 	}
 	return Host(origin(held), func(r *Run[B]) error { return f(held, r) })
@@ -428,11 +443,12 @@ func guarded(f func()) (c *caught) {
 // status the library is to be told: that f answered, or that it failed. An implementation whose
 // run has ended or is on another thread, or that is reached with no call open through its run, is
 // a [*Misuse], and it is kept for the call the thread is in, which raises it once the library has
-// returned.
+// returned. Where the thread is in no call, nothing is kept, and the library is told the
+// implementation failed.
 func Host[B any](origin *Run[B], f func(*Run[B]) error) Status {
 	statuses := origin.lib.rt.statuses
 	strayed := func(err error) Status {
-		strays.keep(&caught{panicked: true, payload: &Misuse{err}})
+		calling.keep(&caught{panicked: true, payload: &Misuse{err}})
 		return statuses.hostException
 	}
 	if !origin.live.Load() {

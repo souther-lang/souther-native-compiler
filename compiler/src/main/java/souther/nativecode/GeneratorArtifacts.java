@@ -1,5 +1,7 @@
 package souther.nativecode;
 
+import souther.compiler.command.Why;
+
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
@@ -56,7 +58,7 @@ final class GeneratorArtifacts {
             Files.write(jar.jar(), bytes);
             return jar;
         } catch (IOException e) {
-            throw new NotFetched("could not copy " + ref + " to load it: " + Said.why(e), e);
+            throw new NotFetched("could not copy " + ref + " to load it: " + Why.of(e), e);
         }
     }
 
@@ -73,7 +75,7 @@ final class GeneratorArtifacts {
         } catch (NoSuchFileException e) {
             throw new NotFetched("there is no jar at " + local.path(), e);
         } catch (IOException e) {
-            throw new NotFetched("could not read " + local.path() + ": " + Said.why(e), e);
+            throw new NotFetched("could not read " + local.path() + ": " + Why.of(e), e);
         }
     }
 
@@ -92,7 +94,7 @@ final class GeneratorArtifacts {
                 Files.delete(kept);
             }
         } catch (IOException e) {
-            throw new NotFetched("could not read the kept " + kept + ": " + Said.why(e), e);
+            throw new NotFetched("could not read the kept " + kept + ": " + Why.of(e), e);
         }
         if (fetching.offline()) {
             throw new NotFetched(coordinate + " is not kept, and this is offline");
@@ -103,7 +105,7 @@ final class GeneratorArtifacts {
         try {
             bytes = fetching.downloads().get(jar);
         } catch (IOException e) {
-            throw new NotFetched("could not fetch " + jar + ": " + Said.why(e), e);
+            throw new NotFetched("could not fetch " + jar + ": " + Why.of(e), e);
         }
         if (!Fetching.sha256(bytes).equals(maven.sha256())) {
             throw new NotFetched(jar + " does not match the SHA-256 it was named with: refused, and"
@@ -121,7 +123,7 @@ final class GeneratorArtifacts {
                 held.handOver();
             }
         } catch (IOException e) {
-            throw new NotFetched("could not keep " + jar + ": " + Said.why(e), e);
+            throw new NotFetched("could not keep " + jar + ": " + Why.of(e), e);
         }
         return bytes;
     }

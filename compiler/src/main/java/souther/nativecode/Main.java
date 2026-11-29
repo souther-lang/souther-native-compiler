@@ -8,6 +8,7 @@ import souther.compiler.CompilationSources;
 import souther.compiler.CompilationSources.SourceFile;
 import souther.compiler.command.Environment;
 import souther.compiler.command.TargetCommand;
+import souther.compiler.command.Why;
 import souther.compiler.diag.CompileException;
 import souther.compiler.io.Place;
 import souther.compiler.io.WholeFile;
@@ -113,7 +114,7 @@ public final class Main implements TargetCommand {
         }
 
         /** One object file. */
-        record ObjectFile(Path into) implements Build {
+        record ObjectFile(Destination into) implements Build {
         }
 
         /** What this needs and does not have, fetched: a command of its own, and writes no build. */
@@ -128,7 +129,7 @@ public final class Main implements TargetCommand {
         }
 
         /** A library, reaching {@code alongside}, and each binding of it asked for. */
-        record Library(Path into, List<Path> alongside, List<HostBinding> bindings)
+        record Library(Destination into, List<Path> alongside, List<HostBinding> bindings)
                 implements Build {
 
             public Library {
@@ -136,6 +137,15 @@ public final class Main implements TargetCommand {
                 bindings = List.copyOf(bindings);
             }
         }
+    }
+
+    /**
+     * A path the command writes to: as it was named, which is how a line says what was written, and
+     * the place it reaches on the file system ({@link Place}), which is where it is written. The
+     * place is the one the command was checked against ({@link #placed}), and each thing that writes
+     * is handed it rather than asking for it again.
+     */
+    record Destination(Path named, Path place) {
     }
 
     /**
@@ -170,14 +180,14 @@ public final class Main implements TargetCommand {
      * A binding of the library for one host's language, where it is written, and the options it was
      * asked with, each keyed by name. What they mean is its generator's.
      */
-    record HostBinding(Asked asked, Path into, Map<String, String> options) {
+    record HostBinding(Asked asked, Destination into, Map<String, String> options) {
 
         HostBinding {
             options = Map.copyOf(options);
         }
 
-        /** The option that asked for it, as a refusal of the command line names it. */
-        String option() {
+        /** The option that asks for a binding with {@code asked}, as a refusal names it. */
+        static String option(Asked asked) {
             return "--binding " + switch (asked) {
                 case Asked.Standard standard -> standard.kind().id();
                 case Asked.External external -> external.ref().toString();
@@ -218,15 +228,14 @@ public final class Main implements TargetCommand {
     }
 
     /**
-     * Puts {@code written} at the place {@code into} reaches ({@link Place}), whole or not at all
-     * ({@link WholeFile}): written beside where it goes and moved there in one step, as a library's
-     * directory and a binding's are. Written straight onto the path, a write that failed part of
-     * the way would leave the start of an object where the last build's whole one was.
+     * Puts {@code written} at the place {@code into} reaches, whole or not at all ({@link WholeFile}):
+     * written beside where it goes and moved there in one step, as a library's directory and a
+     * binding's are. Written straight onto the path, a write that failed part of the way would leave
+     * the start of an object where the last build's whole one was.
      */
-    private static void put(Path into, byte[] written) throws IOException {
-        Path place = Place.fileReachedBy(into);
-        Files.createDirectories(place.getParent());
-        WholeFile.replace(place, written);
+    private static void put(Destination into, byte[] written) throws IOException {
+        Files.createDirectories(into.place().getParent());
+        WholeFile.replace(into.place(), written);
     }
 
     /** Where what a command may fetch is read from, asked only once there is a command to run. */
@@ -243,7 +252,7 @@ public final class Main implements TargetCommand {
         } catch (NotACommand | InvalidPathException e) {
             // A path no file system reads is the command written wrong, as an option that is
             // none is: said, and not left to end the run as a failure of this code's own.
-            problems.println(Said.why(e));
+            problems.println(Why.of(e));
             problems.print(USAGE);
             return WRONG_COMMAND;
         }
@@ -261,7 +270,7 @@ public final class Main implements TargetCommand {
                         fetching(allowed, command, problems), environment);
             };
         } catch (NotFetched e) {
-            problems.println(Said.why(e));
+            problems.println(Why.of(e));
             return WRONG_COMMAND;
         }
     }
@@ -280,7 +289,7 @@ public final class Main implements TargetCommand {
         try {
             read = readSources(command.sources());
         } catch (IOException e) {
-            problems.println(Said.why(e));
+            problems.println(Why.of(e));
             return WRONG_COMMAND;
         }
         if (read.texts().isEmpty()) {
@@ -297,14 +306,14 @@ public final class Main implements TargetCommand {
                                 driver(held, fetching, environment), environment);
                     }
                     put(object.into(), written);
-                    out.println("wrote " + object.into() + " from " + sources(read));
+                    out.println("wrote " + object.into().named() + " from " + sources(read));
                 }
                 case Output.Library library -> {
                     return written(command, library, read, fetching, environment);
                 }
             }
         } catch (GeneratorFailed e) {
-            problems.println(Said.why(e));
+            problems.println(Why.of(e));
             return REFUSED;
         } catch (CompileException e) {
             Refusal.lines(e, read).forEach(problems::println);
@@ -312,10 +321,10 @@ public final class Main implements TargetCommand {
         } catch (NotLowered e) {
             // What this backend has not got round to, which is a different thing from a program
             // the language refuses — so it says which it was rather than one word for both.
-            problems.println("this backend does not write that yet: " + Said.why(e));
+            problems.println("this backend does not write that yet: " + Why.of(e));
             return REFUSED;
         } catch (IOException e) {
-            problems.println(Said.why(e));
+            problems.println(Why.of(e));
             return WRONG_COMMAND;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -349,9 +358,9 @@ public final class Main implements TargetCommand {
                     held.hold(generator, () -> closed(generator, problems));
                     generators.add(generator);
                     generator.preflight(binding.options());
-                    BindingDirectory.replaceable(binding.into(), generator.id());
+                    BindingDirectory.replaceable(binding.into().place(), generator.id());
                 } catch (NotBindable e) {
-                    problems.println(Said.why(e));
+                    problems.println(Why.of(e));
                     return WRONG_COMMAND;
                 }
             }
@@ -362,8 +371,7 @@ public final class Main implements TargetCommand {
             }
             // The driver writes the library into a directory of this command's, beside where it
             // goes, and the library is put in place with the bindings and not before them.
-            StagedDirectory libraryStaged = StagedDirectory.beside(
-                    Place.fileReachedBy(library.into()));
+            StagedDirectory libraryStaged = StagedDirectory.beside(library.into().place());
             held.hold(libraryStaged, libraryStaged::abandon);
             NativeCompiler.Library built = NativeCompiler.library(
                     command.checked(read), alongside, libraryStaged.staging(), driver, environment);
@@ -374,24 +382,26 @@ public final class Main implements TargetCommand {
             for (int at = 0; at < generators.size(); at++) {
                 HostBinding binding = library.bindings().get(at);
                 Bindings.Generator generator = generators.get(at);
-                BindingDirectory directory = BindingDirectory.staging(binding.into(),
+                BindingDirectory directory = BindingDirectory.staging(binding.into().place(),
                         new BindingDirectory.Mark(generator.id(), generator.artifact()));
                 held.hold(directory, directory::abandon);
                 staged.add(directory);
                 try {
                     generator.generate(input, directory.staging(), binding.options());
                 } catch (NotBindable e) {
-                    problems.println("the binding " + binding.into() + " is not written: "
-                            + Said.why(e));
+                    problems.println("the binding " + binding.into().named() + " is not written: "
+                            + Why.of(e));
                     return REFUSED;
                 }
+                directory.mark();
             }
+            // Everything is written by now, marks among it, and what is left is moves.
             libraryStaged.commit(held);
-            out.println("wrote the library " + library.into() + " from " + sources(read));
+            out.println("wrote the library " + library.into().named() + " from " + sources(read));
             for (int at = 0; at < staged.size(); at++) {
                 staged.get(at).commit(held);
-                out.println("wrote the binding " + library.bindings().get(at).into() + " with "
-                        + generators.get(at).named());
+                out.println("wrote the binding " + library.bindings().get(at).into().named()
+                        + " with " + generators.get(at).named());
             }
             return WROTE_IT;
         }
@@ -432,7 +442,7 @@ public final class Main implements TargetCommand {
             generator.close();
         } catch (IOException e) {
             problems.println("could not delete the copy of " + generator.named() + "'s jar: "
-                    + Said.why(e));
+                    + Why.of(e));
         }
     }
 
@@ -476,7 +486,7 @@ public final class Main implements TargetCommand {
             }
             return WROTE_IT;
         } catch (IOException e) {
-            problems.println(Said.why(e));
+            problems.println(Why.of(e));
             return WRONG_COMMAND;
         }
     }
@@ -522,7 +532,7 @@ public final class Main implements TargetCommand {
                     try {
                         asking = Asked.of(generator, environment);
                     } catch (IllegalArgumentException e) {
-                        throw new NotACommand(held + ": " + Said.why(e));
+                        throw new NotACommand(held + ": " + Why.of(e));
                     }
                     if (asking instanceof Asked.Standard standard && named.stream()
                             .anyMatch(before -> before.asked().equals(standard))) {
@@ -590,58 +600,61 @@ public final class Main implements TargetCommand {
             if (object == null) {
                 throw new NotACommand("-o <object> or --library <dir> says what to write; name one");
             }
-            placed(List.of("-o"), List.of(object));
-            return new Command(new Output.ObjectFile(object), List.copyOf(sources),
+            Destination objectAt = placed(List.of("-o"), List.of(object)).getFirst();
+            return new Command(new Output.ObjectFile(objectAt), List.copyOf(sources),
                     List.copyOf(classPath), offline);
         }
         List<String> directories = new ArrayList<>(List.of("--library"));
-        List<Path> placed = new ArrayList<>(List.of(library));
-        List<HostBinding> bindings = new ArrayList<>();
+        List<Path> into = new ArrayList<>(List.of(library));
         for (Named binding : named) {
-            bindings.add(new HostBinding(binding.asked(), binding.into(), binding.options()));
+            directories.add(HostBinding.option(binding.asked()));
+            into.add(binding.into());
         }
-        for (HostBinding binding : bindings) {
-            directories.add(binding.option());
-            placed.add(binding.into());
+        List<Destination> places = placed(directories, into);
+        List<HostBinding> bindings = new ArrayList<>();
+        for (int at = 0; at < named.size(); at++) {
+            Named binding = named.get(at);
+            bindings.add(new HostBinding(binding.asked(), places.get(at + 1), binding.options()));
         }
-        placed(directories, placed);
-        return new Command(new Output.Library(library, alongside, bindings),
+        return new Command(new Output.Library(places.getFirst(), alongside, bindings),
                 List.copyOf(sources), List.copyOf(classPath), offline);
     }
 
     /**
-     * Holds what a command writes, each path {@code into} the option of the same index names, to
-     * where it is on the file system ({@link Place}): each a name in a directory, and none holding
-     * another, since each is replaced whole. Asked of the places and not of how the paths are
-     * spelled, so a path reached through a link is within the directory the link leads into, and a
-     * {@code ..} after a link is where the system takes it. The paths are handed on as they were
-     * read, which is how a line says what it wrote, and each thing that writes asks for its place
-     * again.
+     * Where what a command writes goes, each path {@code into} the option of the same index names
+     * and the place it reaches on the file system ({@link Place}): each a name in a directory, and
+     * none holding another, since each is replaced whole. Asked of the places and not of how the
+     * paths are spelled, so a path reached through a link is within the directory the link leads
+     * into, and a {@code ..} after a link is where the system takes it. The places checked here are
+     * the ones written to.
      *
      * <p>Everything written is written beside where it goes and moved there, so what it is written
      * to has a directory it stands in and a name of its own; the root of a file system has neither,
      * and is a command written wrong, said here, where every path that is written to is read, and
      * not found out by each thing that writes one.
      */
-    private static void placed(List<String> options, List<Path> into) throws NotACommand {
-        List<Path> places = new ArrayList<>();
+    private static List<Destination> placed(List<String> options, List<Path> into)
+            throws NotACommand {
+        List<Destination> destinations = new ArrayList<>();
         for (int at = 0; at < into.size(); at++) {
             try {
-                places.add(Place.fileReachedBy(into.get(at)));
+                destinations.add(new Destination(into.get(at), Place.fileReachedBy(into.get(at))));
             } catch (IOException e) {
                 throw new NotACommand(options.get(at) + " names " + into.get(at)
-                        + ", which is no place to write to: " + Said.why(e));
+                        + ", which is no place to write to: " + Why.of(e));
             }
         }
-        for (int one = 0; one < places.size(); one++) {
-            for (int other = one + 1; other < places.size(); other++) {
-                if (places.get(one).startsWith(places.get(other))
-                        || places.get(other).startsWith(places.get(one))) {
+        for (int one = 0; one < destinations.size(); one++) {
+            for (int other = one + 1; other < destinations.size(); other++) {
+                Path first = destinations.get(one).place();
+                Path second = destinations.get(other).place();
+                if (first.startsWith(second) || second.startsWith(first)) {
                     throw new NotACommand(options.get(other) + " and " + options.get(one)
                             + " are each replaced whole, so neither can hold the other");
                 }
             }
         }
+        return destinations;
     }
 
     /** A {@code --binding} as read so far: its options are added to as the command line goes on. */

@@ -1,13 +1,10 @@
 package souther.nativecode;
 
 import souther.bindings.NotBindable;
+import souther.compiler.command.Why;
 
 import java.io.IOException;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.ServiceConfigurationError;
-import java.util.Set;
-import java.util.StringJoiner;
 
 /**
  * A generator's own failure: anything its code threw that is not a refusal ({@link NotBindable}),
@@ -21,7 +18,7 @@ import java.util.StringJoiner;
 final class GeneratorFailed extends Exception {
 
     GeneratorFailed(String generator, Throwable cause) {
-        super(generator + " failed, and wrote nothing: " + whole(itsOwn(cause)), cause);
+        super(generator + " failed, and wrote nothing: " + Why.whole(itsOwn(cause)), cause);
     }
 
     /**
@@ -32,27 +29,6 @@ final class GeneratorFailed extends Exception {
     private static Throwable itsOwn(Throwable cause) {
         return cause instanceof ServiceConfigurationError && cause.getCause() != null
                 ? cause.getCause() : cause;
-    }
-
-    /**
-     * What {@code thrown} was and everything that caused it, as one line. The first of them alone
-     * is often the one that says least: {@link java.util.ServiceLoader} wraps what a constructor
-     * threw, a class that does not link names the class it missed and not why, and a static
-     * initializer's failure has no message of its own.
-     */
-    static String whole(Throwable thrown) {
-        // What a throwable names as its cause is whatever someone's code set it to, itself or
-        // something that names it back among it, and saying why something failed has to end.
-        Set<Throwable> said = Collections.newSetFromMap(new IdentityHashMap<>());
-        StringJoiner line = new StringJoiner(": ");
-        for (Throwable each = thrown; each != null; each = each.getCause()) {
-            if (!said.add(each)) {
-                line.add("caused by what is already said");
-                break;
-            }
-            line.add(each.toString());
-        }
-        return line.toString();
     }
 
     /**

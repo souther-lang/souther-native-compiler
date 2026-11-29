@@ -2,6 +2,7 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.compiler.io.Place;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -147,7 +148,7 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
                 "--binding-option", "namespace=N", "m.sou"});
 
         assertThat(command.classPath()).containsExactly(Path.of("a"), Path.of("b"));
-        assertThat(command.output()).isEqualTo(new Main.Output.Library(Path.of("out"),
+        assertThat(command.output()).isEqualTo(new Main.Output.Library(at("out"),
                 List.of(Path.of("x.o"), Path.of("y.o")),
                 List.of(binding("php", "php", "namespace", "N"))));
     }
@@ -163,7 +164,7 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
                 "--binding-option", "package=example.com/shop", "--binding", "php", "php",
                 "--binding-option", "namespace=Acme\\Shop", "m.sou"});
 
-        assertThat(command.output()).isEqualTo(new Main.Output.Library(Path.of("out"), List.of(),
+        assertThat(command.output()).isEqualTo(new Main.Output.Library(at("out"), List.of(),
                 List.of(binding("rust", "rust", "crate", "acme"),
                         binding("go", "go", "package", "example.com/shop"),
                         binding("php", "php", "namespace", "Acme\\Shop"))));
@@ -176,10 +177,10 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
                 "--binding-option", "package=example.com/shop", "--binding", "build/kotlin.jar",
                 "kotlin", "--binding", "php", "php", "--binding-option", "namespace=N", "m.sou"});
 
-        assertThat(command.output()).isEqualTo(new Main.Output.Library(Path.of("out"), List.of(),
+        assertThat(command.output()).isEqualTo(new Main.Output.Library(at("out"), List.of(),
                 List.of(binding("go", "go", "package", "example.com/shop"),
                         new Main.HostBinding(new Main.Asked.External(new GeneratorRef.Local(
-                                Path.of("build/kotlin.jar"))), Path.of("kotlin"), Map.of()),
+                                Path.of("build/kotlin.jar"))), at("kotlin"), Map.of()),
                         binding("php", "php", "namespace", "N"))));
     }
 
@@ -247,14 +248,14 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
                 "--binding", "build/generator.jar", "local",
                 "--binding", "/tmp/build@experimental/g:1.jar", "at", "m.sou"});
 
-        assertThat(command.output()).isEqualTo(new Main.Output.Library(Path.of("out"), List.of(),
+        assertThat(command.output()).isEqualTo(new Main.Output.Library(at("out"), List.of(),
                 List.of(new Main.HostBinding(new Main.Asked.External(new GeneratorRef.Maven(
                                 MavenCoordinate.parse("com.acme:souther-binding-kotlin:1.2.0"), digest)),
-                                Path.of("kotlin"), Map.of("package", "com.acme.shop", "style", "a=b")),
+                                at("kotlin"), Map.of("package", "com.acme.shop", "style", "a=b")),
                         new Main.HostBinding(new Main.Asked.External(new GeneratorRef.Local(
-                                Path.of("build/generator.jar"))), Path.of("local"), Map.of()),
+                                Path.of("build/generator.jar"))), at("local"), Map.of()),
                         new Main.HostBinding(new Main.Asked.External(new GeneratorRef.Local(
-                                Path.of("/tmp/build@experimental/g:1.jar"))), Path.of("at"),
+                                Path.of("/tmp/build@experimental/g:1.jar"))), at("at"),
                                 Map.of()))));
     }
 
@@ -299,9 +300,15 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
         refused("--fetch with a --binding", "--fetch", "--binding", "g.jar", "b");
     }
 
-    private static Main.HostBinding binding(String id, String into, String option, String value) {
+    private static Main.HostBinding binding(String id, String into, String option, String value)
+            throws IOException {
         return new Main.HostBinding(new Main.Asked.Standard(KnownBindings.named(id).orElseThrow()),
-                Path.of(into), Map.of(option, value));
+                at(into), Map.of(option, value));
+    }
+
+    /** {@code named} as the command reads it: the path as written, and the place it reaches. */
+    private static Main.Destination at(String named) throws IOException {
+        return new Main.Destination(Path.of(named), Place.fileReachedBy(Path.of(named)));
     }
 
     /** Refused, and told why before the usage: a refusal that says only the usage says nothing. */

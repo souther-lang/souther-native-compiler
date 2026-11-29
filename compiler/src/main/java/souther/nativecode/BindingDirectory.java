@@ -82,37 +82,35 @@ public final class BindingDirectory {
     }
 
     /**
-     * The place {@code target} reaches ({@link Place}), which is what is replaced, where it is
-     * absent, empty, or a binding {@code generator} wrote.
+     * Refuses {@code place}, a place on the file system ({@link Place}), unless it is absent, empty,
+     * or a binding {@code generator} wrote, which is what may be replaced.
      *
      * @throws NotBindable where it holds anything else
      */
-    static Path replaceable(Path target, String generator) throws IOException {
-        Path absolute = Place.fileReachedBy(target);
-        if (!Files.exists(absolute) || empty(absolute)) {
-            return absolute;
+    static void replaceable(Path place, String generator) throws IOException {
+        if (!Files.exists(place) || empty(place)) {
+            return;
         }
-        String owner = owner(absolute);
+        String owner = owner(place);
         if (owner == null) {
-            throw new NotBindable(absolute + " holds files a binding did not write,"
+            throw new NotBindable(place + " holds files a binding did not write,"
                     + " and a binding replaces the directory it is written to whole");
         }
         if (!owner.equals(generator)) {
-            throw new NotBindable(absolute + " holds the binding the generator " + owner + " wrote,"
+            throw new NotBindable(place + " holds the binding the generator " + owner + " wrote,"
                     + " which " + generator + " does not replace");
         }
-        return absolute;
     }
 
     /**
-     * An empty directory beside {@code target} for the generator {@code mark} names to write the
-     * binding into.
+     * An empty directory beside {@code place}, a place on the file system ({@link Place}), for the
+     * generator {@code mark} names to write the binding into.
      *
-     * @throws NotBindable where {@code target} holds what no generation of that generator wrote
+     * @throws NotBindable where {@code place} holds what no generation of that generator wrote
      */
-    static BindingDirectory staging(Path target, Mark mark) throws IOException {
-        return new BindingDirectory(
-                StagedDirectory.beside(replaceable(target, mark.generator())), mark);
+    static BindingDirectory staging(Path place, Mark mark) throws IOException {
+        replaceable(place, mark.generator());
+        return new BindingDirectory(StagedDirectory.beside(place), mark);
     }
 
     /** What a generator writes into, and how, for {@link #written}. */
@@ -129,10 +127,11 @@ public final class BindingDirectory {
      * one to say it to, and a directory left beside the binding is something it is to see.
      */
     public static Path written(Path target, Mark mark, Writing writing) throws IOException {
-        BindingDirectory directory = staging(target, mark);
+        BindingDirectory directory = staging(Place.fileReachedBy(target), mark);
         try (Holding held = new Holding()) {
             held.hold(directory, directory::abandon);
             writing.into(directory.staging());
+            directory.mark();
             directory.commit(held);
             return directory.target();
         }
@@ -149,11 +148,19 @@ public final class BindingDirectory {
     }
 
     /**
-     * Marks what was written as the generator's binding, and puts it in place of what was there
-     * ({@link StagedDirectory#commit}).
+     * Marks what the generator wrote as its binding, once it has written it: the last of writing
+     * the binding, and done before anything of the command is put in place, so a mark that cannot
+     * be written leaves every directory as it was.
+     */
+    void mark() throws IOException {
+        Files.writeString(staged.staging().resolve(MARK), written(mark), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Puts what was written, marked, in place of what was there ({@link StagedDirectory#commit}):
+     * a move, and nothing more is written.
      */
     void commit(Holding held) throws IOException {
-        Files.writeString(staged.staging().resolve(MARK), written(mark), StandardCharsets.UTF_8);
         staged.commit(held);
     }
 

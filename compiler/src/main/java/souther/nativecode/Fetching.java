@@ -3,6 +3,7 @@ package souther.nativecode;
 import org.jspecify.annotations.Nullable;
 import souther.bindings.BindingApi;
 import souther.compiler.command.Environment;
+import souther.compiler.command.Why;
 
 import java.net.URI;
 import java.nio.file.Path;
@@ -73,7 +74,7 @@ record Fetching(Path cache, boolean offline, URI maven, URI releases, @Nullable 
                     BindingApi.class.getPackage().getImplementationVersion(),
                     ReleaseChecksums.carried(), Downloads.http());
         } catch (IllegalArgumentException mixed) {
-            throw new NotFetched(Said.why(mixed), mixed);
+            throw new NotFetched(Why.of(mixed), mixed);
         }
     }
 

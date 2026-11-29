@@ -1,5 +1,7 @@
 package souther.nativecode;
 
+import souther.compiler.command.Why;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -48,6 +50,10 @@ final class StagedDirectory {
      * Puts what was written in place of what was there. What was there is {@code held}'s to remove
      * from then on: what was written is in place whether or not that goes, so removing it is no part
      * of this, and is let go of with the step that asked.
+     *
+     * <p>Where the move fails, what was there is moved back, and the move's failure is what this
+     * throws. Where moving it back fails too, that is suppressed beside it, saying where what was
+     * there was left.
      */
     void commit(Holding held) throws IOException {
         if (!Files.exists(target)) {
@@ -61,7 +67,12 @@ final class StagedDirectory {
         try {
             Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
-            Files.move(former, target, StandardCopyOption.ATOMIC_MOVE);
+            try {
+                Files.move(former, target, StandardCopyOption.ATOMIC_MOVE);
+            } catch (IOException restoring) {
+                e.addSuppressed(new IOException("what was at " + target + " could not be put"
+                        + " back, and is left at " + former + ": " + Why.of(restoring), restoring));
+            }
             throw e;
         }
         held.hold(former, () -> remove(former));

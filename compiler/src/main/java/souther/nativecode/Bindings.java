@@ -2,7 +2,9 @@ package souther.nativecode;
 
 import souther.bindings.BindingGenerator;
 import souther.bindings.BindingInput;
+import souther.compiler.command.Why;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -74,7 +76,7 @@ final class Bindings {
                 } catch (ServiceConfigurationError | LinkageError | RuntimeException e) {
                     GeneratorFailed.unlessItEndsTheProcess(e);
                     throw new NotAGenerator(jar.ref() + " names a generator that does not load: "
-                            + GeneratorFailed.whole(e), e);
+                            + Why.whole(e), e);
                 }
                 // Counted before any is constructed, so a jar naming none or two runs nothing.
                 if (providers.size() != 1) {
@@ -176,10 +178,10 @@ final class Bindings {
 
         @Override
         public void close() throws IOException {
-            try {
+            // The jar is discarded whether or not the loader closes, and where both fail, the
+            // jar's failure is suppressed beside the loader's rather than taking its place.
+            try (Closeable discarding = jar::discard) {
                 loader.close();
-            } finally {
-                jar.discard();
             }
         }
     }

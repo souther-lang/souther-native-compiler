@@ -6,6 +6,7 @@ use crate::native::Word;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::fmt;
+use std::io::{self, Write};
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 use std::panic::{self, AssertUnwindSafe};
@@ -503,8 +504,10 @@ impl Drop for Bracket<'_> {
         // crate and the library disagreeing, and nothing a program did. It is said beside what the
         // run came to and never in its place: a panic here would drop the answer the run made, or,
         // where the thread is already unwinding, abort it over the panic it is unwinding for.
+        // Saying it is best-effort: `eprintln!` panics where standard error cannot be written.
         if closed == 0 {
-            eprintln!(
+            let _ = writeln!(
+                io::stderr(),
                 "souther: the library refused to close the innermost scope this crate opened"
             );
         }

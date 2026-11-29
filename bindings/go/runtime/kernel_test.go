@@ -526,7 +526,7 @@ func TestACallbackOutsideACallFails(t *testing.T) {
 
 // A callback that cannot reach the call it came from keeps what went wrong for the call the thread
 // is in, which raises it once the library has returned: an implementation whose run ended, and
-// userdata that holds nothing.
+// userdata that holds nothing. Where the thread is in no call, nothing is kept.
 func TestACallbackWithNoCallOfItsOwnIsRaisedWhereTheCallReturns(t *testing.T) {
 	lib, _ := libraryOf[tagA](t, 1)
 	var ended *Run[tagA]
@@ -546,6 +546,17 @@ func TestACallbackWithNoCallOfItsOwnIsRaisedWhereTheCallReturns(t *testing.T) {
 		}()
 		if got == nil {
 			t.Error("reading userdata that holds nothing was not raised where the call returned")
+		}
+		// With no call going on on the thread, there is no call for it to be raised by.
+		if got := callback(ended, func(*Run[tagA]) error { return nil }); got != hostException {
+			t.Errorf("no call is going on, and the library was told %d", got)
+		}
+		calling.Lock()
+		defer calling.Unlock()
+		for _, it := range calling.calls {
+			if it.thread.isCurrent() {
+				t.Error("what a callback met with no call going on is kept")
+			}
 		}
 		return nil
 	})

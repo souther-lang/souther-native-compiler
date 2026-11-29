@@ -1,6 +1,7 @@
 package souther.nativecode;
 
 import souther.compiler.command.Environment;
+import souther.compiler.command.Why;
 import souther.compiler.io.Place;
 import souther.compiler.program.CheckedProgram;
 import souther.nativecode.transport.ProgramWriter;
@@ -305,7 +306,7 @@ public final class NativeCompiler {
         try {
             return Files.readString(said, StandardCharsets.UTF_8).strip();
         } catch (IOException unread) {
-            return "(what the driver said could not be read: " + Said.why(unread) + ")";
+            return "(what the driver said could not be read: " + Why.of(unread) + ")";
         }
     }
 

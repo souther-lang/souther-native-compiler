@@ -13,6 +13,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Map;
 
@@ -106,6 +107,39 @@ class TheCommandFindsABindingThroughItsGeneratorTest {
                         .as("nothing written is left beside them")
                         .containsExactlyInAnyOrder("jars", "model", "out");
             }
+        }
+    }
+
+    /**
+     * A binding's mark is written with the binding, before anything is put in place: one that cannot
+     * be written leaves the library and the binding that were there as they were.
+     */
+    @Test
+    void aMarkThatCannotBeWrittenLeavesEveryDirectoryAsItWas(@TempDir Path into) throws Exception {
+        Path model = model(into);
+        Path recording = GeneratorJar.of("acme.owner", TestGenerators.Recording.class)
+                .writtenTo(into.resolve("jars/recording.jar"));
+        Path taking = GeneratorJar.of("acme.owner", TestGenerators.TakingTheMark.class)
+                .writtenTo(into.resolve("jars/taking.jar"));
+        Path library = into.resolve("native");
+        Path out = into.resolve("out");
+        Ran placed = run("--library", library.toString(), "--binding", recording.toString(),
+                out.toString(), model.toString());
+        assertThat(placed.ended()).as(placed.said()).isZero();
+        Object libraryBefore = Files.readAttributes(library, BasicFileAttributes.class).fileKey();
+
+        Ran ran = run("--library", library.toString(), "--binding", taking.toString(),
+                out.toString(), model.toString());
+
+        assertThat(ran.ended()).as(ran.said()).isEqualTo(2);
+        assertThat(Files.readAttributes(library, BasicFileAttributes.class).fileKey())
+                .as("the library directory that was there").isEqualTo(libraryBefore);
+        assertThat(out.resolve("generated.txt")).hasContent("written by Recording");
+        assertThat(out.resolve(BindingDirectory.MARK)).isRegularFile();
+        try (var beside = Files.list(into)) {
+            assertThat(beside.map(it -> it.getFileName().toString()))
+                    .as("nothing written is left beside them")
+                    .containsExactlyInAnyOrder("jars", "model", "native", "out");
         }
     }
 

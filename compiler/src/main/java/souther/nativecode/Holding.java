@@ -1,6 +1,7 @@
 package souther.nativecode;
 
 import org.jspecify.annotations.Nullable;
+import souther.compiler.command.Why;
 
 import java.io.IOException;
 import java.io.PrintStream;
@@ -83,7 +84,7 @@ final class Holding implements AutoCloseable {
             } catch (Exception e) {
                 if (failed == null) {
                     failed = new IOException("could not let go of what a step held: "
-                            + Said.why(e), e);
+                            + Why.of(e), e);
                 } else {
                     failed.addSuppressed(e);
                 }
@@ -95,6 +96,7 @@ final class Holding implements AutoCloseable {
         if (said == null) {
             throw failed;
         }
-        said.println(failed.getMessage());
+        // Said whole: what else could not be let go of is suppressed in the first one's favour.
+        said.println(Why.of(failed));
     }
 }

@@ -1,5 +1,7 @@
 package souther.nativecode;
 
+import souther.compiler.command.Why;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -119,11 +121,11 @@ final class NativeBundle {
             held.hold(channel, channel::close);
             FileLock lock = channel.lock();
             // Deleted while it is still locked, so that no other process takes it between the two.
+            // The lock is released whether or not that goes, and a release that fails is
+            // suppressed beside the delete's failure rather than taking its place.
             held.hold(lock, () -> {
-                try {
+                try (lock) {
                     delete(directory);
-                } finally {
-                    lock.release();
                 }
             });
             unpack(bundle.bytes(), directory);
@@ -131,7 +133,7 @@ final class NativeBundle {
         } catch (NotFetched e) {
             throw e;
         } catch (IOException e) {
-            throw new NotFetched("could not unpack the driver: " + Said.why(e), e);
+            throw new NotFetched("could not unpack the driver: " + Why.of(e), e);
         }
     }
 
@@ -179,7 +181,7 @@ final class NativeBundle {
             Files.delete(kept);
             return null;
         } catch (IOException e) {
-            throw new NotFetched("could not read the kept " + kept + ": " + Said.why(e), e);
+            throw new NotFetched("could not read the kept " + kept + ": " + Why.of(e), e);
         }
     }
 
@@ -190,7 +192,7 @@ final class NativeBundle {
         try {
             bytes = fetching.downloads().get(bundle);
         } catch (IOException e) {
-            throw new NotFetched("could not fetch " + bundle + ": " + Said.why(e), e);
+            throw new NotFetched("could not fetch " + bundle + ": " + Why.of(e), e);
         }
         if (!Fetching.sha256(bytes).equals(expected)) {
             throw new NotFetched(bundle + " does not match the checksum this compiler was released"
@@ -202,7 +204,7 @@ final class NativeBundle {
         } catch (NotFetched e) {
             throw e;
         } catch (IOException e) {
-            throw new NotFetched("could not read " + bundle + ": " + Said.why(e), e);
+            throw new NotFetched("could not read " + bundle + ": " + Why.of(e), e);
         }
         try {
             Files.createDirectories(kept.getParent());
@@ -217,7 +219,7 @@ final class NativeBundle {
                 held.handOver();
             }
         } catch (IOException e) {
-            throw new NotFetched("could not keep " + bundle + ": " + Said.why(e), e);
+            throw new NotFetched("could not keep " + bundle + ": " + Why.of(e), e);
         }
         return bytes;
     }

@@ -98,9 +98,11 @@ model ([`ManifestReader`](../compiler/src/main/java/souther/nativecode/ManifestR
 model and the C declarations the driver wrote are the
 [`BindingInput`](../bindings/api/src/main/java/souther/bindings/BindingInput.java) every generator
 is handed. Each generator writes into an empty directory of its own beside where its binding goes,
-and only once every generator asked has written its own does the command put each in place, whole,
-with its mark, after the library, which is written beside where it goes as well. So a generator
-that refuses or fails leaves the library and every directory a binding was asked for as it was, and
+and the command writes the mark into it once the generator has written it. Only once every
+generator asked has written its own does the command put each in place, whole, after the library,
+which is written beside where it goes as well; putting them in place writes nothing more. So a
+generator that refuses or fails, or a mark that cannot be written, leaves the library and every
+directory a binding was asked for as it was, and
 no earlier binding of the same command is left half replaced. A failure of the file system while
 the directories are put in place is the one thing that can leave some in place and not others,
 since several directories are never replaced as one. A refusal from
