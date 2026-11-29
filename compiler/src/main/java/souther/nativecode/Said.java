@@ -26,7 +26,7 @@ final class Said {
 
     /** Why, for {@code thrown}. */
     static String why(Throwable thrown) {
-        return ours(thrown) && thrown.getMessage() != null
+        return (ours(thrown) && thrown.getMessage() != null)
                 ? thrown.getMessage()
                 : GeneratorFailed.whole(thrown);
     }
