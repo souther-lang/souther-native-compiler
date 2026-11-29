@@ -273,10 +273,12 @@ public final class NativeCompiler {
                 process.descendants().forEach(ProcessHandle::destroyForcibly);
                 process.destroyForcibly();
             }
+            // How the driver ended is its exit status, and what it said is beside that whichever
+            // way it ended: read after the status has decided the answer, and never deciding it.
+            String remarked = saidIn(said);
             if (ended == NOT_LOWERED) {
-                throw new NotLowered(Files.readString(said, StandardCharsets.UTF_8).strip());
+                throw new NotLowered(remarked);
             }
-            String remarked = Files.readString(said, StandardCharsets.UTF_8).strip();
             if (ended != 0) {
                 throw new IOException("the driver could not do it: " + remarked);
             }
@@ -287,6 +289,20 @@ public final class NativeCompiler {
                 environment.err().println(remarked);
             }
             return object;
+        }
+    }
+
+    /**
+     * What the driver said, read from the file its stderr went to. A file that cannot be read,
+     * gone or holding bytes that are no text, is said as that in the place of what it held: the
+     * driver ended as its status says, a program not lowered stays one, and an object it wrote
+     * stays written.
+     */
+    private static String saidIn(Path said) {
+        try {
+            return Files.readString(said, StandardCharsets.UTF_8).strip();
+        } catch (IOException unread) {
+            return "(what the driver said could not be read: " + Said.why(unread) + ")";
         }
     }
 

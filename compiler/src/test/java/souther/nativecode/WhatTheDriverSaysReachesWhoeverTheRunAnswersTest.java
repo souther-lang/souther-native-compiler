@@ -52,6 +52,27 @@ class WhatTheDriverSaysReachesWhoeverTheRunAnswersTest {
                 .contains("the linker said: a warning of its own");
     }
 
+    /**
+     * What a driver said beside what it wrote is read for whoever the run answers, and is nothing
+     * the run answers with: one that cannot be read leaves the object written, and is said in the
+     * place of what it held.
+     */
+    @Test
+    void whatADriverSaidThatCannotBeReadLeavesWhatItWrote(@TempDir Path into) throws Exception {
+        Path driver = driver(into, """
+                cat > /dev/null
+                printf '\\377\\376 no text' >&2
+                printf 'the object'
+                """);
+        ByteArrayOutputStream said = new ByteArrayOutputStream();
+
+        byte[] object = NativeCompiler.compile(PROGRAM, driver, saying(said));
+
+        assertThat(new String(object, StandardCharsets.UTF_8)).isEqualTo("the object");
+        assertThat(said.toString(StandardCharsets.UTF_8))
+                .contains("what the driver said could not be read");
+    }
+
     @Test
     void aDriverWithNothingToSaySaysNothing(@TempDir Path into) throws Exception {
         Path driver = driver(into, """

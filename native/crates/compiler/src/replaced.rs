@@ -183,6 +183,14 @@ mod tests {
         fs::create_dir(&kept).unwrap();
         fs::write(kept.join("held"), "held").unwrap();
         fs::set_permissions(&kept, fs::Permissions::from_mode(0o555)).unwrap();
+        // Asked of the system and not assumed: whoever may do anything, root in a container, is
+        // not held to the permissions, and there the directory can be removed after all. What
+        // this test asks about cannot be brought about that way there, so it asks nothing, where
+        // it would otherwise fail for a reason that is the machine's.
+        if fs::write(kept.join("probe"), "").is_ok() {
+            eprintln!("skipped: permissions do not keep this user from removing a directory");
+            return;
+        }
 
         let second = placed(&target, "second");
         let third = placed(&target, "third");

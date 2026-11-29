@@ -181,6 +181,23 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
                 "m.sou").said()).startsWith("--binding php is named twice\n");
     }
 
+    /**
+     * What is written is written beside where it goes and moved there, so where it goes has a
+     * directory it stands in and a name of its own. The root of a file system has neither, and is
+     * the command written wrong for each thing a command writes, said where the command is read.
+     */
+    @Test
+    void whatIsWrittenToIsANameInADirectory() {
+        String root = Path.of("").toAbsolutePath().getRoot().toString();
+
+        refused("an object written to a root", "-o", root, "m.sou");
+        refused("a library written to a root", "--library", root, "m.sou");
+        refused("a binding written to a root", "--library", "out", "--binding", "php", root,
+                "m.sou");
+        assertThat(run("-o", root, "m.sou").said())
+                .startsWith("-o names " + root + ", which is no place to write to");
+    }
+
     /** What asks for a binding is {@code --binding} and nothing else, whichever binding it is. */
     @Test
     void aBindingIsAskedForByNoOptionOfItsOwn() {

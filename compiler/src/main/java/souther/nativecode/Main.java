@@ -216,13 +216,15 @@ public final class Main implements TargetCommand {
      * last build's whole one was.
      */
     private static void put(Path into, byte[] written) throws IOException {
-        Path parent = into.toAbsolutePath().getParent();
+        // A name in a directory, which reading the command held it to.
+        Path whole = into.toAbsolutePath().normalize();
+        Path parent = whole.getParent();
         Files.createDirectories(parent);
-        Path writing = parent.resolve("." + into.getFileName() + ".writing-" + UUID.randomUUID());
+        Path writing = parent.resolve("." + whole.getFileName() + ".writing-" + UUID.randomUUID());
         try (Holding held = new Holding()) {
             held.hold(writing, () -> Files.deleteIfExists(writing));
             Files.write(writing, written);
-            Files.move(writing, into, StandardCopyOption.ATOMIC_MOVE,
+            Files.move(writing, whole, StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING);
             // Moved into place, so there is nothing left to let go of.
             held.handOver();
@@ -472,9 +474,9 @@ public final class Main implements TargetCommand {
                     return new Command(new Output.Usage(), List.of(), List.of(), false);
                 }
                 case "-o" -> object = once(held, object,
-                        environment.path(valueOf(args, ++at, held)));
+                        written(held, valueOf(args, ++at, held), environment));
                 case "--library" -> library = once(held, library,
-                        environment.path(valueOf(args, ++at, held)));
+                        written(held, valueOf(args, ++at, held), environment));
                 case "-cp", "--class-path" -> {
                     for (String entry : valueOf(args, ++at, held).split(File.pathSeparator)) {
                         if (!entry.isBlank()) {
@@ -495,8 +497,8 @@ public final class Main implements TargetCommand {
                             .anyMatch(before -> before.asked().equals(standard))) {
                         throw new NotACommand(held + " " + generator + " is named twice");
                     }
-                    named.add(new Named(asking,
-                            environment.path(valueOf(args, ++at, held + " " + generator)),
+                    named.add(new Named(asking, written(held + " " + generator,
+                            valueOf(args, ++at, held + " " + generator), environment),
                             new LinkedHashMap<>()));
                 }
                 case "--binding-option" -> {
@@ -593,6 +595,27 @@ public final class Main implements TargetCommand {
             throw new NotACommand(option + " wants a value");
         }
         return args[at];
+    }
+
+    /**
+     * Where {@code option} says something is written, as {@code environment} reads the path
+     * {@code named}: whole, with nothing in it to work out, and a name in a directory. Everything
+     * written is written beside where it goes and moved there, so what it is written to has a
+     * directory it stands in and a name of its own; the root of a file system has neither, and is
+     * a command written wrong, said here, where every path that is written to is read, and not
+     * found out by each thing that writes one.
+     */
+    private static Path written(String option, String named, Environment environment)
+            throws NotACommand {
+        Path into = environment.path(named);
+        // Asked of the path worked out whole, and the path handed on as it was read: `out/..`
+        // and `.` name a directory by a path that still has a last part.
+        Path whole = into.toAbsolutePath().normalize();
+        if (whole.getParent() == null || whole.getFileName() == null) {
+            throw new NotACommand(option + " names " + named + ", which is no place to write"
+                    + " to: it has no name in a directory");
+        }
+        return into;
     }
 
     private static <T> T once(String option, T before, T now) throws NotACommand {

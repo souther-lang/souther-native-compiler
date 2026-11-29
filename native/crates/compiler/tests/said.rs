@@ -69,8 +69,27 @@ fn what_went_wrong_is_printed_with_everything_that_caused_it() {
         fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs")).unwrap();
 
     assert!(
-        main.contains("eprintln!(\"{problem:#}\")"),
-        "an error is printed with its causes (`{{:#}}`): printed plainly it says what was being \
-         done and drops why it could not be"
+        main.contains("say(&format!(\"{problem:#}\"))"),
+        "an error is said with its causes (`{{:#}}`): said plainly it says what was being done \
+         and drops why it could not be"
     );
+}
+
+/// Saying something is not what the driver was asked for, so that it could not be said changes
+/// nothing: `eprintln!` and `println!` end the process where they cannot write, which turns a
+/// build that was placed into one that failed. What it says goes through `say`, and what it was
+/// asked for through `handed_back`, where a write that failed is an error.
+#[test]
+fn nothing_the_driver_says_can_end_it() {
+    let main =
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs")).unwrap();
+    let printing: Vec<&str> = main
+        .lines()
+        .filter(|line| {
+            let code = line.split("//").next().unwrap();
+            code.contains("println!(") || code.contains("print!(")
+        })
+        .collect();
+
+    assert!(printing.is_empty(), "{printing:?}");
 }

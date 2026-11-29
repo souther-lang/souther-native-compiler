@@ -76,17 +76,28 @@ fn handed_back(answer: &[u8]) -> anyhow::Result<()> {
         .context("could not write what was asked for on stdout")
 }
 
+/// Says `what` on stderr, where it can be said. Saying something is never what this was asked
+/// for: a stderr that is closed, or a pipe nobody reads any more, leaves it unsaid and changes
+/// nothing of what was written or of the number this ends with. `eprintln!` ends the process
+/// where it cannot write, which would be a build that was placed ending as one that failed, and
+/// a program not lowered ending with a number that does not say so.
+fn say(what: &str) {
+    let _ = writeln!(std::io::stderr(), "{what}");
+}
+
 fn main() -> ExitCode {
     let asked = match asked() {
         Ok(asked) => asked,
         Err(problem) => {
-            eprintln!("{problem}");
+            say(&problem);
             return ExitCode::from(ended::BADLY);
         }
     };
     let mut document = String::new();
     if let Err(problem) = stdin().read_to_string(&mut document) {
-        eprintln!("could not read the program handed over on stdin: {problem}");
+        say(&format!(
+            "could not read the program handed over on stdin: {problem}"
+        ));
         return ExitCode::from(ended::BADLY);
     }
 
@@ -107,7 +118,7 @@ fn main() -> ExitCode {
                 // On stderr, which is where this says anything that is not what it was asked
                 // for, and read by whoever started it whether or not it ended well.
                 for note in &written.noted {
-                    eprintln!("{note}");
+                    say(note);
                 }
                 handed_back(said.as_bytes())
             })
@@ -118,7 +129,7 @@ fn main() -> ExitCode {
         Err(problem) => {
             // The whole of it: what was being done and everything that caused it to fail. The
             // first of them alone says what was being done and not why it could not be.
-            eprintln!("{problem:#}");
+            say(&format!("{problem:#}"));
             // Which of the two it was, said as the number rather than left for the other side to
             // work out from the words.
             ExitCode::from(if problem.downcast_ref::<NotLowered>().is_some() {
