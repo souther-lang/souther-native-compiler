@@ -38,7 +38,7 @@ class EveryRustCacheIsKeptUnderWhatDecidesTheBuildTest {
 
     /** A step using rust-cache, and what it is written with up to the next step. */
     private static final Pattern STEP = Pattern.compile(
-            "^([ ]*)- uses: Swatinem/rust-cache@\\S+[ ]*\\n((?:\\1  .*\\n|[ ]*\\n)*)",
+            "^([ ]*)- uses: Swatinem/rust-cache@\\S+(?:[ ]+#.*)?[ ]*\\n((?:\\1  .*\\n|[ ]*\\n)*)",
             Pattern.MULTILINE);
 
     private static final Pattern WORKSPACE = Pattern.compile("^\\[workspace\\]\\s*$", Pattern.MULTILINE);

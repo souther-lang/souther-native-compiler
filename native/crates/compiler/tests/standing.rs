@@ -9,7 +9,8 @@
 //! is reached here from a document written by hand.
 
 use serde_json::{Value, json};
-use souther_native_driver::object_for;
+use souther_native_driver::transport::AbortKind;
+use souther_native_driver::{native_status, object_for};
 use std::fs;
 use std::process::Command;
 use tempfile::tempdir;
@@ -245,4 +246,147 @@ fn a_row_the_compile_could_not_read_is_held_to_its_place_and_its_behavior() {
 
         assert!(refused.to_string().contains(refusal), "{refused}");
     }
+}
+
+/// `lib.held.shrunk`, which requires `lib.held.shrink`: a behavior with a body, whose answer is
+/// held to being no more than what it was handed.
+const STANDING_IN: &str = include_str!("standing_in.transport.json");
+
+/// `app.uses.used`, of another build, which requires the same `lib.held.shrink`.
+const STANDING_IN_ELSEWHERE: &str = include_str!("standing_in_elsewhere.transport.json");
+
+/// A row of `module`'s `behavior` handed five, standing in for `lib.held.shrink` with `answer`
+/// whatever it is asked.
+fn shrinking(module: &str, behavior: &str, at: usize, answer: i64) -> Value {
+    json!({
+        "behavior": behavior,
+        "at": at,
+        "identity": {"unnamed": at + 1},
+        "body": {
+            "core": "call",
+            "reaches": {"is": "behavior", "declared": format!("{module}.{behavior}")},
+            "arguments": [int(5)],
+            "type": {"prim": "INT"},
+            "aborts": []
+        },
+        "standsIn": [{
+            "module": "lib.held",
+            "name": "shrink",
+            "entries": [],
+            "otherwise": int(answer)
+        }],
+        "expects": {"is": "owed"}
+    })
+}
+
+const TWO_ROWS: &str = r#"
+#include <inttypes.h>
+#include <stdint.h>
+#include <stdio.h>
+
+extern uint32_t kept(int64_t *) __asm__("PREFIXsouther@.BEHAVIOR$example$0");
+extern uint32_t broken(int64_t *) __asm__("PREFIXsouther@.BEHAVIOR$example$1");
+extern int64_t souther_scope_open(void);
+extern uint8_t souther_scope_close(int64_t);
+
+static void ran(const char *what, uint32_t (*row)(int64_t *)) {
+    int64_t scope = souther_scope_open();
+    int64_t answer = -1;
+    uint32_t status = row(&answer);
+    printf("%s %u %" PRId64 "\n", what, status, answer);
+    souther_scope_close(scope);
+}
+
+int main(void) {
+    ran("kept", kept);
+    ran("broken", broken);
+    return 0;
+}
+"#;
+
+/// What the first two rows of `behavior` answer, run from `objects` linked together: the first
+/// under `kept` and the second under `broken`.
+fn two_rows_of(behavior: &str, objects: &[Vec<u8>]) -> String {
+    let into = tempdir().unwrap();
+    let harness = into.path().join("harness.c");
+    fs::write(
+        &harness,
+        support::harness(&TWO_ROWS.replace("BEHAVIOR", behavior)),
+    )
+    .unwrap();
+    let executable = into.path().join("standing");
+    let mut linking = Command::new("cc");
+    linking.arg("-o").arg(&executable).arg(&harness);
+    for (at, object) in objects.iter().enumerate() {
+        let written = into.path().join(format!("{at}.o"));
+        fs::write(&written, object).unwrap();
+        linking.arg(written);
+    }
+    let linked = linking.args(support::runtime_arguments()).output().unwrap();
+    assert!(
+        linked.status.success(),
+        "{}",
+        String::from_utf8_lossy(&linked.stderr)
+    );
+    String::from_utf8(Command::new(&executable).output().unwrap().stdout).unwrap()
+}
+
+/// What the second row says where its answer is not what the behavior declares.
+fn not_held() -> String {
+    format!("broken {} -1\n", native_status(AbortKind::EnsuresNotHeld))
+}
+
+/// What a row stands in with answers in the place of whatever answers the dependency, and its
+/// answer is held once, by whoever holds what it replaced.
+///
+/// A dependency a host implements is held by the body that called for it, so what stands in for
+/// the host is held there, as the host's answer is, and holds nothing itself.
+#[test]
+fn what_stands_in_for_a_host_is_held_by_the_body_that_called_for_it() {
+    let mut document: Value = serde_json::from_str(ENSURES).unwrap();
+    document["modules"][0]["examples"] = json!([row(0, 2, Some(5)), row(1, 2, Some(0))]);
+
+    let ran = two_rows_of("m.twice", &[object_for(&document.to_string()).unwrap()]);
+
+    assert_eq!(ran, format!("kept 0 10\n{}", not_held()));
+}
+
+/// A dependency with a body holds its own answer and its callers hold nothing, so what stands in
+/// for the body holds what it answers, by the rules the body is held to. One that did not would
+/// hand on an answer nobody held.
+#[test]
+fn what_stands_in_for_a_body_holds_its_answer_as_the_body_would_have() {
+    let mut document: Value = serde_json::from_str(STANDING_IN).unwrap();
+    document["modules"][0]["examples"] = json!([
+        shrinking("lib.held", "shrunk", 0, 0),
+        shrinking("lib.held", "shrunk", 1, 9)
+    ]);
+
+    let ran = two_rows_of(
+        "lib.held.shrunk",
+        &[object_for(&document.to_string()).unwrap()],
+    );
+
+    assert_eq!(ran, format!("kept 0 0\n{}", not_held()));
+}
+
+/// The same of a body another build declares: the rules are that build's, and its object offers
+/// them to a row of this one standing in for its behavior.
+#[test]
+fn what_stands_in_for_another_builds_body_holds_its_answer_by_that_builds_rules() {
+    let mut document: Value = serde_json::from_str(STANDING_IN_ELSEWHERE).unwrap();
+    document["modules"][0]["examples"] = json!([
+        shrinking("app.uses", "used", 0, 0),
+        shrinking("app.uses", "used", 1, 9)
+    ]);
+
+    let ran = two_rows_of(
+        "app.uses.used",
+        &[
+            object_for(&document.to_string()).unwrap(),
+            object_for(STANDING_IN).unwrap(),
+        ],
+    );
+
+    assert_eq!(ran, format!("kept 0 0\n{}", not_held()));
 }

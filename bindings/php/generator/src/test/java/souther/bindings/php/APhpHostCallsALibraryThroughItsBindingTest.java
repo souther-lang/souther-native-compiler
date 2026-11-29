@@ -303,6 +303,31 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             } catch (OutsideAnyRun $outside) {
                 echo "outside any run: ", $outside::class, "\\n";
             }
+
+            // A body that leaves a scope of its own open has the run's scope refused when the run
+            // ends, and an error handler that throws for the warning that raises takes neither the
+            // body's value nor what the body threw.
+            $told = [];
+            set_error_handler(function (int $level, string $message) use (&$told): bool {
+                $told[] = $message;
+                throw new ErrorException($message, 0, $level);
+            });
+            $ffi = $binding->library()->ffi();
+            echo "left open: ", $binding->run(function () use ($ffi): int {
+                $ffi->souther_scope_open();
+                return 5;
+            }), ", ";
+            $broken = new LogicException('the body broke');
+            try {
+                $binding->run(function () use ($ffi, $broken): void {
+                    $ffi->souther_scope_open();
+                    throw $broken;
+                });
+            } catch (LogicException $caught) {
+                echo $caught === $broken ? 'the same one' : 'another';
+            }
+            restore_error_handler();
+            echo ", told ", count($told), ": ", $told[0], "\\n";
             """;
 
     private static final String ANSWERED = """
@@ -342,6 +367,7 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             one file: true
             read in inner: still 3
             outside any run: Souther\\Runtime\\OutsideAnyRun
+            left open: 5, the same one, told 2: ending a Souther run: the library refused to close the innermost scope this runtime opened
             """;
 
     /** Where the runtime package stands, with what Composer installed for it. */

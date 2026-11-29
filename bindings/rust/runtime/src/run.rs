@@ -6,6 +6,7 @@ use crate::native::Word;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::fmt;
+use std::io::{self, Write};
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 use std::panic::{self, AssertUnwindSafe};
@@ -183,6 +184,11 @@ pub fn host<'lib, L: Loaded, R>(
 
 /// What a generated implementation's function answers the library: [`host`] run over `f`, and
 /// the status saying it answered, or the one saying it failed, whichever it came to.
+///
+/// Where it failed, what went wrong is what the call it came from is answered with: kept by
+/// [`host`] where `f` ran, and, where no call into this library is open on this thread for `f` to
+/// run in, [`HostFailure::OutsideCall`] kept for the call that is open, into whichever library, so
+/// that the call is answered why and not that nothing was kept.
 pub fn implemented<'lib, L: Loaded>(
     library: &'lib L,
     f: impl for<'run> FnOnce(&mut Scope<'run, 'lib, L>) -> Result<(), HostError>,
@@ -190,7 +196,16 @@ pub fn implemented<'lib, L: Loaded>(
     let statuses = *library.runtime().statuses();
     match host(library, f) {
         Ok(()) => statuses.answered_status(),
-        Err(_) => statuses.host_exception(),
+        Err(HostFailure::Failed) => statuses.host_exception(),
+        Err(HostFailure::OutsideCall) => {
+            CALLS.with(|calls| {
+                if let Some(call) = calls.borrow_mut().last_mut() {
+                    call.caught
+                        .get_or_insert(Caught::Failed(Box::new(HostFailure::OutsideCall)));
+                }
+            });
+            statuses.host_exception()
+        }
     }
 }
 
@@ -406,6 +421,20 @@ pub enum HostFailure {
     OutsideCall,
 }
 
+impl fmt::Display for HostFailure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            HostFailure::Failed => "the host implementation panicked or answered a failure",
+            HostFailure::OutsideCall => {
+                "a host implementation was called back with no call into its library open on this \
+                 thread"
+            }
+        })
+    }
+}
+
+impl std::error::Error for HostFailure {}
+
 /// A call into a library, open on this thread, and what a host implementation it called back
 /// left for it to raise or answer once the library has returned.
 struct Call {
@@ -472,10 +501,15 @@ impl Drop for Bracket<'_> {
         let closed = unsafe { (self.runtime.close)(self.scope) };
         // The scope is the innermost this thread has open, since every run inside was opened later
         // and is dropped sooner, and a run is on no other thread. The library refusing it is this
-        // crate and the library disagreeing, and nothing a program did; where the thread is already
-        // unwinding, a second panic would abort it, and the first one says more.
-        if closed == 0 && !std::thread::panicking() {
-            panic!("the library refused to close the innermost scope this crate opened");
+        // crate and the library disagreeing, and nothing a program did. It is said beside what the
+        // run came to and never in its place: a panic here would drop the answer the run made, or,
+        // where the thread is already unwinding, abort it over the panic it is unwinding for.
+        // Saying it is best-effort: `eprintln!` panics where standard error cannot be written.
+        if closed == 0 {
+            let _ = writeln!(
+                io::stderr(),
+                "souther: the library refused to close the innermost scope this crate opened"
+            );
         }
     }
 }

@@ -23,6 +23,8 @@
 # usage: scripts/publish-to-central.sh [--rehearse] <maven repository>
 set -euo pipefail
 
+. "$(dirname "$0")/asking.sh"
+
 api="https://central.sonatype.com/api/v1/publisher"
 group_path="org/souther-lang"
 
@@ -133,7 +135,7 @@ fi
 echo "signing the publication of $version with gpg"
 for file in $published; do
     gpg --armor --detach-sign ${signer[@]+"${signer[@]}"} --output "$staging/$file.asc" "$staging/$file"
-    if ! gpg --verify "$staging/$file.asc" "$staging/$file" 2> /dev/null; then
+    if ! said_if_it_fails gpg --verify "$staging/$file.asc" "$staging/$file"; then
         echo "the signature gpg wrote for $file does not verify" >&2
         exit 1
     fi

@@ -33,6 +33,8 @@ set -euo pipefail
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
+. "$(dirname "$0")/asking.sh"
+
 mode=publish
 case "${1:-}" in
     --check) mode=check; shift ;;
@@ -68,14 +70,17 @@ fi
 package="$scratch/package"
 mkdir "$package"
 git archive "$tree" | tar -x -C "$package"
-(cd "$package" && composer validate --no-check-lock --strict --quiet) \
+(cd "$package" && said_if_it_fails composer validate --no-check-lock --strict) \
     || refuse "Composer does not take $directory as a package: composer validate --strict"
 
-# Where the tag stands already, it stands at this runtime.
+# Where the tag stands already, it stands at this runtime. A mirror that could not be asked ends this
+# (ref_at), and is not taken for one that has no such tag.
 looked="$scratch/looked"
 git init --quiet --bare "$looked"
 published=false
-if git -C "$looked" fetch --quiet --depth=1 "$mirror" "refs/tags/$tag" 2> /dev/null; then
+standing="$(ref_at "$mirror" "refs/tags/$tag")"
+if [ -n "$standing" ]; then
+    git -C "$looked" fetch --quiet --depth=1 "$mirror" "refs/tags/$tag"
     if [ "$(git -C "$looked" rev-parse "FETCH_HEAD^{tree}")" != "$tree" ]; then
         refuse "the runtime is not what it was when $tag was published, and a published tag is not moved: give it another version in $directory/VERSION"
     fi
@@ -110,7 +115,9 @@ fi
 
 # On top of what the mirror holds, where it holds anything yet.
 parents=()
-if git -C "$looked" fetch --quiet "$mirror" refs/heads/main 2> /dev/null; then
+main="$(ref_at "$mirror" refs/heads/main)"
+if [ -n "$main" ]; then
+    git -C "$looked" fetch --quiet "$mirror" refs/heads/main
     parents=(-p "$(git -C "$looked" rev-parse FETCH_HEAD)")
     git fetch --quiet "$mirror" refs/heads/main
 fi

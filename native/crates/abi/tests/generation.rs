@@ -34,6 +34,7 @@ fn constants() -> Vec<(&'static str, i128)> {
         ("CARRIED", CARRIED.into()),
         ("LIST_LENGTH", LIST_LENGTH.into()),
         ("LIST_ELEMENTS", LIST_ELEMENTS.into()),
+        ("COLLECTION_HOLDS", COLLECTION_HOLDS.into()),
         ("CAPABILITY_INVOKE", CAPABILITY_INVOKE.into()),
         ("CAPABILITY_ENVIRONMENT", CAPABILITY_ENVIRONMENT.into()),
         ("HOSTED_IMPLEMENTATION", HOSTED_IMPLEMENTATION.into()),
@@ -71,6 +72,12 @@ fn surface() -> BTreeSet<String> {
         lines.insert(format!(
             "generated {} {:?} -> {:?}",
             call.name, call.takes, call.answers
+        ));
+    }
+    for callback in CALLBACKS {
+        lines.insert(format!(
+            "called back {:?} {:?} -> {:?}",
+            callback.word, callback.takes, callback.answers
         ));
     }
     for function in HOST_RUNTIME {
@@ -112,6 +119,12 @@ fn surface() -> BTreeSet<String> {
     }
     for (name, promise) in RELEASE_CONTRACT {
         lines.insert(format!("release {name}: {promise}"));
+    }
+    for (name, promise) in BETWEEN_OBJECTS {
+        lines.insert(format!("between {name}: {promise}"));
+    }
+    for (name, promise) in HELD_CONTRACT {
+        lines.insert(format!("held {name}: {promise}"));
     }
     for (at, rule) in HASHING.iter().enumerate() {
         lines.insert(format!("hashing {at} {rule}"));

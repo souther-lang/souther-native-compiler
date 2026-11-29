@@ -17,21 +17,17 @@ example="$root/examples/rust-cart"
 runtime="$root/bindings/rust/runtime"
 export SOUTHER="${SOUTHER:-$root/scripts/souther}"
 
+. "$root/scripts/asking.sh"
+
 version="$(sed -nE 's/^version = "(.*)"$/\1/p' "$runtime/Cargo.toml" | head -1)"
 
 # The sparse index answers 404 for a crate it does not have, and a line per version for one it has.
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-status="$(curl -sS -o "$work/index" -w '%{http_code}' \
-    https://index.crates.io/so/ut/souther-binding-runtime)"
-case "$status" in
-    200) published="$(grep -c "\"vers\":\"$version\"" "$work/index" || true)" ;;
-    404) published=0 ;;
-    *)
-        echo "crates.io's index answered $status for souther-binding-runtime" >&2
-        exit 1
-        ;;
-esac
+published=0
+if registry_lists https://index.crates.io/so/ut/souther-binding-runtime "$work/index"; then
+    published="$(grep -c "\"vers\":\"$version\"" "$work/index" || true)"
+fi
 
 if [ "$published" -gt 0 ]; then
     "$example/bin/build"

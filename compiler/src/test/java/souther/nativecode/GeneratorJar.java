@@ -55,6 +55,16 @@ final class GeneratorJar {
         return holding(provider);
     }
 
+    /**
+     * Names {@code provider} in the service file and holds its class alone, with none of the
+     * classes it extends: a generator that does not link.
+     */
+    GeneratorJar providerWithoutWhatItExtends(Class<? extends BindingGenerator> provider) {
+        providers.add(provider.getName());
+        classes.add(provider);
+        return this;
+    }
+
     /** Holds {@code type}, and each of its superclasses the tests compiled. */
     GeneratorJar holding(Class<?> type) {
         for (Class<?> at = type; at != null && at != Object.class; at = at.getSuperclass()) {

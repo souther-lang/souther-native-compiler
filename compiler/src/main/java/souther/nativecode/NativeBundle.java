@@ -1,5 +1,7 @@
 package souther.nativecode;
 
+import souther.compiler.command.Why;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -65,7 +67,16 @@ final class NativeBundle {
     private NativeBundle() {
     }
 
-    /** The name of the platform this runs on, as a bundle is named for it. */
+    /**
+     * The name of the platform this runs on, as a bundle is named for it.
+     *
+     * <p>Asked of the JVM and not of the environment a command is run in. An environment says what
+     * a run was asked with: its directory, its variables, the properties it was given. Which
+     * machine starts the driver is not among what a run is asked with, since the driver is a
+     * program this JVM starts and runs on whatever this JVM runs on, and an environment naming
+     * another system would have the driver of a machine that is not here fetched and started. It is
+     * the one thing the backend reads of its process past its environment.
+     */
     static String platform() throws NotFetched {
         return platform(System.getProperty("os.name"), System.getProperty("os.arch"));
     }
@@ -110,11 +121,11 @@ final class NativeBundle {
             held.hold(channel, channel::close);
             FileLock lock = channel.lock();
             // Deleted while it is still locked, so that no other process takes it between the two.
+            // The lock is released whether or not that goes, and a release that fails is
+            // suppressed beside the delete's failure rather than taking its place.
             held.hold(lock, () -> {
-                try {
+                try (lock) {
                     delete(directory);
-                } finally {
-                    lock.release();
                 }
             });
             unpack(bundle.bytes(), directory);
@@ -122,7 +133,7 @@ final class NativeBundle {
         } catch (NotFetched e) {
             throw e;
         } catch (IOException e) {
-            throw new NotFetched("could not unpack the driver: " + e.getMessage(), e);
+            throw new NotFetched("could not unpack the driver: " + Why.of(e), e);
         }
     }
 
@@ -170,7 +181,7 @@ final class NativeBundle {
             Files.delete(kept);
             return null;
         } catch (IOException e) {
-            throw new NotFetched("could not read the kept " + kept + ": " + e.getMessage(), e);
+            throw new NotFetched("could not read the kept " + kept + ": " + Why.of(e), e);
         }
     }
 
@@ -181,7 +192,7 @@ final class NativeBundle {
         try {
             bytes = fetching.downloads().get(bundle);
         } catch (IOException e) {
-            throw new NotFetched("could not fetch " + bundle + ": " + e.getMessage(), e);
+            throw new NotFetched("could not fetch " + bundle + ": " + Why.of(e), e);
         }
         if (!Fetching.sha256(bytes).equals(expected)) {
             throw new NotFetched(bundle + " does not match the checksum this compiler was released"
@@ -193,7 +204,7 @@ final class NativeBundle {
         } catch (NotFetched e) {
             throw e;
         } catch (IOException e) {
-            throw new NotFetched("could not read " + bundle + ": " + e.getMessage(), e);
+            throw new NotFetched("could not read " + bundle + ": " + Why.of(e), e);
         }
         try {
             Files.createDirectories(kept.getParent());
@@ -204,9 +215,11 @@ final class NativeBundle {
                 Files.write(partial, bytes);
                 Files.move(partial, kept, StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
+                // Moved into place, so there is nothing left to let go of.
+                held.handOver();
             }
         } catch (IOException e) {
-            throw new NotFetched("could not keep " + bundle + ": " + e.getMessage(), e);
+            throw new NotFetched("could not keep " + bundle + ": " + Why.of(e), e);
         }
         return bytes;
     }
@@ -286,7 +299,7 @@ final class NativeBundle {
         }
     }
 
-    private static void delete(Path directory) throws IOException {
+    static void delete(Path directory) throws IOException {
         if (!Files.exists(directory)) {
             return;
         }

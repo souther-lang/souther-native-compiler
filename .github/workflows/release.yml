@@ -38,12 +38,12 @@ jobs:
             on: macos-15-intel
     runs-on: ${{ matrix.on }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       # The toolchain comes from rust-toolchain.toml, and the key from what rust-cache does not read
       # itself, as they do in the build (whose workflow says why). Saved by develop only, as in the
       # build: what a tag saves no other ref reads.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ hashFiles('native/Cargo.toml', '**/.cargo/config.toml', '**/.cargo/config') }}
           save-if: ${{ github.ref == 'refs/heads/develop' }}
@@ -51,7 +51,7 @@ jobs:
 
       - run: scripts/package-native-bundle.sh "${GITHUB_REF_NAME#v}" "${{ matrix.platform }}" dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bundle-${{ matrix.platform }}
           path: dist/*
@@ -65,15 +65,15 @@ jobs:
     env:
       CHECKSUMS: compiler/src/main/resources/souther/nativecode/release-checksums.properties
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: bundle-*
           merge-multiple: true
           path: dist
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '25'
@@ -108,6 +108,9 @@ jobs:
           mvn --batch-mode -Ppublication -DskipTests -Dexec.skip=true deploy
           -DaltDeploymentRepository=release::file:./maven-repo
 
+      # This job resolves Souther again, apart from the build it called. The two are the same Souther
+      # only where souther.version names a release, which no repository can change, so a publication
+      # whose poms name any snapshot is refused here, before anything is published.
       - run: scripts/verify-release-build.sh maven-repo "$VERSION" "$CHECKSUMS"
 
       # The testkit as an author outside this repository has it: a project depending on the API and the
@@ -119,7 +122,7 @@ jobs:
       # What Maven Central is to be given. It is the only copy of a compiler that carries these
       # checksums: they are not committed, so a rebuild from the tag has none, and a release version is
       # not built without them.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: maven-repository
           path: maven-repo

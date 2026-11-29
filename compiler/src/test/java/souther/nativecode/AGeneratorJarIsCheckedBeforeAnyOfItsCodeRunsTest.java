@@ -67,6 +67,7 @@ class AGeneratorJarIsCheckedBeforeAnyOfItsCodeRunsTest {
         refused.put("an unqualified id", watched().saying(BindingApi.ID, "swift"));
         refused.put("an id with an empty part", watched().saying(BindingApi.ID, "com..kotlin"));
         refused.put("an id in capitals", watched().saying(BindingApi.ID, "com.Acme.kotlin"));
+        refused.put("a class path beside itself", watched().saying("Class-Path", "another.jar"));
         refused.put("no manifest", watched().withNoManifest());
         for (Map.Entry<String, GeneratorJar> each : refused.entrySet()) {
             Path jar = each.getValue().writtenTo(into.resolve(each.getKey() + ".jar"));
@@ -101,6 +102,25 @@ class AGeneratorJarIsCheckedBeforeAnyOfItsCodeRunsTest {
                 .hasMessageContaining("provides 0 generators");
         assertThatThrownBy(() -> load(into, two)).isInstanceOf(NotAGenerator.class)
                 .hasMessageContaining("provides 2 generators");
+        assertThat(asked()).as("neither initialized nor made").isEmpty();
+    }
+
+    /**
+     * A jar whose generator does not link is not a generator, and is said with why: the class it
+     * could not find, and that it was a class not found. What is thrown first says one or the
+     * other and not both, and which it says differs by the JDK.
+     */
+    @Test
+    void aJarWhoseGeneratorDoesNotLinkIsRefusedWithEverythingThatCausedIt(@TempDir Path into)
+            throws Exception {
+        Path unlinked = GeneratorJar.providing("acme.unlinked")
+                .providerWithoutWhatItExtends(TestGenerators.Watched.class)
+                .writtenTo(into.resolve("unlinked.jar"));
+
+        assertThatThrownBy(() -> load(into, unlinked)).isInstanceOf(NotAGenerator.class)
+                .hasMessageContaining("names a generator that does not load")
+                .hasMessageContaining(NoClassDefFoundError.class.getName())
+                .hasMessageContaining(TestGenerators.Recording.class.getName().replace('.', '/'));
         assertThat(asked()).as("neither initialized nor made").isEmpty();
     }
 

@@ -49,7 +49,9 @@ nothing else installed by hand for it. A C and a C++ compiler are needed too, by
 what came out and run it, and PHP 8.3 or later with the `ffi` and `intl` extensions, by the tests
 that read what a host is handed the way an FFI with no preprocessor does and run a generated PHP
 binding. A binding runs on PHP 8.2; the tests ask for 8.3 because they have one PHP lint many files,
-which 8.3 is the first to do. Maven also runs Composer, which has to be installed, for what the PHP
+which 8.3 is the first to do. CI runs what a host does once more on the lowest PHP the runtime's
+`composer.json` takes, read from that file: the command line, the runtime rehearsed as published,
+and the cart example. Maven also runs Composer, which has to be installed, for what the PHP
 runtime in `bindings/php/runtime` depends on, as its `composer.lock` fixes it.
 
 The Rust runtime in `bindings/rust/runtime` is a crate of its own, which Maven formats, lints and
@@ -83,22 +85,22 @@ workflow's artifact `maven-repository`, with the compiler in it carrying those c
 creates the GitHub release with the bundles and the checksums file.
 
 What `souther compile --target native` runs is the backend jar, which the compiler's module attaches
-beside its own jar with the classifier `backend`: the compiler and everything it runs with, carrying
-the compiler's manifest, and so its version, which is the release it fetches at. Its descriptor,
+beside its own jar with the classifier `backend`: the compiler's classes and the binding API's, and
+nothing else, carrying the compiler's manifest, and so its version, which is the release it fetches
+at. The CLI loads the jar beside its own compiler and calls the one
+`souther.compiler.command.TargetCommand` the jar provides
+(`META-INF/services/souther.compiler.command.TargetCommand`, which names `souther.nativecode.Main`)
+in its own JVM, so Souther's compiler and the libraries it runs with, Jackson, Raoh and
+notation-199x among them, are the CLI's and are not in the jar; their versions are the ones the
+Souther named by `souther.version` manages, and none is written in this build. Its descriptor,
 `META-INF/souther/backend.properties`, holds the target `native` and the `souther.version` of the
-top-level `pom.xml`, written in when it is packaged (`compiler/src/backend`). A class asks what it is
-through its package, which the JVM answers from the manifest of the jar it was loaded from, and
-shading leaves one manifest for every package; so after shading,
-[`compiler/src/build/BackendManifest.java`](../compiler/src/build/BackendManifest.java) gives each
-package a section of its own holding what its own jar's manifest says, and leaves the main section
-saying nothing of what anything is. Souther's compiler inside the jar still says it is Souther's
-release, the API beside the compiler says it is the backend's, and a package that came from no jar,
-or from two jars of different releases, refuses the build. The CLI runs a backend
+top-level `pom.xml`, written in when it is packaged (`compiler/src/backend`). The CLI runs a backend
 only where that version is exactly its own, so each Souther release needs a release of this backend
 built against it, and a release of this backend leaves the Souther it names alone. A test in the
-launcher's module holds the descriptor to the Souther compiler the build compiles against, holds
-every package of the jar to a section of its own, and runs the jar alone as the CLI runs it; `verify-release-build.sh` holds the published jar to the
-checksums, as it holds the compiler's.
+launcher's module holds the descriptor to the Souther compiler the build compiles against, holds the
+jar to the classes of this repository alone, and loads and runs it as the CLI does, under a loader
+that has Souther's compiler and nothing of this build; `verify-release-build.sh` holds the published
+jar to the checksums, as it holds the compiler's.
 
 The CLI that runs an installed backend is not published for the Souther snapshot a clone builds
 against, so in a clone the examples' `bin/build` is run with `$SOUTHER` naming
@@ -160,7 +162,9 @@ The version a release has is the tag's. The workflow sets every module to it
 version, and nothing is committed for the release but what it is built against: `souther.version` in
 the top-level `pom.xml`, which has to name a Souther release that is already on Maven Central, since
 the backend runs only under the CLI of exactly that version and a published pom that names a snapshot
-names something Central does not hold. The publication's jars each have their sources and their
+names something Central does not hold. A snapshot would also be resolved twice, once by the build the
+release calls and once by the job that builds the publication, and could be two builds of Souther;
+`verify-release-build.sh` refuses a publication whose poms name any snapshot. The publication's jars each have their sources and their
 Javadoc beside them, which Central requires: the publication step builds with the `publication`
 profile, which attaches them, and `verify-release-build.sh` refuses a jar without them.
 

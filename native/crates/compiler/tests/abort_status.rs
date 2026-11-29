@@ -12,20 +12,60 @@
 use souther_native_driver::native_status;
 use souther_native_driver::transport::AbortKind;
 
-/// The fixture both this test and the Java harness read.
-const FIXTURE: &str = include_str!("abort-status-abi4.json");
+/// The numbers of this generation, which this test and the Java harness both read: the record is
+/// named for the generation, and is read by the number the `abi` crate says the generation is.
+///
+/// A number is one generation's. An object built before a number moved hands the old one to an
+/// object built after, which reads it as the new one, and the two link, so a reason answering
+/// another number than the record has needs the next generation, which records the numbers it
+/// starts from under its own name. A generation that moved and recorded none has no record here,
+/// and is asked for one. A reason the record does not have yet is an addition, which no object
+/// built before it answers, and is recorded under the generation as it stands.
+fn recorded() -> serde_json::Map<String, serde_json::Value> {
+    let generation = souther_native_abi::ABI_GENERATION;
+    let record = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join(format!("abort-status-abi{generation}.json"));
+    let text = std::fs::read_to_string(&record).unwrap_or_else(|_| {
+        panic!(
+            "no record of the numbers of generation {generation} at {}: a generation that moves \
+             records the numbers it starts from",
+            record.display()
+        )
+    });
+    serde_json::from_str(&text).unwrap()
+}
 
 #[test]
-fn the_fixture_the_java_harness_is_held_to_is_what_native_status_answers_today() {
-    let mut written = String::from("{");
-    for (at, kind) in AbortKind::ALL.iter().enumerate() {
-        if at > 0 {
-            written.push(',');
-        }
-        written.push_str(&format!("\"{}\":{}", kind.spelt(), native_status(*kind)));
-    }
-    written.push('}');
-    assert_eq!(FIXTURE.trim(), written);
+fn every_reason_answers_the_number_its_generation_recorded() {
+    let recorded = recorded();
+    let generation = souther_native_abi::ABI_GENERATION;
+    let now: Vec<(&str, u64)> = AbortKind::ALL
+        .iter()
+        .map(|kind| (kind.spelt(), u64::from(native_status(*kind))))
+        .collect();
+
+    let moved: Vec<String> = recorded
+        .iter()
+        .filter(|(name, number)| !now.contains(&(name.as_str(), number.as_u64().unwrap())))
+        .map(|(name, number)| format!("{name} = {number}"))
+        .collect();
+    assert!(
+        moved.is_empty(),
+        "generation {generation} recorded numbers no reason answers any more, and an object \
+         built before the change still hands them on. Add a generation to `GENERATIONS` in the \
+         abi crate and record its numbers under it. What moved: {moved:?}"
+    );
+    let added: Vec<String> = now
+        .iter()
+        .filter(|(name, _)| !recorded.contains_key(*name))
+        .map(|(name, number)| format!("{name} = {number}"))
+        .collect();
+    assert!(
+        added.is_empty(),
+        "a reason answers a number generation {generation} has not recorded; it is compatible, \
+         and is recorded under generation {generation}. What was added: {added:?}"
+    );
 }
 
 /// Every reason a computation ends is its own number, and none is `ANSWERED` or one the `abi` crate

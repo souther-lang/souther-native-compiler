@@ -46,8 +46,8 @@
 //! the manifest say it defines are one decision.
 
 use super::{
-    Declared, Emitting, Lowered, NO_ARM, POINTER, Runs, TRUSTED, Tagged, accepted, into_slot,
-    invocation_signature, machine_type, not_lowered, out_of_slot, out_slot, token_of,
+    Declared, Emitting, Lowered, NO_ARM, POINTER, Runs, TRUSTED, Tagged, accepted, import_runtime,
+    into_slot, invocation_signature, machine_type, not_lowered, out_of_slot, out_slot, token_of,
 };
 use crate::codec::read::{Reached, constructed};
 use crate::codec::write::Writing;
@@ -67,22 +67,22 @@ use cranelift::frontend::FunctionBuilder;
 use cranelift::module::{FuncId, Linkage, Module};
 use cranelift::object::ObjectModule;
 use souther_native_abi::{
+    ALLOCATE_IF_ROOM, ANSWERED, CAPABILITY_ENVIRONMENT, CAPABILITY_INVOKE, COLLECTION_HOLDS,
+    FUNCTION_INVOKE, HELD, HOST_CALL_BEGIN, HOST_CALL_END, HOSTED_FUNCTION_HOSTED,
+    HOSTED_IMPLEMENTATION, HOSTED_USERDATA, HostFunctionOperation, HostLeaf, HostListOperation,
+    HostParameter, HostShape, HostWord, IMPLEMENTATION_ANSWERS, INJECTION_PROTOCOL_VIOLATION,
+    INJECTION_UNBOUND, LIST_ELEMENTS, LIST_LENGTH, NOTHING, SLOT, field_at,
+    host_behavior_answer_case_symbol, host_behavior_symbol, host_bind_symbol, host_case_symbol,
+    host_constructor_symbol, host_decode_host_value_symbol, host_decode_symbol, host_encode_symbol,
+    host_field_symbol, host_function_symbol, host_implement_symbol, host_implementation_type,
+    host_list_symbol, host_value_symbol, member_at, room_for_held, room_for_list, room_for_members,
+};
+use souther_native_abi::{
     ANSWER_CASE_ENTRY, BEHAVIOR_ENTRY, BIND_ENTRY, CASE_ENTRY, CONSTRUCT_ENTRY, DECODE_ENTRY,
     DECODE_HOST_ENTRY, ENCODE_ENTRY, EntryPart, FIELD_ENTRY, FUNCTION_CALL_ENTRY,
     FUNCTION_IMPLEMENT_ENTRY, FUNCTION_IMPLEMENTATION_ENTRY, HostEntry, IMPLEMENT_ENTRY,
     IMPLEMENTATION_ENTRY, LIST_AT_ENTRY, LIST_CONSTRUCT_ENTRY, LIST_LENGTH_ENTRY, Representation,
     VALUE_ENTRY,
-};
-use souther_native_abi::{
-    ANSWERED, CAPABILITY_ENVIRONMENT, CAPABILITY_INVOKE, FUNCTION_INVOKE, HELD,
-    HOSTED_FUNCTION_HOSTED, HOSTED_IMPLEMENTATION, HOSTED_USERDATA, HostFunctionOperation,
-    HostLeaf, HostListOperation, HostParameter, HostShape, HostWord, IMPLEMENTATION_ANSWERS,
-    INJECTION_PROTOCOL_VIOLATION, INJECTION_UNBOUND, LIST_ELEMENTS, LIST_LENGTH, NOTHING, SLOT,
-    field_at, host_behavior_answer_case_symbol, host_behavior_symbol, host_bind_symbol,
-    host_case_symbol, host_constructor_symbol, host_decode_host_value_symbol, host_decode_symbol,
-    host_encode_symbol, host_field_symbol, host_function_symbol, host_implement_symbol,
-    host_implementation_type, host_list_symbol, host_value_symbol, member_at, room_for_held,
-    room_for_list, room_for_members,
 };
 use std::collections::BTreeMap;
 
@@ -1319,9 +1319,19 @@ fn call_hosted(
         handing.extend(words_of(builder, shape, *argument));
     }
     handing.extend(&rooms);
+    // Bracketed, so that no scope this run is using can be closed by the host's code while it is
+    // in flight ([`HOST_CALL_BEGIN`]).
+    let call_conv = builder.func.signature.call_conv;
+    let begin = import_runtime(turning.module, HOST_CALL_BEGIN, call_conv);
+    let end = import_runtime(turning.module, HOST_CALL_END, call_conv);
+    let begin = turning.module.declare_func_in_func(begin, builder.func);
+    let end = turning.module.declare_func_in_func(end, builder.func);
+    let begun = builder.ins().call(begin, &[]);
+    let before = builder.inst_results(begun)[0];
     let calling = builder.import_signature(calling);
     let called = builder.ins().call_indirect(calling, implemented, &handing);
     let status = builder.inst_results(called)[0];
+    builder.ins().call(end, &[before]);
 
     let is_answered = builder
         .ins()
@@ -1652,17 +1662,15 @@ fn function_making(
     Ok((implementation, implement))
 }
 
-/// The most elements a list can be built with: the most whose room a count of bytes can say.
-const MOST_ELEMENTS: i64 = (i64::MAX - room_for_list(0)) / SLOT;
-
 /// A host's constructor of a list: room for the count it was handed, and each element, taken from
 /// what each column holds at its index, put in its slot; the list is written through the host's
 /// room and one answered.
 ///
 /// A column holds one word for each element, as many bytes apart as the word is wide. A count below
-/// nought, or past what room can be taken for, is a count no list has: a datum a host has wrong,
-/// which is answered as nought with nothing written rather than read as some count a list could
-/// have, which would write past the room.
+/// nought, past what a list holds ([`COLLECTION_HOLDS`]), or past what room can be taken for, is a
+/// count no list has, and so is one above nought with a column that is null: a datum a host has
+/// wrong, which is answered as nought with nothing written rather than read as some count a list
+/// could have, which would write past the room or read where nothing is.
 fn construct(
     builder: &mut FunctionBuilder,
     making: &mut Making,
@@ -1673,23 +1681,31 @@ fn construct(
         unreachable!("a count, the columns, and room for the list")
     };
     let (count, into) = (*count, *into);
+    let refused = builder.create_block();
+    let refuse_where = |builder: &mut FunctionBuilder, wrong: ir::Value| {
+        let next = builder.create_block();
+        builder.ins().brif(wrong, refused, &[], next, &[]);
+        builder.switch_to_block(next);
+    };
     let beyond = builder
         .ins()
-        .icmp_imm_s(IntCC::UnsignedGreaterThan, count, MOST_ELEMENTS);
-    let refused = builder.create_block();
-    let counted = builder.create_block();
-    builder.ins().brif(beyond, refused, &[], counted, &[]);
-    builder.switch_to_block(refused);
-    let no = builder.ins().iconst(types::I8, 0);
-    builder.ins().return_(&[no]);
-    builder.switch_to_block(counted);
+        .icmp_imm_s(IntCC::UnsignedGreaterThan, count, COLLECTION_HOLDS);
+    refuse_where(builder, beyond);
+    let some = builder.ins().icmp_imm_s(IntCC::NotEqual, count, 0);
+    for column in columns {
+        let nowhere = builder.ins().icmp_imm_s(IntCC::Equal, *column, 0);
+        let wrong = builder.ins().band(some, nowhere);
+        refuse_where(builder, wrong);
+    }
     let along = builder.ins().imul_imm_s(count, SLOT);
     let size = builder.ins().iadd_imm_s(along, room_for_list(0));
-    let taking = making
-        .module
-        .declare_func_in_func(making.allocate, builder.func);
+    let call_conv = builder.func.signature.call_conv;
+    let if_room = import_runtime(making.module, ALLOCATE_IF_ROOM, call_conv);
+    let taking = making.module.declare_func_in_func(if_room, builder.func);
     let taken = builder.ins().call(taking, &[size]);
     let list = builder.inst_results(taken)[0];
+    let no_room = builder.ins().icmp_imm_s(IntCC::Equal, list, 0);
+    refuse_where(builder, no_room);
     builder
         .ins()
         .store(TRUSTED, count, list, LIST_LENGTH as i32);
@@ -1726,6 +1742,10 @@ fn construct(
     builder.ins().store(TRUSTED, list, into, 0);
     let yes = builder.ins().iconst(types::I8, 1);
     builder.ins().return_(&[yes]);
+
+    builder.switch_to_block(refused);
+    let no = builder.ins().iconst(types::I8, 0);
+    builder.ins().return_(&[no]);
 }
 
 /// A host's reader of a list's element: one, with the element written through the host's room,

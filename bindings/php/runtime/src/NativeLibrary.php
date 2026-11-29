@@ -20,7 +20,7 @@ final class NativeLibrary
      * The ABI generation this runtime calls a library as, which a library is asked for before
      * anything else and refused where it answers another ({@see UnsupportedGeneration}).
      */
-    public const ABI_GENERATION = 13;
+    public const ABI_GENERATION = 14;
 
     /** @var array<string, self> */
     private static array $loaded = [];
@@ -82,6 +82,43 @@ final class NativeLibrary
             }
         }
         $this->named = array_flip($statuses);
+        // What a callback answers, read here so that answering it is a number and nothing that can
+        // throw: an exception out of a callback has no PHP frame to go to.
+        foreach (['ANSWERED', 'HOST_EXCEPTION'] as $name) {
+            if (!isset($statuses[$name])) {
+                throw new \LogicException("the binding numbers no status {$name}, which a callback answers");
+            }
+        }
+        $this->answered = $statuses['ANSWERED'];
+        $this->hostException = $statuses['HOST_EXCEPTION'];
+    }
+
+    /** What a function answers to say it answered. */
+    private readonly int $answered;
+
+    /** What an implementation answers to say it threw. */
+    private readonly int $hostException;
+
+    /** @internal What a callback answers where the host's code returned. */
+    public function answeredStatus(): int
+    {
+        return $this->answered;
+    }
+
+    /**
+     * @internal What a callback answers where the host's code threw `$thrown`: it is kept for the
+     * call into the library going through the innermost run, which throws it again where that call
+     * returns ({@see Session::threw()}). Nothing here throws, since what a callback throws has no
+     * PHP frame to go to; with no run going there is no call for it, and the call is answered that
+     * nothing was kept.
+     */
+    public function kept(\Throwable $thrown): int
+    {
+        $current = end($this->open);
+        if ($current !== false) {
+            $current->threw($thrown);
+        }
+        return $this->hostException;
     }
 
     /**
@@ -246,12 +283,15 @@ final class NativeLibrary
         return $current !== false && $this->holder === \Fiber::getCurrent() ? $current : null;
     }
 
-    /** @internal What a status other than `ANSWERED` means, as something to throw. */
-    public function failure(int $status): \Throwable
+    /**
+     * @internal What a status other than `ANSWERED` means, as something to throw: `$kept` is what
+     * an implementation threw in the call that answered it ({@see Session::kept()}).
+     */
+    public function failure(int $status, ?\Throwable $kept = null): \Throwable
     {
         $name = $this->named[$status] ?? null;
         return match ($name) {
-            'HOST_EXCEPTION' => Pending::take()
+            'HOST_EXCEPTION' => $kept
                 ?? new InjectionProtocolViolation('an implementation answered that it threw, and nothing was kept'),
             'INJECTION_UNBOUND' => new UnboundInjection(
                 'a behavior the host implements was reached with nothing handed for it'),

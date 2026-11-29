@@ -15,6 +15,7 @@ mod closures;
 mod codec;
 mod coherent;
 mod equality;
+mod files;
 mod growing;
 mod hashing;
 mod host;
@@ -80,21 +81,21 @@ use souther_native_abi::{
     STRING_STARTS_WITH, STRING_TO_DECIMAL, STRING_TO_INT, STRING_TRIM, STRING_UPPERCASE,
     STRING_WORDS, Status, TIME_COMPARE, TIME_FROM_PARTS, TIME_HASH, TIME_HOUR, TIME_LITERAL,
     TIME_MINUTE, TIME_SECOND, TOKEN, WHICH, Word, behavior_symbol, boundary_symbol,
-    built_in_case_symbol, checked_constructor_symbol, constructor_symbol, example_symbol, field_at,
-    generated_call, held_symbol, home_symbol, list_at, member_at, requirement_at,
-    room_for_capability, room_for_carried, room_for_fields, room_for_list, room_for_members,
-    room_for_requirements, spells_a_module, spells_a_name, type_symbol, value_symbol,
+    built_in_case_symbol, checked_constructor_symbol, constructor_symbol, ensures_symbol,
+    example_symbol, field_at, generated_call, held_symbol, home_symbol, list_at, member_at,
+    requirement_at, room_for_capability, room_for_carried, room_for_fields, room_for_list,
+    room_for_members, room_for_requirements, spells_a_module, spells_a_name, type_symbol,
+    value_symbol,
 };
 use specialize::{Instance, InstanceId, Specializations};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
-use std::fs;
 use std::path::{Path, PathBuf};
 use transport::{
     AbortKind, AlternativesForm, Arm, ArmBinding, Carrier, Case, Declaration, DeclaredBy,
-    Definition, Departures, Emitted, Ensures, FnSignature, Guard, KernelFact, LanguageCase, Node,
-    Op, Owner, Prim, Program, Publication, Reaches, Reading, Requirement, Routing, Selects, Target,
-    Ty,
+    Definition, Departures, Emitted, Ensures, FnSignature, Guard, Holds, KernelFact, LanguageCase,
+    Node, Op, Owner, Prim, Program, Publication, Reaches, Reading, Requirement, Routing, Selects,
+    Target, Ty,
 };
 
 /// A fork that ran out of arms, which is this compiler having emitted the wrong test rather than
@@ -261,6 +262,11 @@ pub struct Library {
     /// The object and the runtime linked into one shared library, exporting what the header
     /// declares and nothing else.
     pub library: PathBuf,
+    /// What there is to say of a build that wrote all of the above: what the linker remarked on
+    /// its way to making the library, and anything of the build's own it could not remove once
+    /// the build stood in place. None of it changes what was written, so it is no error, and it
+    /// is for whoever asked for the build to read, so it is not dropped either.
+    pub noted: Vec<String>,
 }
 
 /// What the declarations are called beside the header, which includes them by this name.
@@ -372,9 +378,10 @@ pub fn library_for(document: &str, linking: &Linking, into: &Path) -> Result<Lib
         declarations: staged.join(DECLARATIONS),
         manifest: staged.join("souther.json"),
         library: staged.join(library),
+        noted: Vec::new(),
     };
     match build(&written, &object, linking, &linker) {
-        Ok(()) => {
+        Ok(mut noted) => {
             let placed = replacing.commit(&[
                 &written.object,
                 &written.header,
@@ -382,14 +389,16 @@ pub fn library_for(document: &str, linking: &Linking, into: &Path) -> Result<Lib
                 &written.manifest,
                 &written.library,
             ])?;
+            noted.extend(placed.left);
             let [object, header, declarations, manifest, library] =
-                <[PathBuf; 5]>::try_from(placed).expect("five were handed over");
+                <[PathBuf; 5]>::try_from(placed.at).expect("five were handed over");
             Ok(Library {
                 object,
                 header,
                 declarations,
                 manifest,
                 library,
+                noted,
             })
         }
         Err(problem) => {
@@ -399,9 +408,15 @@ pub fn library_for(document: &str, linking: &Linking, into: &Path) -> Result<Lib
     }
 }
 
-/// Writes a build into where `written` names, all of it or an error.
-fn build(written: &Library, object: &[u8], linking: &Linking, linker: &link::Linker) -> Result<()> {
-    fs::write(&written.object, object)?;
+/// Writes a build into where `written` names, all of it or an error, answering what there is to
+/// say of one it wrote ([`Library::noted`]).
+fn build(
+    written: &Library,
+    object: &[u8],
+    linking: &Linking,
+    linker: &link::Linker,
+) -> Result<Vec<String>> {
+    files::write(&written.object, object)?;
 
     // Every module once: a module is declared by one build, so one in two objects is two builds
     // of it, or one object handed over twice, and either would be a link of two definitions.
@@ -409,7 +424,7 @@ fn build(written: &Library, object: &[u8], linking: &Linking, linker: &link::Lin
     let mut objects = vec![written.object.as_path()];
     let mut carried = vec![(written.object.display().to_string(), object.to_vec())];
     for path in &linking.builds {
-        carried.push((path.display().to_string(), fs::read(path)?));
+        carried.push((path.display().to_string(), files::read(path)?));
         objects.push(path);
     }
     for (named, bytes) in &carried {
@@ -424,9 +439,9 @@ fn build(written: &Library, object: &[u8], linking: &Linking, linker: &link::Lin
     }
     let manifest = interface::manifest_of(modules.into_values().collect())?;
 
-    fs::write(&written.header, header())?;
-    fs::write(&written.declarations, interface::declarations(&manifest))?;
-    fs::write(&written.manifest, interface::written(&manifest))?;
+    files::write(&written.header, header())?;
+    files::write(&written.declarations, interface::declarations(&manifest))?;
+    files::write(&written.manifest, interface::written(&manifest))?;
     linker.shared_library(
         &objects,
         &linking.runtime,
@@ -639,6 +654,15 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
     // The row entries, which nothing reaches: they are what the object offers to whoever runs its
     // rows, so they are held by their symbol rather than beside what a call can reach.
     let mut entries: HashMap<String, FuncId> = HashMap::new();
+    // Every behavior a row here stands in for.
+    let stood_in_for: HashSet<String> = runs
+        .bodies()
+        .filter_map(|body| match body.owner {
+            Owner::Example(example) => Some(example),
+            _ => None,
+        })
+        .flat_map(|example| example.stands_in.iter().map(transport::StandIn::declared))
+        .collect();
     for target in &program.behaviors {
         let symbol = behavior_symbol(&target.module, &target.name);
         let signature = behavior_signature(&target.takes(), &target.answers(), call_conv)?;
@@ -662,12 +686,18 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
                 crosses_objects(target)?;
                 None
             }
-            // Named and not defined: another build's object defines it. One a host implements is
-            // reached through a capability, as it is in the build that declares it.
-            Defined::Elsewhere if target.is == transport::Answers::Injected => None,
+            // Named and not defined: another build's object defines it, and what it takes and
+            // answers crosses to that object whichever way it is reached, so that is asked of it
+            // here, where it is known to be another build's, and of nothing that follows from it.
+            // One a host implements is reached through a capability, as it is in the build that
+            // declares it, and has no symbol.
             Defined::Elsewhere => {
                 crosses_objects(target)?;
-                Some(Linkage::Import)
+                if target.is == transport::Answers::Injected {
+                    None
+                } else {
+                    Some(Linkage::Import)
+                }
             }
             Defined::Nowhere => {
                 return Err(not_lowered(format!(
@@ -681,22 +711,28 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
             reachable.behavior(&target.declared(), id);
         }
 
-        // What holds the answer to what the behavior declares of it, one for each behavior that
-        // declares something here: private to this object, since the rules are this object's
-        // modules' and a caller elsewhere is held by its own build. Where it is held at the
-        // callee, the body moves under a name of its own and the behavior's symbol is what runs it
-        // and then holds its answer, so that a call, a stage, a row, a host and a boundary all go
-        // through the one place the answer is held.
-        if target.ensures.contract().is_some() {
-            let name = target.declared();
-            let holding = holding_signature(&target.takes(), &target.answers(), call_conv)?;
-            let rules = accepted(module.declare_function(
-                &format!("$ensures${name}"),
-                Linkage::Local,
-                &holding,
-            ));
-            reachable.rules(&name, rules);
-            if let Ensures::Callee { .. } = target.ensures {
+        // What holds the answer to what the behavior declares of it, one for each behavior whose
+        // answer something in this object holds. The rules are the declaring module's and are
+        // defined in the object that builds it, so who reaches them follows where the answer is
+        // held.
+        let name = target.declared();
+        let holding = || holding_signature(&target.takes(), &target.answers(), call_conv);
+        match target.ensures {
+            // Held at the callee, which is here: the body moves under a name of its own and the
+            // behavior's symbol is what runs it and then holds its answer, so that a call, a
+            // stage, a row, a host and a boundary all go through the one place the answer is held.
+            // What a row stands in with in the body's place holds its answer by the same rules,
+            // and a row of another build may stand in for a behavior this one publishes, so the
+            // rules are reached as far as the behavior is.
+            Ensures::Callee { .. } => {
+                let rules = accepted(module.declare_function(
+                    &ensures_symbol(&target.module, &target.name),
+                    linkage.expect(
+                        "`Coherent` held an answer held at the callee to be of a body here",
+                    ),
+                    &holding()?,
+                ));
+                reachable.rules(&name, rules);
                 let unheld = accepted(module.declare_function(
                     &format!("$unheld${name}"),
                     Linkage::Local,
@@ -704,6 +740,39 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
                 ));
                 reachable.unheld(&name, unheld);
             }
+            // Held wherever the answer crosses in, which is in every object that calls the
+            // behavior. This object defines the rules and offers them; `crosses_objects` was
+            // asked of it above, as of every behavior a host answers.
+            Ensures::Crossing { .. } => {
+                let rules = accepted(module.declare_function(
+                    &ensures_symbol(&target.module, &target.name),
+                    Linkage::Export,
+                    &holding()?,
+                ));
+                reachable.rules(&name, rules);
+            }
+            // The same, of a behavior another build declares: that build's object defines the
+            // rules, and this one calls them at its own crossings.
+            Ensures::CrossingElsewhere => {
+                let rules = accepted(module.declare_function(
+                    &ensures_symbol(&target.module, &target.name),
+                    Linkage::Import,
+                    &holding()?,
+                ));
+                reachable.rules(&name, rules);
+            }
+            // Another build's behavior, which that build's object holds where it answers. A row
+            // here standing in for it answers in that body's place, and holds its answer by the
+            // rules that object offers; nothing else here reaches them.
+            Ensures::CalleeElsewhere if stood_in_for.contains(name.as_str()) => {
+                let rules = accepted(module.declare_function(
+                    &ensures_symbol(&target.module, &target.name),
+                    Linkage::Import,
+                    &holding()?,
+                ));
+                reachable.rules(&name, rules);
+            }
+            Ensures::None | Ensures::CalleeElsewhere => {}
         }
     }
     // Every copy of a helper, each under where the helper stands. Held and not exported: a
@@ -3276,6 +3345,12 @@ impl Stood {
 /// The code of a capability, like any behavior's: what it is handed first is null and never read.
 /// What it answers is handed on by whatever called through it, [`FAKE_NO_OUTPUT`] too, since a
 /// status is held to what may be answered only where a host's implementation answers it.
+///
+/// It answers in the place of whatever answers the dependency, and owes what that owed. Where
+/// what answers holds the dependency's answer ([`Holds::WhatAnswers`]), every answer stated here is
+/// held to the dependency's rules before it is handed on, as the body it stands in for would have
+/// been. Where whoever calls holds it, nothing is held here, since that caller calls this as it
+/// calls a host's implementation and holds what either answers.
 fn define_stand_in(
     function: &mut Function,
     shapes: &mut FunctionBuilderContext,
@@ -3298,7 +3373,14 @@ fn define_stand_in(
     builder.append_block_param(abort, types::I32);
     let mut bindings = Bindings::default();
 
-    let answered = |builder: &mut FunctionBuilder, answer: ir::Value| {
+    let rules = match dependency.ensures.held_by() {
+        Some(Holds::WhatAnswers) => Some(lowering.reachable.of_rules(&stand_in.declared())),
+        Some(Holds::WhoCalls) | None => None,
+    };
+    let answered = |builder: &mut FunctionBuilder, module: &mut ObjectModule, answer: ir::Value| {
+        if let Some(rules) = rules {
+            hold(builder, module, abort, rules, asked, answer);
+        }
         builder.ins().store(TRUSTED, answer, out, 0);
         let ok = builder.ins().iconst(types::I32, i64::from(ANSWERED));
         builder.ins().return_(&[ok]);
@@ -3328,7 +3410,7 @@ fn define_stand_in(
             abort,
             &stated.answer,
         )?;
-        answered(&mut builder, answer);
+        answered(&mut builder, module, answer);
         builder.seal_block(next);
         builder.switch_to_block(next);
     }
@@ -3342,7 +3424,7 @@ fn define_stand_in(
                 abort,
                 otherwise,
             )?;
-            answered(&mut builder, answer);
+            answered(&mut builder, module, answer);
         }
         None => {
             let missed = builder.ins().iconst(types::I32, i64::from(FAKE_NO_OUTPUT));
@@ -4602,17 +4684,17 @@ fn call_behavior(
             status_or_answer(builder, abort, status, out, answers)
         }
     };
-    match target.ensures {
-        Ensures::Crossing { .. } => {
+    match target.ensures.held_by() {
+        // An answer from outside, held here where it crosses in, whichever build declares the
+        // behavior: by this object's rules, or by the ones the declaring build's object offers.
+        Some(Holds::WhoCalls) => {
             let rules = lowering.reachable.of_rules(declared);
             hold(builder, module, abort, rules, arguments, answer);
         }
-        // Held by the callee, on its way out: every way in reaches its symbol, which holds it.
-        Ensures::Callee { .. } => {}
-        Ensures::None => {}
-        // Another build's behavior, whose clause nothing in this compile runs: what is done about
-        // it is not decided here, and a check made up here would be this compile deciding it.
-        Ensures::Undecided => {}
+        // Held by what answered, before it handed the answer on: the behavior's symbol, in this
+        // object or in the one of the build that declares it, or what a row stands in with in
+        // that body's place.
+        Some(Holds::WhatAnswers) | None => {}
     }
     Ok(answer)
 }

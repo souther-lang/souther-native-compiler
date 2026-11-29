@@ -82,6 +82,23 @@ public final class TestGenerators {
         }
     }
 
+    /** Writes its binding and a directory where the command's mark goes, so no mark can be written. */
+    public static final class TakingTheMark extends Recording {
+        @Override
+        public void generate(BindingInput input, Path into, Map<String, String> options)
+                throws IOException {
+            super.generate(input, into, options);
+            Files.createDirectory(into.resolve(BindingDirectory.MARK));
+        }
+    }
+
+    /** Refuses where it is made, before it is asked anything. */
+    public static final class RefusingToBeMade extends Recording {
+        public RefusingToBeMade() {
+            throw new NotBindable("not on this machine");
+        }
+    }
+
     /** Cannot be constructed. */
     public static final class FailingToBeMade extends Recording {
         public FailingToBeMade() {

@@ -5,6 +5,7 @@ import net.unit8.raoh.decode.Decoder;
 import souther.bindings.Manifest;
 import souther.bindings.Manifest.*;
 import souther.bindings.ValueCrossing;
+import souther.compiler.command.Why;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -46,7 +47,7 @@ public final class ManifestReader {
     public static final int VERSION = 16;
 
     /** The ABI generation the functions a manifest names answer to, which this reads. */
-    public static final int ABI = 13;
+    public static final int ABI = 14;
 
     private ManifestReader() {
     }
@@ -74,7 +75,7 @@ public final class ManifestReader {
         } catch (IllegalArgumentException broken) {
             // What a part of it holds of itself, refused where the part is made.
             throw new IllegalArgumentException(path + " is not a manifest this generator reads: "
-                    + broken.getMessage(), broken);
+                    + Why.of(broken), broken);
         }
         return decoded.orElseThrow(issues -> new IllegalArgumentException(
                 path + " is not a manifest this generator reads: " + issues));

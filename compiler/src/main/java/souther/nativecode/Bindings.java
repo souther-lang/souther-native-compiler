@@ -2,7 +2,9 @@ package souther.nativecode;
 
 import souther.bindings.BindingGenerator;
 import souther.bindings.BindingInput;
+import souther.compiler.command.Why;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
@@ -52,25 +54,40 @@ final class Bindings {
                     : "the generator " + descriptor.id();
             GeneratorLoader loader = new GeneratorLoader(jar.jar());
             held.hold(loader, loader::close);
-            // Found and none constructed or initialized, so none of the jar's code runs; a service
-            // file naming a class that is not there, does not link, or is not a generator is a jar
-            // that is not one.
-            List<ServiceLoader.Provider<BindingGenerator>> providers;
+            // The jar's loader is this thread's from before a class of the jar is found until the
+            // generator is made: what a class of it asks the thread for while it links is the jar,
+            // as it is while its code runs.
+            Thread thread = Thread.currentThread();
+            ClassLoader before = thread.getContextClassLoader();
+            thread.setContextClassLoader(loader);
+            BindingGenerator generator;
             try {
-                providers = ServiceLoader.load(BindingGenerator.class, loader).stream().toList();
-            } catch (ServiceConfigurationError | LinkageError e) {
-                throw new NotAGenerator(jar.ref() + " names a generator that does not load: "
-                        + e.getMessage(), e);
+                // Found and none made or initialized, so none of the jar's code has run. Whatever
+                // finding them throws is the jar not being a generator, said with everything that
+                // caused it: a service file naming a class that is not there, one that does not
+                // link against this API, one that is not a generator, and anything else a class
+                // being defined throws. Only what the jar itself defines is counted, so a
+                // generator the API's own loader has is not taken for the jar's.
+                List<ServiceLoader.Provider<BindingGenerator>> providers;
+                try {
+                    providers = ServiceLoader.load(BindingGenerator.class, loader).stream()
+                            .filter(provider -> provider.type().getClassLoader() == loader)
+                            .toList();
+                } catch (ServiceConfigurationError | LinkageError | RuntimeException e) {
+                    GeneratorFailed.unlessItEndsTheProcess(e);
+                    throw new NotAGenerator(jar.ref() + " names a generator that does not load: "
+                            + Why.whole(e), e);
+                }
+                // Counted before any is constructed, so a jar naming none or two runs nothing.
+                if (providers.size() != 1) {
+                    throw new NotAGenerator(jar.ref() + " provides " + providers.size()
+                            + " generators in META-INF/services/" + BindingGenerator.class.getName()
+                            + ", and a generator's jar provides exactly one");
+                }
+                generator = GeneratorFailed.asking(named, providers.getFirst()::get);
+            } finally {
+                thread.setContextClassLoader(before);
             }
-            // Counted before any is constructed, so a jar naming none or two runs nothing.
-            if (providers.size() != 1) {
-                throw new NotAGenerator(jar.ref() + " provides " + providers.size()
-                        + " generators in META-INF/services/" + BindingGenerator.class.getName()
-                        + ", and a generator's jar provides exactly one");
-            }
-            ServiceLoader.Provider<BindingGenerator> provider = providers.getFirst();
-            BindingGenerator generator = GeneratorFailed.asking(named,
-                    () -> within(loader, provider::get));
             Generator made = new Generator(named, descriptor, jar, loader, generator);
             held.handOver();
             return made;
@@ -161,10 +178,10 @@ final class Bindings {
 
         @Override
         public void close() throws IOException {
-            try {
+            // The jar is discarded whether or not the loader closes, and where both fail, the
+            // jar's failure is suppressed beside the loader's rather than taking its place.
+            try (Closeable discarding = jar::discard) {
                 loader.close();
-            } finally {
-                jar.discard();
             }
         }
     }

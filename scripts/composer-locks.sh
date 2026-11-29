@@ -11,6 +11,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
+. "$root/scripts/asking.sh"
+
 status=0
 while IFS= read -r manifest; do
     dir="$(dirname "$manifest")"
@@ -19,7 +21,7 @@ while IFS= read -r manifest; do
         status=1
         continue
     fi
-    if ! composer validate --strict --no-check-publish --no-interaction --quiet --working-dir="$dir"; then
+    if ! said_if_it_fails composer validate --strict --no-check-publish --no-interaction --working-dir="$dir"; then
         echo "$manifest does not validate, or its composer.lock does not match it" >&2
         status=1
     fi

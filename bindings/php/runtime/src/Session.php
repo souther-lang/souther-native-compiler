@@ -111,6 +111,34 @@ final class Session
         return $this->made[spl_object_id($slot) . ' ' . spl_object_id($closure)] ??= $make();
     }
 
+    /**
+     * What an implementation threw in the call into the library going through this session, kept
+     * while the library answers that call with `HOST_EXCEPTION`, to be thrown again where it
+     * returns to PHP. PHP cannot throw through a C frame, so the same instance crosses the library
+     * as a status and comes back out whole.
+     *
+     * Kept by the call's session and dropped where the next call starts, so what one call left is
+     * never what another call is answered with, of this run or any other.
+     */
+    private ?\Throwable $thrown = null;
+
+    /**
+     * @internal Keeps what an implementation threw for the call going through this session, where
+     * nothing is kept for it yet: the first is what the library was told of, and stopped for.
+     */
+    public function threw(\Throwable $thrown): void
+    {
+        $this->thrown ??= $thrown;
+    }
+
+    /** @internal What an implementation threw in the call that has just returned, no longer kept. */
+    public function thrown(): ?\Throwable
+    {
+        $thrown = $this->thrown;
+        $this->thrown = null;
+        return $thrown;
+    }
+
     /** @internal Keeps `$it` for as long as this run is going: a value of the run reads it. */
     public function keep(object $it): void
     {
@@ -167,6 +195,8 @@ final class Session
                 'a computation was started through the session of a run with another run going'
                 . ' inside it; start it through the session of the innermost run');
         }
+        // A call starts here: nothing an earlier one left is this one's.
+        $this->thrown = null;
         return $ffi;
     }
 
@@ -458,8 +488,8 @@ final class Session
     /** @internal Throws what a status other than `ANSWERED` means. */
     public function answered(int $status): void
     {
-        if ($status !== $this->library->status('ANSWERED')) {
-            throw $this->library->failure($status);
+        if ($status !== $this->library->answeredStatus()) {
+            throw $this->library->failure($status, $this->thrown());
         }
     }
 

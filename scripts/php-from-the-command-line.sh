@@ -11,6 +11,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
+. "$root/scripts/asking.sh"
+
 app="$(mktemp -d)"
 trap 'rm -rf "$app"' EXIT
 mkdir -p "$app/model"
@@ -60,7 +62,7 @@ cat > "$app/composer.json" <<EOF
     }
 }
 EOF
-composer install --working-dir="$app" --no-interaction --no-progress --quiet
+said_if_it_fails composer install --working-dir="$app" --no-interaction --no-progress
 
 cat > "$app/host.php" <<'EOF'
 <?php

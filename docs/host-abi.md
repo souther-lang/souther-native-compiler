@@ -46,7 +46,8 @@ function generated for a host, a constructor, a decoder or a list's reader, with
 answers whatever the model it is over (`HOST_ENTRIES`), which every such function is made from;
 every word
 and what it is on the machine; the storage a host lays out; the scope contract; the input contract;
-the statuses and the range reserved for a host; how a value is hashed; and the constants generated
+the statuses and the range reserved for a host; how a value is hashed, and what the hasher and the
+equality generated code writes for the runtime to call back take and answer; and the constants generated
 code and the runtime agree on. The record only grows: a host or an object can be built on any day of a
 generation's life, so what is added under a generation is recorded under it, and taking it away
 later is a change of generation. A test fails when a recorded line is gone or changed without a new
@@ -101,8 +102,12 @@ by ending the process. So `souther_string_of_utf8` answers false for a count bel
 that are not UTF-8; making a `Decimal`, a `Date`, a `Time`, a `DateTime` or an `Instant` from its
 parts answers whether the parts name one, so a month of 13 or integer text that is no integer is
 answered as that; reading a carried case out of a value of another case answers false; and building
-a list of a count no list has answers false with nothing written. Bytes are read for as many as the
-count says, where the count is above nought. A test hands every function a host calls data it has
+a list of a count no list has answers false with nothing written: one below nought, one past what a
+list holds (`COLLECTION_HOLDS`, the JVM's largest `int`), one no room can be taken for, or one above
+nought with a column that is null. Bytes are read for as many as the count says, where the count is
+above nought; a count above nought with a null address is a datum refused like a count below nought.
+A run that has no room for what it works out itself, as opposed to what a host's count says, ends the
+process. A test hands every function a host calls data it has
 wrong and fails where one ends the process
 ([`native/crates/runtime/src/contract.rs`](../native/crates/runtime/src/contract.rs)).
 
@@ -125,8 +130,14 @@ was made in closes, and only on the thread that made it.
 Scopes nest, and close in the order they were opened. `souther_scope_close` closes only the
 innermost scope open on the calling thread. A token that is not that one, whether it was never
 answered, was closed already, is out of order or was opened on another thread, is answered false and
-nothing changes. No token is answered twice, on any thread. The scope contract is the record's
-`scope` lines.
+nothing changes. No token is answered twice, on any thread.
+
+While the library is calling code a host wrote, an implementation of a behavior or a function value
+of the host's, the run that called it is still using what it made, so every scope that was open on
+the thread when that call began is answered false until the call returns. A scope the host's code
+opens inside the call is its own, and closes as any other. Generated code brackets each such call
+with `souther_host_call_begin` and `souther_host_call_end`, which a host never calls. The scope
+contract is the record's `scope` lines.
 
 ## Storage a host lays out
 
@@ -137,6 +148,13 @@ them has fields a host reads or writes. A host takes room of that size, hands it
 function that fills it, and keeps it for as long as what it stands for may be called; nothing is
 copied out of it and nothing is registered anywhere.
 
+Only those functions fill it. A capability is what `_bind` or `_implement` wrote, and what a host
+hands where a behavior requires one is the address of such a capability and nothing a host put
+together itself. What the library holds an implementation's answer to, the statuses it may answer
+and what the behavior declares of its answer, is held by the code those functions put in the
+capability and by the code that calls through it, each trusting the other to be there; room a host
+wrote into by hand has neither, and the library does not look for it.
+
 ## What a host calls for a module
 
 A host calls a function by a C identifier. The symbols one object built here calls in another carry
@@ -145,8 +163,8 @@ spelt apart: `souther<n>`, `<n>` being the ABI generation, then the module as `_
 segment of its dotted name, then `_b_<behavior>`, `_v_<value>`, `_t_<type>`, or `_l_` and the shape
 a list's element crosses in, or `_fn_` and the shape of a function value, and then what is done with
 it. A name is written as it is where it is ASCII letters and digits, with `_` doubled and any other
-character as `_u<hex>_`, its code point. So `shop.quote` is `souther13_m_shop_b_quote` at generation
-13, and a behavior named `数量` is `..._b__u6570__u91cf_`. Inside a name `_` is only ever followed by
+character as `_u<hex>_`, its code point. So `shop.quote` is `souther14_m_shop_b_quote` at generation
+14, and a behavior named `数量` is `..._b__u6570__u91cf_`. Inside a name `_` is only ever followed by
 `_` or `u`, which keeps every spelling readable back to the names it was made from. The functions
 that spell each name are in [`native/crates/abi/src/lib.rs`](../native/crates/abi/src/lib.rs), each
 with what the function it names takes and answers.
@@ -312,6 +330,17 @@ object carries its own surface in a section of its own, and the declarations, th
 export list are written from what the objects carry. A module two of them carry is refused, and so
 is an object that carries none, and a program missing a build it reaches is refused when it is
 linked rather than when a host loads it.
+
+What is not checked is that an object handed over with `--with` was built from the modules the
+program was checked against on `-cp`. The two are read apart: the class path says what the other
+build declares, and the object is what answers for it. An object of the same ABI generation built
+from an earlier or a later form of those modules links, and the program then runs against
+declarations it was not compiled for. What a behavior declares of its answer is the plainest case:
+a caller compiled before another build's host-implemented behavior gained an `ensures` holds
+nothing, and links with the object of the build that now declares one. So every object of a library
+is built from the same sources the others were checked against, and a build that changes is
+followed by a rebuild of each build that imports it, which is the build's to see to until an object
+says what it was built from and against.
 
 ## Loading a library
 

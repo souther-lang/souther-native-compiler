@@ -16,6 +16,7 @@
 set -euo pipefail
 
 . "$(dirname "$0")/require-go.sh"
+. "$(dirname "$0")/asking.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 example="$root/examples/go-cart"
@@ -34,7 +35,24 @@ version="$(tr -d '[:space:]' < "$runtime/VERSION")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-if (cd "$work" && go list -m "$module@v$version" > /dev/null 2>&1); then
+# The module proxy answers 404 or 410 for a version it does not have, and the version's .info for one
+# it has. Asked of the proxy the Go here fetches from, the first GOPROXY names.
+proxy="$(go env GOPROXY)"
+proxy="${proxy%%[,|]*}"
+case "$proxy" in
+    http://* | https://*) ;;
+    *)
+        echo "GOPROXY begins with '$proxy', which is no module proxy to ask whether it has $module v$version" >&2
+        exit 1
+        ;;
+esac
+case "$module" in
+    *[A-Z]*)
+        echo "$module has capitals, which a module proxy's path escapes and this does not" >&2
+        exit 1
+        ;;
+esac
+if registry_lists "$proxy/$module/@v/v$version.info" "$work/info"; then
     "$example/bin/build"
     cd "$example"
     go mod tidy -diff

@@ -1,6 +1,7 @@
 package souther.nativecode;
 
 import souther.bindings.NotBindable;
+import souther.compiler.io.Place;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -10,10 +11,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.Comparator;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -38,6 +36,12 @@ import java.util.stream.Stream;
  * SHA-256 of a jar fetched from a repository, and only the SHA-256 of a jar on this machine, whose
  * path is where one run happened to find it and would carry a user's directories into the output.
  * The artifact is a record of what ran, and decides nothing.
+ *
+ * <p>What anything outside the command has of this is {@link #written}, the whole of writing a
+ * binding in one call, with the mark it writes and what the mark is made of: a generator's own
+ * tests write a binding as the command does through it. Staging one, putting it in place and
+ * dropping it are steps of the command's, which decides between them what is let go of when, and
+ * no one else has the steps apart.
  */
 public final class BindingDirectory {
 
@@ -69,51 +73,44 @@ public final class BindingDirectory {
     public record Mark(String generator, Artifact artifact) {
     }
 
-    private final Path target;
-    private final Path staging;
+    private final StagedDirectory staged;
     private final Mark mark;
 
-    private BindingDirectory(Path target, Path staging, Mark mark) {
-        this.target = target;
-        this.staging = staging;
+    private BindingDirectory(StagedDirectory staged, Mark mark) {
+        this.staged = staged;
         this.mark = mark;
     }
 
     /**
-     * {@code target} as it is replaced, where it is absent, empty, or a binding {@code generator}
-     * wrote.
+     * Refuses {@code place}, a place on the file system ({@link Place}), unless it is absent, empty,
+     * or a binding {@code generator} wrote, which is what may be replaced.
      *
-     * @throws NotBindable where {@code target} holds anything else
+     * @throws NotBindable where it holds anything else
      */
-    public static Path replaceable(Path target, String generator) throws IOException {
-        Path absolute = target.toAbsolutePath().normalize();
-        if (!Files.exists(absolute) || empty(absolute)) {
-            return absolute;
+    static void replaceable(Path place, String generator) throws IOException {
+        if (!Files.exists(place) || empty(place)) {
+            return;
         }
-        String owner = owner(absolute);
+        String owner = owner(place);
         if (owner == null) {
-            throw new NotBindable(absolute + " holds files a binding did not write,"
+            throw new NotBindable(place + " holds files a binding did not write,"
                     + " and a binding replaces the directory it is written to whole");
         }
         if (!owner.equals(generator)) {
-            throw new NotBindable(absolute + " holds the binding the generator " + owner + " wrote,"
+            throw new NotBindable(place + " holds the binding the generator " + owner + " wrote,"
                     + " which " + generator + " does not replace");
         }
-        return absolute;
     }
 
     /**
-     * An empty directory beside {@code target} for the generator {@code mark} names to write the
-     * binding into.
+     * An empty directory beside {@code place}, a place on the file system ({@link Place}), for the
+     * generator {@code mark} names to write the binding into.
      *
-     * @throws NotBindable where {@code target} holds what no generation of that generator wrote
+     * @throws NotBindable where {@code place} holds what no generation of that generator wrote
      */
-    public static BindingDirectory staging(Path target, Mark mark) throws IOException {
-        Path absolute = replaceable(target, mark.generator());
-        Path parent = absolute.getParent();
-        Files.createDirectories(parent);
-        Path staging = Files.createTempDirectory(parent, absolute.getFileName() + ".writing-");
-        return new BindingDirectory(absolute, staging, mark);
+    static BindingDirectory staging(Path place, Mark mark) throws IOException {
+        replaceable(place, mark.generator());
+        return new BindingDirectory(StagedDirectory.beside(place), mark);
     }
 
     /** What a generator writes into, and how, for {@link #written}. */
@@ -125,54 +122,51 @@ public final class BindingDirectory {
     /**
      * {@code target} as {@code writing} wrote it, marked with {@code mark} and put in place whole, or
      * as it was where writing threw: what the command does with one binding, for a test that writes
-     * one the same way.
+     * one the same way. Unlike the command, which says what it could not remove and answers as it
+     * was going to, this throws where what was there before could not be removed: a test has no
+     * one to say it to, and a directory left beside the binding is something it is to see.
      */
     public static Path written(Path target, Mark mark, Writing writing) throws IOException {
-        BindingDirectory directory = staging(target, mark);
+        BindingDirectory directory = staging(Place.fileReachedBy(target), mark);
         try (Holding held = new Holding()) {
             held.hold(directory, directory::abandon);
             writing.into(directory.staging());
-            directory.commit();
+            directory.mark();
+            directory.commit(held);
             return directory.target();
         }
     }
 
     /** Where the binding is written until it is put in place. */
-    public Path staging() {
-        return staging;
+    Path staging() {
+        return staged.staging();
     }
 
     /** Where the binding goes. */
-    public Path target() {
-        return target;
-    }
-
-    /** Marks what was written as the generator's binding, and puts it in place of what was there. */
-    public void commit() throws IOException {
-        Files.writeString(staging.resolve(MARK), written(mark), StandardCharsets.UTF_8);
-        if (!Files.exists(target)) {
-            Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE);
-            return;
-        }
-        Path former = Files.createTempDirectory(target.getParent(),
-                target.getFileName() + ".former-");
-        Files.delete(former);
-        Files.move(target, former, StandardCopyOption.ATOMIC_MOVE);
-        try {
-            Files.move(staging, target, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException e) {
-            Files.move(former, target, StandardCopyOption.ATOMIC_MOVE);
-            throw e;
-        }
-        remove(former);
+    Path target() {
+        return staged.target();
     }
 
     /**
-     * Drops what was written, where it was not put in place; after {@link #commit} there is nothing
-     * left to drop, and this does nothing.
+     * Marks what the generator wrote as its binding, once it has written it: the last of writing
+     * the binding, and done before anything of the command is put in place, so a mark that cannot
+     * be written leaves every directory as it was.
      */
-    public void abandon() throws IOException {
-        remove(staging);
+    void mark() throws IOException {
+        Files.writeString(staged.staging().resolve(MARK), written(mark), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Puts what was written, marked, in place of what was there ({@link StagedDirectory#commit}):
+     * a move, and nothing more is written.
+     */
+    void commit(Holding held) throws IOException {
+        staged.commit(held);
+    }
+
+    /** Drops what was written, where it was not put in place ({@link StagedDirectory#abandon}). */
+    void abandon() throws IOException {
+        staged.abandon();
     }
 
     private static boolean empty(Path directory) throws IOException {
@@ -288,14 +282,4 @@ public final class BindingDirectory {
         return node.isString() && SHA256.matcher(node.asString()).matches();
     }
 
-    private static void remove(Path directory) throws IOException {
-        if (!Files.exists(directory)) {
-            return;
-        }
-        try (Stream<Path> walked = Files.walk(directory)) {
-            for (Path each : walked.sorted(Comparator.reverseOrder()).toList()) {
-                Files.delete(each);
-            }
-        }
-    }
 }

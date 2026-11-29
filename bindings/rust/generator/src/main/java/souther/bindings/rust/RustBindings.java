@@ -8,7 +8,6 @@ import souther.bindings.Manifest.Case;
 import souther.bindings.Manifest.Declaration;
 import souther.bindings.Manifest.Function;
 import souther.bindings.Manifest.Parameter;
-import souther.bindings.Manifest.Shape;
 import souther.bindings.Manifest.Type;
 import souther.bindings.Manifest.Word;
 import souther.bindings.NotBindable;
@@ -50,7 +49,7 @@ public final class RustBindings {
     /** What says a directory is a Rust binding this wrote, and may be replaced whole. */
 
     /** The version of the runtime crate what this writes calls; held to the crate's by a test. */
-    static final String RUNTIME_VERSION = "0.2";
+    static final String RUNTIME_VERSION = "0.3";
 
     /**
      * The oldest Rust a crate this writes builds with, which is the runtime crate's, since it depends
@@ -1478,7 +1477,7 @@ public final class RustBindings {
             switch (example.row()) {
                 case Manifest.Row.Asserted asserted when asserted.run().available() != null ->
                         arms.append("""
-                                    %d => {
+                                    %s => {
                                         let mut kept = crate::RowOutcome::UNWRITTEN;
                                         let mut answer: rt::Word = std::ptr::null();
                                         // SAFETY: the function is the row's, handed what it takes.
@@ -1494,7 +1493,7 @@ public final class RustBindings {
                         """.formatted(example.at(),
                                 symbol(Objects.requireNonNull(asserted.run().available()))));
                 case Manifest.Row.Owed(Function run) -> arms.append("""
-                                    %d => {
+                                    %s => {
                                         let mut answer: rt::Word = std::ptr::null();
                                         // SAFETY: the function is the row's, handed what it takes.
                                         let called = run.call(|| unsafe {
@@ -1617,7 +1616,7 @@ public final class RustBindings {
                 }
 
                 impl<'a> %s<'a> {
-                %s        let requires: [&'a dyn rt::Requirement; %d] = [%s];
+                %s        let requires: [&'a dyn rt::Requirement; %s] = [%s];
                         // SAFETY: the function is the library's making the capability of `%s`, and
                         // what is handed stands for what it requires, in order.
                         let bound = unsafe { rt::Bound::new(rt::Loaded::runtime(library), %s, &requires) };

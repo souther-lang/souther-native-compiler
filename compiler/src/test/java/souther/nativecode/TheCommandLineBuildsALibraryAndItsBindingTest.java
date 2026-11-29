@@ -2,9 +2,11 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.compiler.io.Place;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,6 +16,7 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * The command line builds what a host is handed, a library and the bindings of it, as the API does
@@ -56,6 +59,29 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
         assertThat(ran.ended()).as(ran.said()).isZero();
         assertThat(into.resolve("native").resolve("souther.h")).exists();
         assertThat(into.resolve("php")).doesNotExist();
+    }
+
+    /**
+     * A path is written where the system takes it: a {@code ..} after a link steps out of where the
+     * link leads, and the file its text would name with the {@code ..} dropped is left as it was.
+     */
+    @Test
+    void anObjectIsWrittenWhereTheSystemTakesItsPath(@TempDir Path into) throws Exception {
+        Path model = sources(into, Map.of("money.sou", MONEY));
+        Path work = Files.createDirectories(into.resolve("work"));
+        Path other = Files.createDirectories(into.resolve("other/x"));
+        try {
+            Files.createSymbolicLink(work.resolve("link"), other);
+        } catch (UnsupportedOperationException | IOException e) {
+            assumeTrue(false, "symbolic links cannot be made here: " + e);
+        }
+        Path unnamed = Files.writeString(work.resolve("m.o"), "not named");
+
+        Ran ran = run("-o", work.resolve("link/../m.o").toString(), model.toString());
+
+        assertThat(ran.ended()).as(ran.said()).isZero();
+        assertThat(into.resolve("other/m.o")).isNotEmptyFile();
+        assertThat(unnamed).hasContent("not named");
     }
 
     @Test
@@ -117,12 +143,12 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
 
     @Test
     void aCommandIsReadAsTheOutputItNames() throws Exception {
-        Main.Command command = Main.read(new String[]{"-cp", "a" + File.pathSeparator + "b",
+        Main.Command command = ThisProcess.read(new String[]{"-cp", "a" + File.pathSeparator + "b",
                 "--library", "out", "--with", "x.o", "--with", "y.o", "--binding", "php", "php",
                 "--binding-option", "namespace=N", "m.sou"});
 
         assertThat(command.classPath()).containsExactly(Path.of("a"), Path.of("b"));
-        assertThat(command.output()).isEqualTo(new Main.Output.Library(Path.of("out"),
+        assertThat(command.output()).isEqualTo(new Main.Output.Library(at("out"),
                 List.of(Path.of("x.o"), Path.of("y.o")),
                 List.of(binding("php", "php", "namespace", "N"))));
     }
@@ -133,12 +159,12 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
      */
     @Test
     void aCommandAsksForEachBindingItNames() throws Exception {
-        Main.Command command = Main.read(new String[]{"--library", "out", "--binding", "rust",
+        Main.Command command = ThisProcess.read(new String[]{"--library", "out", "--binding", "rust",
                 "rust", "--binding-option", "crate=acme", "--binding", "go", "go",
                 "--binding-option", "package=example.com/shop", "--binding", "php", "php",
                 "--binding-option", "namespace=Acme\\Shop", "m.sou"});
 
-        assertThat(command.output()).isEqualTo(new Main.Output.Library(Path.of("out"), List.of(),
+        assertThat(command.output()).isEqualTo(new Main.Output.Library(at("out"), List.of(),
                 List.of(binding("rust", "rust", "crate", "acme"),
                         binding("go", "go", "package", "example.com/shop"),
                         binding("php", "php", "namespace", "Acme\\Shop"))));
@@ -147,14 +173,14 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
     /** A generator of someone else's takes its place among the catalog's where the line names it. */
     @Test
     void aBindingOfSomeoneElsesKeepsItsPlaceAmongTheCatalogs() throws Exception {
-        Main.Command command = Main.read(new String[]{"--library", "out", "--binding", "go", "go",
+        Main.Command command = ThisProcess.read(new String[]{"--library", "out", "--binding", "go", "go",
                 "--binding-option", "package=example.com/shop", "--binding", "build/kotlin.jar",
                 "kotlin", "--binding", "php", "php", "--binding-option", "namespace=N", "m.sou"});
 
-        assertThat(command.output()).isEqualTo(new Main.Output.Library(Path.of("out"), List.of(),
+        assertThat(command.output()).isEqualTo(new Main.Output.Library(at("out"), List.of(),
                 List.of(binding("go", "go", "package", "example.com/shop"),
                         new Main.HostBinding(new Main.Asked.External(new GeneratorRef.Local(
-                                Path.of("build/kotlin.jar"))), Path.of("kotlin"), Map.of()),
+                                Path.of("build/kotlin.jar"))), at("kotlin"), Map.of()),
                         binding("php", "php", "namespace", "N"))));
     }
 
@@ -181,6 +207,23 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
                 "m.sou").said()).startsWith("--binding php is named twice\n");
     }
 
+    /**
+     * What is written is written beside where it goes and moved there, so where it goes has a
+     * directory it stands in and a name of its own. The root of a file system has neither, and is
+     * the command written wrong for each thing a command writes, said where the command is read.
+     */
+    @Test
+    void whatIsWrittenToIsANameInADirectory() {
+        String root = Path.of("").toAbsolutePath().getRoot().toString();
+
+        refused("an object written to a root", "-o", root, "m.sou");
+        refused("a library written to a root", "--library", root, "m.sou");
+        refused("a binding written to a root", "--library", "out", "--binding", "php", root,
+                "m.sou");
+        assertThat(run("-o", root, "m.sou").said())
+                .startsWith("-o names " + root + ", which is no place to write to");
+    }
+
     /** What asks for a binding is {@code --binding} and nothing else, whichever binding it is. */
     @Test
     void aBindingIsAskedForByNoOptionOfItsOwn() {
@@ -199,20 +242,20 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
     @Test
     void aBindingIsReadWithTheOptionsThatFollowIt() throws Exception {
         String digest = "ab".repeat(32);
-        Main.Command command = Main.read(new String[]{"--library", "out",
+        Main.Command command = ThisProcess.read(new String[]{"--library", "out",
                 "--binding", "com.acme:souther-binding-kotlin:1.2.0@sha256:" + digest, "kotlin",
                 "--binding-option", "package=com.acme.shop", "--binding-option", "style=a=b",
                 "--binding", "build/generator.jar", "local",
                 "--binding", "/tmp/build@experimental/g:1.jar", "at", "m.sou"});
 
-        assertThat(command.output()).isEqualTo(new Main.Output.Library(Path.of("out"), List.of(),
+        assertThat(command.output()).isEqualTo(new Main.Output.Library(at("out"), List.of(),
                 List.of(new Main.HostBinding(new Main.Asked.External(new GeneratorRef.Maven(
                                 MavenCoordinate.parse("com.acme:souther-binding-kotlin:1.2.0"), digest)),
-                                Path.of("kotlin"), Map.of("package", "com.acme.shop", "style", "a=b")),
+                                at("kotlin"), Map.of("package", "com.acme.shop", "style", "a=b")),
                         new Main.HostBinding(new Main.Asked.External(new GeneratorRef.Local(
-                                Path.of("build/generator.jar"))), Path.of("local"), Map.of()),
+                                Path.of("build/generator.jar"))), at("local"), Map.of()),
                         new Main.HostBinding(new Main.Asked.External(new GeneratorRef.Local(
-                                Path.of("/tmp/build@experimental/g:1.jar"))), Path.of("at"),
+                                Path.of("/tmp/build@experimental/g:1.jar"))), at("at"),
                                 Map.of()))));
     }
 
@@ -257,14 +300,20 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
         refused("--fetch with a --binding", "--fetch", "--binding", "g.jar", "b");
     }
 
-    private static Main.HostBinding binding(String id, String into, String option, String value) {
+    private static Main.HostBinding binding(String id, String into, String option, String value)
+            throws IOException {
         return new Main.HostBinding(new Main.Asked.Standard(KnownBindings.named(id).orElseThrow()),
-                Path.of(into), Map.of(option, value));
+                at(into), Map.of(option, value));
+    }
+
+    /** {@code named} as the command reads it: the path as written, and the place it reaches. */
+    private static Main.Destination at(String named) throws IOException {
+        return new Main.Destination(Path.of(named), Place.fileReachedBy(Path.of(named)));
     }
 
     /** Refused, and told why before the usage: a refusal that says only the usage says nothing. */
     private static void refused(String what, String... args) {
-        assertThatThrownBy(() -> Main.read(args)).as(what).isInstanceOf(Main.NotACommand.class);
+        assertThatThrownBy(() -> ThisProcess.read(args)).as(what).isInstanceOf(Main.NotACommand.class);
         Ran ran = run(args);
         assertThat(ran.ended()).as(what).isEqualTo(2);
         assertThat(ran.said()).as(what).doesNotStartWith("usage:").contains("\nusage: ");
@@ -282,8 +331,9 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
     private static Ran run(String... args) {
         ByteArrayOutputStream printed = new ByteArrayOutputStream();
         ByteArrayOutputStream said = new ByteArrayOutputStream();
-        int ended = Main.run(args, new PrintStream(printed, true, StandardCharsets.UTF_8),
-                new PrintStream(said, true, StandardCharsets.UTF_8));
+        int ended = new Main().run(List.of(args), ThisProcess.writing(
+                new PrintStream(printed, true, StandardCharsets.UTF_8),
+                new PrintStream(said, true, StandardCharsets.UTF_8)));
         return new Ran(ended, printed.toString(StandardCharsets.UTF_8),
                 said.toString(StandardCharsets.UTF_8));
     }

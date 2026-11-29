@@ -30,13 +30,13 @@ use cranelift::object::ObjectModule;
 use souther_native_abi::{
     CARRIED, DATE_HASH, DATETIME_HASH, DECIMAL_HASH, HASH_COMBINE, HASH_PRESENT, HASH_START, HELD,
     INSTANT_HASH, LIST_ELEMENTS, LIST_LENGTH, MAP_HASH, NOTHING, RATIONAL_HASH, SET_HASH, SLOT,
-    STRING_HASH, TIME_HASH, field_at, member_at,
+    STRING_HASH, TIME_HASH, Word, callback, field_at, member_at,
 };
 
 use crate::transport::{Case, Declaration, Prim, Ty};
 use crate::{
     Lowered, Lowerings, POINTER, TRUSTED, Tagged, accepted, into_slot, machine_type, not_lowered,
-    out_of_slot, runtime_call, token_of,
+    out_of_slot, runtime_call, token_of, word_on_the_machine,
 };
 
 /// Which of a type's two functions one is.
@@ -81,15 +81,21 @@ impl ValueOps {
         if let Some(id) = self.by_type.borrow().get(&key) {
             return *id;
         }
+        // What the runtime calls it as, read off the one statement of it the runtime's function
+        // type is held to too.
+        let called = callback(match kind {
+            Kind::Hasher => Word::Hasher,
+            Kind::Equality => Word::Equality,
+        });
         let mut signature = ir::Signature::new(call_conv);
-        signature.params.push(AbiParam::new(types::I64));
-        match kind {
-            Kind::Hasher => signature.returns.push(AbiParam::new(types::I64)),
-            Kind::Equality => {
-                signature.params.push(AbiParam::new(types::I64));
-                signature.returns.push(AbiParam::new(types::I8));
-            }
+        for taken in called.takes {
+            signature
+                .params
+                .push(AbiParam::new(word_on_the_machine(*taken)));
         }
+        signature
+            .returns
+            .push(AbiParam::new(word_on_the_machine(called.answers)));
         let id = accepted(module.declare_anonymous_function(&signature));
         crate::index::unique(&mut *self.by_type.borrow_mut(), key, id);
         self.owed.borrow_mut().push(Owed {

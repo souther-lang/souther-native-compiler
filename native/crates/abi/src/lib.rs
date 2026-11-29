@@ -32,8 +32,9 @@
 ///   objects built by drivers whose `native_status` disagrees about what `4` is are exactly as
 ///   incompatible as two objects with different calling conventions; they just still link, because
 ///   nothing about the *shape* of the call changed. A renumbering there bumps this the same as a
-///   calling-convention change does — see `abort-status-abi4.json` in the driver crate's own
-///   tests, named for the generation it is a fixture of.
+///   calling-convention change does — the driver crate keeps the numbers of each generation in
+///   `tests/abort-status-abi<n>.json`, read by this number, and its test refuses a number that
+///   moved under the generation that recorded it.
 ///
 /// `3` is `souther-native-compiler#46`, both at once. A behavior with no body that declares
 /// nothing to depend on is answered by whatever a host registered for it on the calling thread,
@@ -70,6 +71,14 @@
 /// held to the same by a symbol of its own ([`runtime_generation_symbol`]). The record of the
 /// contract each generation begins from is `generations/<n>.txt`, and `tests/generation.rs` holds
 /// the current one to it.
+///
+/// `14` is a third question, which neither of the two above asks: what an object owes the others
+/// it is linked with, where no call changes shape and no status changes meaning. An answer of a
+/// behavior that declares something of it is held once ([`HELD_CONTRACT`]), and which object
+/// holds it moved: an object calling another build's behavior that a host implements holds the
+/// answer itself, where it held nothing and nothing else did. An object built before that calls
+/// the same capability the same way and links with one built after, and the answer goes unheld,
+/// so the generation moves to keep the two apart.
 ///
 /// Not part of [`type_symbol`]: a declared type's token is data, not a call, and nothing about how
 /// a call is made or what its status means changes what a value of one looks like.
@@ -215,6 +224,15 @@ pub const GENERATIONS: &[(u32, &str)] = &[
          the row and the answer in external form, and `_b_<behavior>_owed_<row>`, for a row whose \
          answer is owed, writes the answer alone (souther-native-compiler#163)",
     ),
+    (
+        14,
+        "an answer is held to what its behavior declares once, in whichever build's object it came \
+         about or crossed into (`HELD_CONTRACT`): an object calling another build's behavior that \
+         a host implements holds the answer where it crosses in, and what a row stands in with in \
+         the place of a body holds what it answers, each by the rules the declaring build's object \
+         offers under `ensures_symbol`, where neither held anything \
+         (souther-native-compiler#171)",
+    ),
 ];
 
 /// Whether a module's name can stand in a symbol: it carries no `$`, which is what every symbol
@@ -306,6 +324,132 @@ pub fn home_symbol(module: &str, value: &str) -> String {
     );
     format!("souther{ABI_GENERATION}.{module}$home${value}")
 }
+
+/// The symbol what holds a behavior's answer to what the behavior declares is reached by, where
+/// another build's object reaches it.
+///
+/// The rules an answer is held to are the declaring module's, lowered in that module's object and
+/// nowhere else, since a rule may call what the module keeps to itself. Whatever else has an
+/// answer of the behavior to hold reaches them here: an object calling a behavior a host
+/// implements, which holds the answer where it crosses in, and a row standing in for a behavior
+/// with a body, which holds what it answers in that body's place.
+///
+/// `souther<abi>.<module>$ensures$<behavior>`, carrying the ABI generation as [`behavior_symbol`]
+/// does, for the same reason: it is an ordinary call across an object boundary.
+///
+/// # Panics
+///
+/// Where either name carries a dollar, or the behavior's name carries a dot, for the reason
+/// [`type_symbol`] gives.
+pub fn ensures_symbol(module: &str, behavior: &str) -> String {
+    assert!(
+        spells_a_module(module),
+        "a module's name carries no dollar, and the symbol is split on one: {module}"
+    );
+    assert!(
+        spells_a_name(behavior),
+        "a behavior's name carries neither dollar nor dot, and the symbol is split on both: \
+         {behavior}"
+    );
+    format!("souther{ABI_GENERATION}.{module}$ensures${behavior}")
+}
+
+/// What one generated object calls of another, and what each is trusted with, in the words a
+/// generation records.
+///
+/// The functions generated code calls in the runtime and the ones a host calls are recorded as
+/// the tables they are emitted from. What two objects of different builds call of one another is
+/// worked out in the driver from the program each was built from, and has no table: a symbol's
+/// name carries the generation, so a name that moves is an undefined symbol, but a function
+/// called another way under the same name links, and a duty that moves from one object to
+/// another changes no call at all. So each is said here, where a change to it is a line that
+/// moved.
+///
+/// These lines are words about the driver and are not read off it, as the tables are: the driver
+/// changing while a line stands is not seen here. What holds the driver to them is its own tests
+/// of what the objects it writes do, of who holds an answer among them, and the record of the
+/// numbers a language abort is answered as, which the driver keeps for each generation. What a
+/// line here gives is the place a change to the contract is written down and the generation
+/// asked to move, and no more than that.
+pub const BETWEEN_OBJECTS: &[(&str, &str)] = &[
+    (
+        "behavior",
+        "called with what it was constructed with, each value it takes and room for the answer, \
+         and answers a status",
+    ),
+    (
+        "rules",
+        "called with each value the behavior takes and the answer, answers a status and writes \
+         nothing",
+    ),
+    (
+        "constructor",
+        "called with each field in the order the declaration states them and room for the \
+         value, and answers a status",
+    ),
+    (
+        "checked-constructor",
+        "as the constructor, with room for which clause did not hold after the room for the value",
+    ),
+    (
+        "value-entry",
+        "called with room for the answer alone, and answers a status",
+    ),
+    (
+        "requirements",
+        "a slot for the capability of each behavior required, in the order the checker answers \
+         them, and null where nothing is required",
+    ),
+    (
+        "status",
+        "one that is not ANSWERED is handed on as it was answered by every object it passes \
+         through, FAKE_NO_OUTPUT among them",
+    ),
+    (
+        "invariants",
+        "a value of a type with clauses is made by the object of the build that declares the \
+         type, and laid out by no other",
+    ),
+    (
+        "abort-numbers",
+        "the number a language abort is answered as is the driver's to give, the same in every \
+         object of a generation",
+    ),
+];
+
+/// Who holds an answer to what its behavior declares, in the words a generation records.
+///
+/// Nothing here is the shape of a call. An object that held nothing where this says it holds
+/// links with every other object and runs, and hands on an answer nobody held, so what each
+/// object owes the others is recorded as the calls are: a line that changes is a contract an
+/// object built before the change does not keep, and needs the next generation, which is what
+/// stops the two being linked.
+pub const HELD_CONTRACT: &[(&str, &str)] = &[
+    (
+        "once",
+        "every answer of a behavior that declares anything of its answer is held to it once, \
+         however the answer came about",
+    ),
+    (
+        "rules",
+        "defined by the object of the build that declares the behavior and by no other, under \
+         the behavior's ensures symbol",
+    ),
+    (
+        "a-body",
+        "holds its own answer under the behavior's symbol, and whoever calls it holds nothing",
+    ),
+    (
+        "a-host",
+        "what its implementation answers is held by the code it crosses into, in whichever \
+         build's object that code is",
+    ),
+    (
+        "a-stand-in",
+        "what a row stands in with holds what it answers in the place of a body, and nothing in \
+         the place of a host's implementation, which its caller holds",
+    ),
+];
 
 /// The symbol the entry a module publishes for one of its values is reached by.
 ///
@@ -623,8 +767,10 @@ pub enum HostListOperation {
     /// the one at an index being what each column holds at that index, written through the room. A
     /// column is a [`HostParameter::Slice`] of one of the words the element crosses as
     /// ([`HostShape::words`]), so an element crossing as a presence and a value is two columns. The
-    /// count is a datum ([`HOST_INPUT_CONTRACT`]): one below nought, or one no room could be taken
-    /// for, is answered as nought with nothing written, and ends nothing.
+    /// count is a datum ([`HOST_INPUT_CONTRACT`]): one below nought, one past what a list holds
+    /// ([`COLLECTION_HOLDS`]), or one no room could be taken for ([`ALLOCATE_IF_ROOM`]), is answered
+    /// as nought with nothing written, and ends nothing. So is a count above nought with a column
+    /// that is null, since a column is bytes the count says how many of to read.
     Construct,
     /// `(list) -> count`: how many elements the list holds.
     Length,
@@ -970,6 +1116,18 @@ pub const LIST_LENGTH: i64 = 0;
 
 /// Where a list's first element is.
 pub const LIST_ELEMENTS: i64 = SLOT;
+
+/// The most elements a list holds, and the most members a set and keys a map hold.
+///
+/// The language says a collection holds a bounded number of elements and that the bound is the
+/// carrier's (spec §what-a-collection-holds). The JVM carrier's is the largest `int`, and this is
+/// that number, so that a program aborts where it aborts on either. A list is laid out with a
+/// length of sixty-four bits, so the bound is held by what makes a list and not by the layout:
+/// generated code ends a run that would make a longer one, the runtime answers a set or a map past
+/// it as having no place, and a host's list of more is a count no list has
+/// ([`HostListOperation::Construct`]). One number for all three, so that what one makes the others
+/// take.
+pub const COLLECTION_HOLDS: i64 = i32::MAX as i64;
 
 /// The offset of a list's element, by its index.
 pub const fn list_at(index: i64) -> i64 {
@@ -1621,6 +1779,27 @@ pub const HASH_PRESENT: i64 = 1;
 /// that bracketed the call, so nothing generated has to know what owns what.
 pub const ALLOCATE: &str = "souther_alloc";
 
+/// The symbol generated code takes room from where how much it takes is worked out from a count a
+/// host handed: the room [`ALLOCATE`] answers, or null where none can be taken. A count is a datum
+/// ([`HOST_INPUT_CONTRACT`]), so a count no room can be taken for is refused by what the function
+/// answers ([`HostListOperation::Construct`]) and does not end the process, as room a run itself
+/// works out it needs does where there is none ([`SCOPE_CONTRACT`]).
+pub const ALLOCATE_IF_ROOM: &str = "souther_alloc_if_room";
+
+/// The symbol generated code calls just before it calls code a host wrote, an implementation of a
+/// behavior or a function value a host made, answering what it hands [`HOST_CALL_END`] once that
+/// call has returned.
+///
+/// The run that makes the call is still using what it made in every scope open on the thread when
+/// the call began, so until the call returns the runtime refuses to close any of those
+/// ([`SCOPE_CONTRACT`]). A scope the host opens inside the call is its own, and closes as any other.
+pub const HOST_CALL_BEGIN: &str = "souther_host_call_begin";
+
+/// The symbol generated code calls once code a host wrote has returned, with what
+/// [`HOST_CALL_BEGIN`] answered before the call: the scopes the run was using may be closed again
+/// once nothing that uses them is in flight.
+pub const HOST_CALL_END: &str = "souther_host_call_end";
+
 /// The symbol a host opens a scope with: the stretch of a run that everything the library answers
 /// inside it lives for, answered as a token to close it with.
 ///
@@ -1688,7 +1867,8 @@ pub const HOST_INPUT_CONTRACT: &[(&str, &str)] = &[
     (
         "bytes",
         "read for as many as the count says where the count is above nought; a count below \
-         nought is a datum refused, and what the bytes say is a datum",
+         nought, and one above nought where the address is null, is a datum refused, and what \
+         the bytes say is a datum",
     ),
     ("bool", "a byte without a sign, true where it is not nought"),
     (
@@ -1714,7 +1894,17 @@ pub const SCOPE_CONTRACT: &[(&str, &str)] = &[
         "the innermost open scope of the calling thread, and no other",
     ),
     ("close-refused", "answered as false, and nothing changes"),
+    (
+        "close-in-flight",
+        "a scope open on the thread when the library called code a host wrote is refused until \
+         that call returns",
+    ),
     ("token", "never answered twice, on any thread"),
+    (
+        "room",
+        "a run with no room for what it works out ends the process; room for what a host's count \
+         says is a datum",
+    ),
 ];
 
 /// The runtime's external form: what a value is written as at a boundary, built as a tree by
@@ -3047,6 +3237,48 @@ pub enum Word {
     Equality,
 }
 
+/// What a function is called with and answers where a [`Word`] is its address: one generated code
+/// writes and the runtime calls back.
+///
+/// Said once here, so that what the driver declares such a function as and the function type the
+/// runtime calls it through are read off one statement, and neither is written down a second time.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Callback {
+    /// The word that is the function's address.
+    pub word: Word,
+    /// What it takes, in order.
+    pub takes: &'static [Word],
+    /// What it answers.
+    pub answers: Word,
+}
+
+/// Every function generated code writes for the runtime to call back, by the word its address is.
+pub const CALLBACKS: &[Callback] = &[
+    Callback {
+        word: Word::Hasher,
+        takes: &[Word::Host(HostWord::Int)],
+        answers: Word::Hash,
+    },
+    Callback {
+        word: Word::Equality,
+        takes: &[Word::Host(HostWord::Int), Word::Host(HostWord::Int)],
+        answers: Word::Host(HostWord::Bool),
+    },
+];
+
+/// What the function `word` is the address of takes and answers: the one entry of [`CALLBACKS`]
+/// for it.
+///
+/// # Panics
+///
+/// Where `word` is not the address of a function the runtime calls back.
+pub fn callback(word: Word) -> &'static Callback {
+    CALLBACKS
+        .iter()
+        .find(|it| it.word == word)
+        .unwrap_or_else(|| panic!("{word:?} is not the address of a function called back"))
+}
+
 /// One parameter of a function of the runtime's that generated code calls.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Parameter {
@@ -3099,6 +3331,21 @@ pub const GENERATED_RUNTIME: &[GeneratedCall] = {
             name: ALLOCATE,
             takes: &[Given(Host(Count))],
             answers: Some(Memory),
+        },
+        GeneratedCall {
+            name: ALLOCATE_IF_ROOM,
+            takes: &[Given(Host(Count))],
+            answers: Some(Memory),
+        },
+        GeneratedCall {
+            name: HOST_CALL_BEGIN,
+            takes: &[],
+            answers: Some(Host(Count)),
+        },
+        GeneratedCall {
+            name: HOST_CALL_END,
+            takes: &[Given(Host(Count))],
+            answers: None,
         },
         GeneratedCall {
             name: STRING_COMPARE,
@@ -4393,13 +4640,13 @@ mod tests {
     fn a_behavior_is_reached_by_its_module_and_its_name() {
         assert_eq!(
             behavior_symbol("calculation", "add"),
-            "souther13.calculation.add"
+            "souther14.calculation.add"
         );
     }
 
     #[test]
     fn a_dotted_module_keeps_its_dots() {
-        assert_eq!(behavior_symbol("lib.pub", "bill"), "souther13.lib.pub.bill");
+        assert_eq!(behavior_symbol("lib.pub", "bill"), "souther14.lib.pub.bill");
     }
 
     /// What the reading rests on. Were this admitted, `a.b` / `c` and `a` / `b.c` would be spelt
@@ -4439,7 +4686,7 @@ mod tests {
     fn each_row_of_a_behavior_is_its_own_symbol() {
         assert_eq!(
             example_symbol("calculation", "add", 0),
-            "souther13.calculation.add$example$0"
+            "souther14.calculation.add$example$0"
         );
         assert_ne!(
             example_symbol("calculation", "add", 0),
@@ -4454,7 +4701,7 @@ mod tests {
     #[test]
     fn an_entry_and_its_boundary_are_two_symbols() {
         let entry = behavior_symbol("shop", "quote");
-        assert_eq!(boundary_symbol(&entry), "souther13.shop.quote$boundary");
+        assert_eq!(boundary_symbol(&entry), "souther14.shop.quote$boundary");
         assert_ne!(boundary_symbol(&entry), entry);
         assert_ne!(
             boundary_symbol(&example_symbol("shop", "quote", 0)),
@@ -4525,7 +4772,7 @@ mod tests {
     fn a_published_value_is_reached_by_its_module_and_its_name() {
         assert_eq!(
             value_symbol("pricing", "standard"),
-            "souther13.pricing$value$standard"
+            "souther14.pricing$value$standard"
         );
     }
 
@@ -4563,7 +4810,7 @@ mod tests {
     fn a_type_is_built_through_its_module_and_its_name() {
         assert_eq!(
             constructor_symbol("pricing", "Amount"),
-            "souther13.pricing$construct$Amount"
+            "souther14.pricing$construct$Amount"
         );
     }
 
@@ -4583,7 +4830,7 @@ mod tests {
     fn what_decides_a_construction_is_reached_by_the_types_module_and_name() {
         assert_eq!(
             checked_constructor_symbol("pricing", "Amount"),
-            "souther13.pricing$checked$Amount"
+            "souther14.pricing$checked$Amount"
         );
     }
 
@@ -4613,23 +4860,23 @@ mod tests {
     fn a_host_reaches_a_type_under_its_module_and_its_name() {
         assert_eq!(
             host_constructor_symbol("pricing", "Amount"),
-            "souther13_m_pricing_t_Amount_construct"
+            "souther14_m_pricing_t_Amount_construct"
         );
         assert_eq!(
             host_field_symbol("pricing", "Amount", "value"),
-            "souther13_m_pricing_t_Amount_f_value"
+            "souther14_m_pricing_t_Amount_f_value"
         );
         assert_eq!(
             host_case_symbol("pricing", "Result"),
-            "souther13_m_pricing_t_Result_case"
+            "souther14_m_pricing_t_Result_case"
         );
         assert_eq!(
             host_decode_symbol("pricing", "Amount"),
-            "souther13_m_pricing_t_Amount_decode"
+            "souther14_m_pricing_t_Amount_decode"
         );
         assert_eq!(
             host_encode_symbol("pricing", "Amount"),
-            "souther13_m_pricing_t_Amount_encode"
+            "souther14_m_pricing_t_Amount_encode"
         );
     }
 
@@ -4637,15 +4884,15 @@ mod tests {
     fn a_host_reaches_a_behavior_and_a_value_under_their_module() {
         assert_eq!(
             host_behavior_symbol("lib.shop", "quote"),
-            "souther13_m_lib_m_shop_b_quote"
+            "souther14_m_lib_m_shop_b_quote"
         );
         assert_eq!(
             host_value_symbol("lib.shop", "standard"),
-            "souther13_m_lib_m_shop_v_standard"
+            "souther14_m_lib_m_shop_v_standard"
         );
         assert_eq!(
             host_behavior_answer_case_symbol("lib.shop", "find"),
-            "souther13_m_lib_m_shop_b_find_answer_case"
+            "souther14_m_lib_m_shop_b_find_answer_case"
         );
     }
 
@@ -4658,7 +4905,7 @@ mod tests {
                 &HostShape::Leaf(Value),
                 HostListOperation::Construct
             ),
-            "souther13_m_shop_l_value_construct"
+            "souther14_m_shop_l_value_construct"
         );
         assert_eq!(
             host_list_symbol(
@@ -4666,7 +4913,7 @@ mod tests {
                 &HostShape::Option(Box::new(HostShape::Leaf(Int))),
                 HostListOperation::At
             ),
-            "souther13_m_lib_m_shop_l_o_int_at"
+            "souther14_m_lib_m_shop_l_o_int_at"
         );
         assert_eq!(
             host_list_symbol(
@@ -4677,7 +4924,7 @@ mod tests {
                 ]))),
                 HostListOperation::Length
             ),
-            "souther13_m_shop_l_l_t2_int_o_bool_length"
+            "souther14_m_shop_l_l_t2_int_o_bool_length"
         );
     }
 
@@ -4690,11 +4937,11 @@ mod tests {
         };
         assert_eq!(
             host_function_symbol("shop", &function, HostFunctionOperation::Call),
-            "souther13_m_shop_fn_f2_int_string_o_int_call"
+            "souther14_m_shop_fn_f2_int_string_o_int_call"
         );
         assert_eq!(
             host_function_symbol("shop", &function, HostFunctionOperation::Implement),
-            "souther13_m_shop_fn_f2_int_string_o_int_implement"
+            "souther14_m_shop_fn_f2_int_string_o_int_implement"
         );
     }
 
@@ -4778,11 +5025,11 @@ mod tests {
     fn a_name_that_is_not_ascii_letters_and_digits_is_escaped() {
         assert_eq!(
             host_behavior_symbol("shop", "foo_bar"),
-            "souther13_m_shop_b_foo__bar"
+            "souther14_m_shop_b_foo__bar"
         );
         assert_eq!(
             host_behavior_symbol("shop", "数量"),
-            "souther13_m_shop_b__u6570__u91cf_"
+            "souther14_m_shop_b__u6570__u91cf_"
         );
     }
 
@@ -4792,7 +5039,7 @@ mod tests {
     fn a_type_is_read_through_its_module_and_its_name() {
         assert_eq!(
             reader_symbol("pricing", "Amount"),
-            "souther13.pricing$read$Amount"
+            "souther14.pricing$read$Amount"
         );
     }
 

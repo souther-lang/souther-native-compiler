@@ -41,7 +41,8 @@ pub use decimal::*;
 pub use kernels::*;
 pub use rational::*;
 use souther_text::{Text as Held, append, code_points, compare};
-use std::cell::RefCell;
+use std::alloc::{Layout, handle_alloc_error};
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::sync::atomic::{AtomicI64, Ordering as AtomicOrdering};
 pub use temporal::*;
@@ -81,26 +82,32 @@ impl Arena {
         }
     }
 
-    /// Room for `size` bytes, as slots.
+    /// Room for `size` bytes, as slots, or none where the allocator has none to give.
     ///
     /// Blocks are never moved and never given back while a mark below them stands, so a pointer
     /// this answered stays where it is until that mark is reset. A vector of blocks rather than one
     /// growing block for that reason: growing one would move what a caller is holding.
-    fn room(&mut self, size: usize) -> *mut u8 {
+    ///
+    /// Answered as none rather than ending the process, because whether running out ends the
+    /// process is the caller's to say: room a run works out it needs does, and room for what a
+    /// host's count says is a datum refused ([`souther_alloc_if_room`]).
+    fn room(&mut self, size: usize) -> Option<*mut u8> {
         // At least one, so that two values made of nothing are still two places. A value with no
         // fields is a value, and a pointer it shared with the next one would make them one.
         let wanted = size.div_ceil(SLOT as usize).max(1);
         let room = self.blocks.last().map_or(0, |it| it.capacity() - it.len());
         if room < wanted {
-            self.blocks.push(Vec::with_capacity(wanted.max(BLOCK)));
+            let mut block = Vec::new();
+            block.try_reserve_exact(wanted.max(BLOCK)).ok()?;
+            self.blocks.push(block);
         }
         let block = self.blocks.last_mut().expect("a block was just made");
         let at = block.len();
         block.resize(at + wanted, 0);
         self.taken += wanted;
-        // Safe while the block is not reallocated, which `with_capacity` above is what keeps: the
+        // Safe while the block is not reallocated, which the reservation above is what keeps: the
         // resize never goes past the capacity the block was made with.
-        unsafe { block.as_mut_ptr().add(at).cast() }
+        Some(unsafe { block.as_mut_ptr().add(at).cast() })
     }
 
     fn mark(&self) -> usize {
@@ -211,11 +218,55 @@ pub struct Comparison(pub i64);
 /// Where the size is below nought, which is generated code having worked one out wrongly rather
 /// than a program doing anything. Read as nought it would answer a slot and the run would carry on
 /// writing into room nobody asked for.
+///
+/// Where no room can be taken the process ends, as an allocation in Rust that fails does: this is
+/// room a run works out it needs, which is no datum a host can have wrong
+/// (`souther_native_abi::SCOPE_CONTRACT`).
 #[unsafe(no_mangle)]
 pub extern "C" fn souther_alloc(size: Count) -> *mut u8 {
     let wanted =
         usize::try_from(size.0).expect("room is asked for in bytes, and never fewer than 0");
-    ARENA.with(|it| it.borrow_mut().room(wanted))
+    ARENA
+        .with(|it| it.borrow_mut().room(wanted))
+        .unwrap_or_else(|| {
+            let slots = wanted.div_ceil(SLOT as usize).max(1);
+            match Layout::array::<Slot>(slots.max(BLOCK)) {
+                Ok(layout) => handle_alloc_error(layout),
+                Err(_) => panic!("no room for {wanted} bytes, which is more than one allocation"),
+            }
+        })
+}
+
+/// Room for a value whose size was worked out from a count a host handed, or null where none can
+/// be taken: the same room [`souther_alloc`] answers, for the caller that refuses such a count by
+/// what it answers rather than ending the process (`souther_native_abi::ALLOCATE_IF_ROOM`). A size
+/// below nought is one no room is taken for.
+#[unsafe(no_mangle)]
+pub extern "C" fn souther_alloc_if_room(size: Count) -> *mut u8 {
+    usize::try_from(size.0)
+        .ok()
+        .and_then(|wanted| ARENA.with(|it| it.borrow_mut().room(wanted)))
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// The bytes a host handed as an address and a count: none where the count is below nought, or
+/// above it with no address, which are counts no bytes have; nothing read where it is nought.
+///
+/// What the input contract says of bytes (`souther_native_abi::HOST_INPUT_CONTRACT`), in the one
+/// place every function a host hands bytes to reads them through, so that no count a host has
+/// wrong reaches a slice made of it.
+///
+/// # Safety
+///
+/// Where the count is above nought and the address is not null, `at` points at that many bytes
+/// that may be read for `'a`.
+pub(crate) unsafe fn handed_bytes<'a>(at: *const u8, count: Count) -> Option<&'a [u8]> {
+    match usize::try_from(count.0) {
+        Ok(0) => Some(&[]),
+        Ok(_) if at.is_null() => None,
+        Ok(held) => Some(unsafe { std::slice::from_raw_parts(at, held) }),
+        Err(_) => None,
+    }
 }
 
 /// Which ABI generation this runtime, and every library built with it, answers to: the one
@@ -234,6 +285,31 @@ thread_local! {
     /// The scopes open on this thread, innermost last: each token and where the arena stood when
     /// it was opened.
     static SCOPES: RefCell<Vec<(i64, usize)>> = const { RefCell::new(Vec::new()) };
+
+    /// How many of [`SCOPES`], from the outermost, a run in flight on this thread is still using:
+    /// every scope open when the library last called code a host wrote, which stays open until
+    /// that call returns ([`souther_host_call_begin`]).
+    static IN_FLIGHT: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Called by generated code just before it calls code a host wrote, answering what it hands
+/// [`souther_host_call_end`] once that call has returned
+/// (`souther_native_abi::HOST_CALL_BEGIN`). Until then no scope open on this thread now can be
+/// closed: the run is still using what was made in each of them.
+#[unsafe(no_mangle)]
+pub extern "C" fn souther_host_call_begin() -> Count {
+    let open = SCOPES.with(|it| it.borrow().len());
+    let before = IN_FLIGHT.with(|it| it.replace(open));
+    Count(i64::try_from(before).expect("fewer scopes are open than an Int counts"))
+}
+
+/// Called by generated code once code a host wrote has returned, with what
+/// [`souther_host_call_begin`] answered before the call: the scopes in use are again the ones the
+/// call made inside it was itself made in.
+#[unsafe(no_mangle)]
+pub extern "C" fn souther_host_call_end(before: Count) {
+    let before = usize::try_from(before.0).expect("what souther_host_call_begin answered");
+    IN_FLIGHT.with(|it| it.set(before));
 }
 
 /// Opens a scope on this thread: what the library answers until it is closed lives until then.
@@ -246,16 +322,19 @@ pub extern "C" fn souther_scope_open() -> Scope {
 }
 
 /// Closes `scope` and drops everything made since it was opened, where it is the innermost scope
-/// open on this thread, and answers whether it was. A token never answered, one already closed, one
-/// with a scope still open inside it, or one another thread opened, is answered as that and
-/// changes nothing: the host's mistake is its to report, and never a run's values dropped under
-/// another scope still holding them.
+/// open on this thread and no run in flight on it is using it, and answers whether it was. A token
+/// never answered, one already closed, one with a scope still open inside it, one another thread
+/// opened, or one that was open when the library called the code a host wrote that is now closing
+/// it, is answered as that and changes nothing: the host's mistake is its to report, and never a
+/// run's values dropped under another scope, or under the run itself, still holding them.
 #[unsafe(no_mangle)]
 pub extern "C" fn souther_scope_close(scope: Scope) -> Bool {
+    let in_flight = IN_FLIGHT.with(Cell::get);
     let stood = SCOPES.with(|it| {
         let mut open = it.borrow_mut();
+        let free = open.len() > in_flight;
         match open.last() {
-            Some(&(token, stood)) if token == scope.0 => {
+            Some(&(token, stood)) if token == scope.0 && free => {
                 open.pop();
                 Some(stood)
             }
@@ -414,29 +493,24 @@ pub unsafe extern "C" fn souther_string_concat(
 /// by the language's Unicode version, whatever the host's own is, and within what a `String` holds
 /// (`souther_text::admitted`). So every string holds text as the language says a string is,
 /// whoever made it. `out` is written and `1` answered where it is; nothing is written and `0` is
-/// answered where there is no `String` of the bytes: a count below nought, bytes that are not
-/// UTF-8, or text whose canonical value has no place a `String` holds. The runtime decides all
-/// three and ends nothing on any of them; a binding that wants to tell them apart, to say which a
-/// host's text was, checks the first two itself, as each of this repository's does, and turns the
-/// third into whatever it calls `RequiredFormHasNoPlace`.
+/// answered where there is no `String` of the bytes: a count no bytes have ([`handed_bytes`]),
+/// bytes that are not UTF-8, or text whose canonical value has no place a `String` holds. The
+/// runtime decides all three and ends nothing on any of them; a binding that wants to tell them
+/// apart, to say which a host's text was, checks the first two itself, as each of this
+/// repository's does, and turns the third into whatever it calls `RequiredFormHasNoPlace`.
 ///
 /// # Safety
 ///
-/// `bytes` points at `length` bytes that may be read, where `length` is above nought, and `out` is
-/// room for the address of a `Text`.
+/// `bytes` points at `length` bytes that may be read, where `length` is above nought and `bytes` is
+/// not null, and `out` is room for the address of a `Text`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn souther_string_of_utf8(
     bytes: *const u8,
     length: Count,
     out: *mut *mut Text,
 ) -> Bool {
-    let Ok(held) = usize::try_from(length.0) else {
+    let Some(bytes) = (unsafe { handed_bytes(bytes, length) }) else {
         return unsafe { answered(None, out) };
-    };
-    let bytes = if held == 0 {
-        &[][..]
-    } else {
-        unsafe { std::slice::from_raw_parts(bytes, held) }
     };
     let admitted = souther_text::admitted(bytes, STRING_HOLDS).ok();
     unsafe { answered(admitted.as_deref().map(string_of), out) }
@@ -773,7 +847,8 @@ pub extern "C" fn souther_case_not_a_finite_decimal_make() -> *const Value {
 #[cfg(test)]
 mod tests {
     use super::{
-        BUILT_IN_CASE_TOKENS, Bool, Count, Scope, Text, souther_alloc, souther_arena_taken,
+        ARENA, BLOCK, BUILT_IN_CASE_TOKENS, Bool, Count, Scope, Text, souther_alloc,
+        souther_alloc_if_room, souther_arena_taken, souther_host_call_begin, souther_host_call_end,
         souther_scope_close, souther_scope_open, souther_string_bytes, souther_string_code_points,
         souther_string_compare, souther_string_concat, souther_string_length,
         souther_string_of_utf8,
@@ -963,6 +1038,38 @@ mod tests {
         assert_eq!(souther_scope_close(inner), Bool::TRUE);
         assert_eq!(souther_scope_close(inner), Bool::FALSE, "twice");
         assert_eq!(souther_scope_close(outer), Bool::TRUE);
+    }
+
+    /// While the library is calling code a host wrote, the scope the run is in is refused to that
+    /// code, which may still open and close its own; once the call returns, it closes.
+    #[test]
+    fn a_scope_a_run_in_flight_is_using_is_refused_until_the_call_returns() {
+        let run = souther_scope_open();
+        let before = souther_host_call_begin();
+        assert_eq!(souther_scope_close(run), Bool::FALSE, "in flight");
+        let own = souther_scope_open();
+        assert_eq!(souther_scope_close(own), Bool::TRUE, "the host's own");
+        souther_host_call_end(before);
+        assert_eq!(souther_scope_close(run), Bool::TRUE);
+    }
+
+    /// Room for what a host's count says is answered as none where none can be taken, and does not
+    /// end the process.
+    #[test]
+    fn room_no_allocation_can_be_is_answered_as_none() {
+        assert!(souther_alloc_if_room(Count(i64::MAX)).is_null());
+        assert!(souther_alloc_if_room(Count(-1)).is_null());
+    }
+
+    /// What a scope's values took is given back when the outermost scope closes, so nothing stays in
+    /// a thread's arena for a release to drop.
+    #[test]
+    fn nothing_stays_in_the_arena_once_the_outermost_scope_closes() {
+        let scope = souther_scope_open();
+        let _taken = room(BLOCK as i64 * 16);
+        let _more = room(8);
+        assert_eq!(souther_scope_close(scope), Bool::TRUE);
+        assert!(ARENA.with(|it| it.borrow().blocks.is_empty()));
     }
 
     /// Closing a scope takes back what was made in it and no more.

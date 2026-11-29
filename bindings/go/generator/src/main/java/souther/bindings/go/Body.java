@@ -77,7 +77,8 @@ final class Body {
             // Each group in the order of its paths, as gofmt writes one.
             TreeMap<String, String> others = new TreeMap<>();
             if (souther) {
-                others.put(RuntimeModule.THE.path(), "\tsouther \"" + RuntimeModule.THE.path() + "\"\n");
+                String runtime = RuntimeModule.the().path();
+                others.put(runtime, "\tsouther \"" + runtime + "\"\n");
             }
             if (lib) {
                 others.put(root, "\tlib \"" + root + "\"\n");

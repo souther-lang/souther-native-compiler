@@ -8,7 +8,6 @@ import souther.bindings.Manifest.Case;
 import souther.bindings.Manifest.Declaration;
 import souther.bindings.Manifest.Function;
 import souther.bindings.Manifest.Parameter;
-import souther.bindings.Manifest.Shape;
 import souther.bindings.Manifest.Type;
 import souther.bindings.Manifest.Word;
 import souther.bindings.NotBindable;
@@ -53,7 +52,7 @@ public final class GoBindings {
      * The protocol of the runtime module this writes for: what its public surface is, as recorded
      * under {@code bindings/go/runtime/protocol}. A test holds it to the runtime's own.
      */
-    static final int RUNTIME_PROTOCOL = 7;
+    static final int RUNTIME_PROTOCOL = 8;
 
     /**
      * The version of Raoh the runtime module asks for, which a package that imports it asks for as
@@ -61,8 +60,8 @@ public final class GoBindings {
      */
     static final String RAOH_VERSION = "v0.9.0";
 
-    /** The runtime module every import of it names, as the module says its own path. */
-    private static final String RUNTIME_MODULE = RuntimeModule.THE.path();
+    /** The runtime module every import of it names, and every go.mod requires. */
+    private final RuntimeModule runtime = RuntimeModule.the();
 
     private final Manifest manifest;
     private final BindingInput input;
@@ -621,11 +620,9 @@ public final class GoBindings {
     }
 
     /**
-     * One case of a sum as {@code Case} answers it: its variant, what it holds, and which case of
-     * the model it is.
+     * One case of a sum as {@code Case} answers it: its variant and what it holds.
      *
      * @param holds  the Go type of the value of the case, or null where it holds none
-     * @param each   the case, or null for the one every case the model keeps is
      * @param itself whether the case's own type is a value of the sum's cases: a type declared in
      *               the sum's package, which the method of the cases is written on. Any other case
      *               is a type of the sum's, holding its value as {@code Value} where it has one.
@@ -1368,6 +1365,7 @@ public final class GoBindings {
         String err = scope.fixed("err");
         String answer = scope.fixed("answer");
         String held = scope.fixed("hosted");
+        String origin = scope.fixed("origin");
         Objects.requireNonNull(userdata, "what the library hands an implementation first is its userdata");
         Body body = new Body(imports, at::shim, scope, run, "return " + souther + ".Crossing(" + err + ")", 2);
         int word = 0;
@@ -1391,10 +1389,12 @@ public final class GoBindings {
         at.items.append("\n// ").append(dispatch).append(" makes Go values of what the library handed over and"
                 + " calls the host's function in the run of\n// the call that reached it.\n")
                 .append("func ").append(dispatch).append("(").append(String.join(", ", goParameters))
-                .append(") C.uint32_t {\n\t").append(held).append(" := ").append(souther)
-                .append(".UserdataValue(").append(userdata).append(").(*").append(hosted).append(")\n")
-                .append("\treturn C.uint32_t(").append(souther).append(".Host(").append(held)
-                .append(".origin, func(").append(run).append(" *").append(lib).append(".Run) error {\n")
+                .append(") C.uint32_t {\n\t").append(origin).append(" := func(").append(held)
+                .append(" *").append(hosted).append(") *").append(lib).append(".Run { return ")
+                .append(held).append(".origin }\n")
+                .append("\treturn C.uint32_t(").append(souther).append(".Hosted(").append(userdata)
+                .append(", ").append(origin).append(", func(").append(held).append(" *").append(hosted)
+                .append(", ").append(run).append(" *").append(lib).append(".Run) error {\n")
                 .append(body).append("\t}))\n}\n");
         at.callbacks.add(new Callback(exported, exportedParameters, dispatch + "("
                 + String.join(", ", forwarded) + ")", implementation.type()));
@@ -1716,7 +1716,7 @@ public final class GoBindings {
                 + " souther-native-compiler: a package\n// for each module of the model, and `Load`,"
                 + " which loads the library and gives the runs its functions are called in.\n"
                 + "package " + pkg + "\n\n"
-                + "import (\n\tsouther \"" + RUNTIME_MODULE + "\"\n\n\t\"" + importPath
+                + "import (\n\tsouther \"" + runtime.path() + "\"\n\n\t\"" + importPath
                 + "/internal/binding\"\n)\n\n"
                 + "// Library is the library this binding was generated for, loaded from a path.\n"
                 + "type Library = souther.Library[binding.Tag]\n\n"
@@ -1746,7 +1746,7 @@ public final class GoBindings {
         go.append("// Package binding is what the binding of this library is called by: its tag, which"
                 + " makes\n// its runs and values types of their own, and what it asks of a library.\n"
                 + "package binding\n\n"
-                + "import souther \"" + RUNTIME_MODULE + "\"\n\n"
+                + "import souther \"" + runtime.path() + "\"\n\n"
                 + "// This binding is written for one protocol of the runtime, and does not compile against"
                 + " another:\n// the surface of each is recorded, and a change to it is a new one.\n"
                 + "var _ = [1]struct{}{}[souther.Protocol-" + RUNTIME_PROTOCOL + "]\n\n"
@@ -1776,7 +1776,7 @@ public final class GoBindings {
         StringBuilder go = new StringBuilder(header());
         go.append("package binding\n\n/*\n#include <stdint.h>\n#include \"souther.ffi.h\"\n\n"
                 + "typedef const souther_capability *souther_capability_ref;\n\n");
-        go.append("*/\nimport \"C\"\n\nimport souther \"" + RUNTIME_MODULE + "\"\n\n"
+        go.append("*/\nimport \"C\"\n\nimport souther \"" + runtime.path() + "\"\n\n"
                 + "// layout is what the declarations say a host lays out room for.\n"
                 + "var layout = souther.Layout{\n"
                 + "\tPointer:        uintptr(C.sizeof_souther_capability_ref),\n"
@@ -1805,10 +1805,10 @@ public final class GoBindings {
 
     private void goMod() throws IOException {
         file(List.of("go.mod"), "// Generated by souther-native-compiler from souther.json. Written"
-                + " again on every build.\nmodule " + importPath + "\n\ngo " + RuntimeModule.THE.go()
+                + " again on every build.\nmodule " + importPath + "\n\ngo " + runtime.go()
                 + "\n\nrequire (\n\t"
-                + Body.Imports.RAOH + " " + RAOH_VERSION + "\n\t" + RUNTIME_MODULE + " "
-                + RuntimeModule.THE.requirement() + "\n)\n");
+                + Body.Imports.RAOH + " " + RAOH_VERSION + "\n\t" + runtime.path() + " "
+                + runtime.requirement() + "\n)\n");
     }
 
     private void file(List<String> parts, String content) throws IOException {

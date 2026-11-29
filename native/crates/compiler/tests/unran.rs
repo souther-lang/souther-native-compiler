@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
 }
 "#;
 
-/// The status a run that leaves an `Int`'s range ends with (`abort-status-abi4.json`).
+/// The status a run that leaves an `Int`'s range ends with (the generation's record, `tests/abort_status.rs`).
 const REQUIRED_FORM_HAS_NO_PLACE: u32 = 5;
 
 fn build(document: &str) -> (TempDir, PathBuf) {

@@ -69,7 +69,7 @@ public final class PhpBindings {
      * The version of what generated code calls of the runtime package that this writes against:
      * {@code Binding::PROTOCOL} in {@code bindings/php/runtime}, which a test holds to this.
      */
-    static final int RUNTIME_PROTOCOL = 13;
+    static final int RUNTIME_PROTOCOL = 14;
 
     private final Manifest manifest;
     private final String root;
@@ -1590,8 +1590,8 @@ public final class PhpBindings {
                     {
                         $speaks = \\defined('\\Souther\\Runtime\\Binding::PROTOCOL')
                             ? \\Souther\\Runtime\\Binding::PROTOCOL : 0;
-                        if ($speaks !== %d) {
-                            throw new \\LogicException('this binding was generated for version %d of'
+                        if ($speaks !== %s) {
+                            throw new \\LogicException('this binding was generated for version %s of'
                                 . ' what it calls of souther-lang/php-runtime, and the runtime installed'
                                 . ' is version ' . $speaks);
                         }

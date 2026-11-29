@@ -16,7 +16,7 @@ abstract class Binding
      * binding generated before would call something this does not have, or call it as something it
      * is not; a binding says which it was generated for and refuses to load over any other.
      */
-    public const PROTOCOL = 13;
+    public const PROTOCOL = 14;
 
     /**
      * What each version of the protocol moved, by its number, oldest first. The versions before the
@@ -70,6 +70,10 @@ abstract class Binding
             . 'row is a Row of a RowKind, and evaluating it comes to a RowOutcome, one of RowKept, '
             . 'RowNotKept, RowAnswered, RowEnded and RowNotRun (Row::asserted, Row::owed, '
             . 'Row::unreproducible, Row::evaluate; NativeLibrary::ABI_GENERATION)',
+        14 => 'a library of the generation in which an answer is held to what its behavior '
+            . 'declares once, in whichever build\'s object it came about or crossed into, and of '
+            . 'no generation before it; nothing a binding calls of this runtime moved '
+            . '(NativeLibrary::ABI_GENERATION)',
     ];
 
     /**
@@ -171,6 +175,11 @@ abstract class Binding
      * The body is handed nothing. What it calls of the binding finds this run itself, as the
      * innermost one going ({@see innermostOf()}).
      *
+     * What the body came to is what the run comes to: its value, or what it threw. Ending the run
+     * is done whole whatever the body came to, and what goes wrong ending it never takes the
+     * body's place: it is raised as an `E_USER_WARNING` beside it, and an error handler that throws
+     * for that warning does not take the body's place either.
+     *
      * @template T
      * @param callable(): T $body
      * @return T
@@ -182,18 +191,57 @@ abstract class Binding
         // otherwise stay open above the scopes of the runs it was refused beside.
         $session = $this->library->open(array_merge(...array_map(
             static fn (Injections $set): array => $set->implemented(), $injections)));
-        $scope = $ffi->souther_scope_open();
+        $scope = null;
+        $failure = null;
+        $value = null;
         try {
-            return $body();
-        } finally {
+            $scope = $ffi->souther_scope_open();
+            $value = $body();
+        } catch (\Throwable $thrown) {
+            $failure = $thrown;
+        }
+        $ending = [];
+        try {
             $this->library->close($session);
-            // The innermost scope this fiber's thread has open, since runs nest as calls do. The
-            // library refusing it is this runtime and the library disagreeing, and nothing a host
-            // program did.
-            if ($ffi->souther_scope_close($scope) === 0) {
-                throw new \LogicException('the library refused to close the innermost scope this runtime opened');
+        } catch (\Throwable $thrown) {
+            $ending[] = self::said($thrown);
+        }
+        // The innermost scope this fiber's thread has open, since runs nest as calls do. The
+        // library refusing it is this runtime and the library disagreeing, and nothing a host
+        // program did.
+        if ($scope !== null) {
+            try {
+                if ($ffi->souther_scope_close($scope) === 0) {
+                    $ending[] = 'the library refused to close the innermost scope this runtime opened';
+                }
+            } catch (\Throwable $thrown) {
+                $ending[] = self::said($thrown);
             }
         }
+        if ($ending !== []) {
+            // Saying it is best-effort too: an error handler that throws for a warning has been
+            // told, and what it threw is not what the run came to.
+            try {
+                trigger_error('ending a Souther run: ' . implode('; ', $ending), E_USER_WARNING);
+            } catch (\Throwable) {
+            }
+        }
+        if ($failure !== null) {
+            throw $failure;
+        }
+        return $value;
+    }
+
+    /** What `$thrown` says, with what it was thrown from, each throwable once. */
+    private static function said(\Throwable $thrown): string
+    {
+        $parts = [];
+        $seen = [];
+        for ($at = $thrown; $at !== null && !isset($seen[spl_object_id($at)]); $at = $at->getPrevious()) {
+            $seen[spl_object_id($at)] = true;
+            $parts[] = $at::class . ': ' . $at->getMessage();
+        }
+        return implode(', from ', $parts);
     }
 
     /** @internal */
