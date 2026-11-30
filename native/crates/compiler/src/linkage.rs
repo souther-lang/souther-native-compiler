@@ -1,0 +1,674 @@
+//! What an object was built against of another build's declarations, what it offers another build
+//! to be built against, and whether the objects of one link agree on both (issue #172).
+//!
+//! An object built against a module of another build compiled in what that module declared when it
+//! was built: the types a behavior takes and answers, whether a host or a body answers it, which
+//! side holds its answer to its `ensures`, how a value of a type is laid out from its fields, what
+//! a clause that does not hold is answered under. A later build of that module may say otherwise,
+//! and its object links all the same: nothing in a symbol says any of it. So each object records,
+//! declaration by declaration, what it offers and what it assumed, and a link holds every
+//! assumption to what is offered before anything is linked.
+//!
+//! A projection and not a hash of the module. What is recorded of a declaration is what another
+//! object's code is generated from, and nothing else: a body changed, or a clause's condition, is
+//! the build that owns it running other code under the same linkage, and is not a reason to rebuild
+//! the builds that call it. That is the same line the JVM backend draws with `LinkageAgreement`.
+//! What a body copied of another module's declarations — a constant folded in, a helper inlined —
+//! is the other half, and is the checker's to record (`CopyContract`, souther#3389); until a
+//! compile hands it over, an object says it has not recorded it ([`Copies::NotRecorded`]).
+//!
+//! Both sides are projected from the document by one function each of the kinds below, from the
+//! same transport values lowering reads. Where the document writes a declaration differently for
+//! the build that owns it and for a build that reaches it — its clauses carried or only their
+//! names, its `ensures` with its rules or only where it is held — the fact is the meaning both
+//! readings share, so the two records of one declaration are equal exactly when the code generated
+//! against them agrees.
+//!
+//! What is required is everything the document carries of another build. The document carries a
+//! declaration of another build exactly where the program reaches it (`ProgramWriter`), and lowering
+//! can read nothing the document does not carry, so no path through lowering reads a declaration
+//! that is not recorded here — a new one included. A published value is the one thing of another
+//! build a document does not list, and is required as the bodies reach it.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
+
+use crate::index;
+use crate::transport::{
+    AlternativesForm, Answers, BoundaryOutput, Case, Declaration, DeclaredBy, Holds, Program,
+    Target, Ty,
+};
+
+/// A declaration one object reaches in another: what a record is of.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(tag = "is", rename_all = "lowercase", deny_unknown_fields)]
+pub(crate) enum Reached {
+    Behavior { module: String, name: String },
+    Declaration { module: String, name: String },
+    Value { module: String, name: String },
+}
+
+impl Reached {
+    fn module(&self) -> &str {
+        match self {
+            Reached::Behavior { module, .. }
+            | Reached::Declaration { module, .. }
+            | Reached::Value { module, .. } => module,
+        }
+    }
+
+    fn shown(&self) -> String {
+        match self {
+            Reached::Behavior { module, name } => format!("the behavior {module}.{name}"),
+            Reached::Declaration { module, name } => format!("the type {module}.{name}"),
+            Reached::Value { module, name } => format!("the value {module}.{name}"),
+        }
+    }
+}
+
+/// What a record says under each label. Compared as a whole and shown label by label.
+pub(crate) type Facts = BTreeMap<String, String>;
+
+/// What one object offers and assumed, declaration by declaration.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(try_from = "WrittenContract", into = "WrittenContract")]
+pub(crate) struct Contract {
+    /// Every module this object holds, whether or not anything of it is reached elsewhere: what
+    /// says which object a declaration of it is to be found in.
+    pub modules: BTreeSet<String>,
+    /// What each declaration of those modules offers another build.
+    pub provides: BTreeMap<Reached, Facts>,
+    /// What each declaration of another build was when this object was built against it.
+    pub requires: BTreeMap<Reached, Facts>,
+}
+
+/// A [`Contract`] as an object writes it: a JSON object cannot be keyed by a [`Reached`].
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WrittenContract {
+    modules: Vec<String>,
+    provides: Vec<Record>,
+    requires: Vec<Record>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    of: Reached,
+    facts: Facts,
+}
+
+impl From<Contract> for WrittenContract {
+    fn from(contract: Contract) -> Self {
+        let records = |map: BTreeMap<Reached, Facts>| {
+            map.into_iter()
+                .map(|(of, facts)| Record { of, facts })
+                .collect()
+        };
+        WrittenContract {
+            modules: contract.modules.into_iter().collect(),
+            provides: records(contract.provides),
+            requires: records(contract.requires),
+        }
+    }
+}
+
+impl TryFrom<WrittenContract> for Contract {
+    type Error = String;
+
+    fn try_from(written: WrittenContract) -> Result<Self, String> {
+        let mut modules = BTreeSet::new();
+        for module in written.modules {
+            if !modules.insert(module.clone()) {
+                return Err(format!("the module {module} listed twice"));
+            }
+        }
+        let indexed = |records: Vec<Record>, side: &str| {
+            let mut map = BTreeMap::new();
+            for Record { of, facts } in records {
+                let shown = of.shown();
+                index::once(&mut map, of, facts, || format!("{shown} {side} twice"))
+                    .map_err(|problem| problem.to_string())?;
+            }
+            Ok::<_, String>(map)
+        };
+        let provides = indexed(written.provides, "offered")?;
+        let requires = indexed(written.requires, "required")?;
+        for of in provides.keys() {
+            if !modules.contains(of.module()) {
+                return Err(format!(
+                    "{} offered by a module it does not hold",
+                    of.shown()
+                ));
+            }
+        }
+        for of in requires.keys() {
+            if modules.contains(of.module()) {
+                return Err(format!("{} required of a module it holds", of.shown()));
+            }
+        }
+        Ok(Contract {
+            modules,
+            provides,
+            requires,
+        })
+    }
+}
+
+/// What an object records of what its code copied of another build's declarations.
+///
+/// Not an empty record. Nothing recorded and nothing copied are two answers, and the first read as
+/// the second would pass every copy a link should hold. A compile does not hand a backend what it
+/// copied yet (souther#3389), so an object says it has not recorded it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(tag = "are", rename_all = "kebab-case", deny_unknown_fields)]
+pub(crate) enum Copies {
+    NotRecorded,
+}
+
+impl Contract {
+    /// What the object built from `program` offers and assumed. `values` is every published value
+    /// a body of it reaches, with the type it answers.
+    pub(crate) fn of(program: &Program, values: &BTreeMap<(String, String), Ty>) -> Contract {
+        let modules: BTreeSet<String> = program.modules.iter().map(|it| it.name.clone()).collect();
+        let mut provides = BTreeMap::new();
+        let mut requires = BTreeMap::new();
+        for target in &program.behaviors {
+            let of = Reached::Behavior {
+                module: target.module.clone(),
+                name: target.name.clone(),
+            };
+            let side = if modules.contains(&target.module) {
+                &mut provides
+            } else {
+                &mut requires
+            };
+            index::unique(side, of, behavior(target));
+        }
+        for declaration in &program.declarations {
+            let side = match declaration.by() {
+                DeclaredBy::AModule => &mut provides,
+                DeclaredBy::OnThePath => &mut requires,
+                // In no module of any compilation, and so in no object.
+                DeclaredBy::TheLanguage => continue,
+            };
+            let of = Reached::Declaration {
+                module: declaration.module().to_string(),
+                name: declaration.name().to_string(),
+            };
+            index::unique(side, of, data(declaration));
+        }
+        for module in &program.modules {
+            for entry in &module.entries {
+                let of = Reached::Value {
+                    module: entry.value.module.clone(),
+                    name: entry.value.name.clone(),
+                };
+                index::unique(&mut provides, of, value(entry.body.ty()));
+            }
+        }
+        for ((module, name), ty) in values {
+            if modules.contains(module) {
+                continue;
+            }
+            let of = Reached::Value {
+                module: module.clone(),
+                name: name.clone(),
+            };
+            index::unique(&mut requires, of, value(ty));
+        }
+        Contract {
+            modules,
+            provides,
+            requires,
+        }
+    }
+}
+
+fn facts<const N: usize>(said: [(&str, String); N]) -> Facts {
+    said.into_iter()
+        .map(|(label, fact)| (label.to_string(), fact))
+        .collect()
+}
+
+/// What a call into a behavior is generated from.
+///
+/// Who supplies its answer and not how a call reaches it: a body, a composition and another
+/// build's implementation are all a Souther object answering, and whether a caller reaches that
+/// through a symbol or a capability is this compiler's to decide from it. The names its parameters
+/// are given are not here: nothing generated elsewhere reads them.
+fn behavior(target: &Target) -> Facts {
+    let supplied = match target.is {
+        Answers::Body | Answers::Composed | Answers::Elsewhere => "implemented",
+        Answers::Injected => "injected",
+        Answers::Unwritten => "unwritten",
+    };
+    let held = match target.ensures.held_by() {
+        Some(Holds::WhoCalls) => "who calls",
+        Some(Holds::WhatAnswers) => "what answers",
+        None => "nothing",
+    };
+    let mut said = facts([
+        ("supplied", supplied.to_string()),
+        ("takes", listed(target.takes().iter().map(written))),
+        ("answers", written(&target.answers())),
+        ("answer held by", held.to_string()),
+        (
+            "requires",
+            listed(target.requirements.iter().map(|it| it.declared())),
+        ),
+    ]);
+    if let BoundaryOutput::Cases { cases, form, .. } = &target.output {
+        said.extend(facts([
+            ("answers as", listed(cases.iter().map(case))),
+            ("answer's form", alternatives(form)),
+        ]));
+    }
+    said
+}
+
+/// What a value of a type is laid out, built, read and told apart by.
+///
+/// A field's name and type in the order the fields are laid out, and not the number a clause
+/// reads it under, which is the declaring build's own. A clause's name and place, and not its
+/// condition, which the declaring build runs: which of its clauses did not hold is what a
+/// construction elsewhere is answered, and is matched by place.
+fn data(declaration: &Declaration) -> Facts {
+    let fields = || {
+        listed(
+            declaration
+                .fields()
+                .iter()
+                .map(|field| format!("{}: {}", field.name, written(&field.codec.ty()))),
+        )
+    };
+    let clauses = || {
+        listed(
+            declaration
+                .clause_names()
+                .into_iter()
+                .map(|name| name.unwrap_or("_").to_string()),
+        )
+    };
+    match declaration {
+        Declaration::Product { .. } => facts([
+            ("is", "a product".to_string()),
+            ("fields", fields()),
+            ("clauses", clauses()),
+        ]),
+        Declaration::Newtype { .. } => facts([
+            ("is", "a newtype".to_string()),
+            ("fields", fields()),
+            ("clauses", clauses()),
+        ]),
+        Declaration::Unit { .. } => facts([("is", "a unit".to_string())]),
+        Declaration::Sum { cases, form, .. } => facts([
+            ("is", "a sum".to_string()),
+            ("cases", listed(cases.iter().map(case))),
+            ("form", alternatives(form)),
+        ]),
+    }
+}
+
+/// What a call reading a published value is generated from: the value's entry takes nothing, so
+/// it is what the entry answers.
+fn value(answers: &Ty) -> Facts {
+    facts([("answers", written(answers))])
+}
+
+fn listed(each: impl Iterator<Item = String>) -> String {
+    format!("({})", each.collect::<Vec<_>>().join(", "))
+}
+
+fn alternatives(form: &AlternativesForm) -> String {
+    match form {
+        AlternativesForm::Enumeration => "enumeration".to_string(),
+        AlternativesForm::Discriminated { tag, contents } => {
+            format!("discriminated by {tag}, contents under {contents}")
+        }
+    }
+}
+
+fn case(case: &Case) -> String {
+    match case {
+        Case::Declared { declared } => declared.clone(),
+        Case::Primitive { prim } => prim.spelt().to_string(),
+        Case::Language { case } => format!("the language's {}", case.spelt()),
+    }
+}
+
+/// A type written so that two types are written alike exactly when they are the same type.
+///
+/// Not [`Ty::spelt`], which is written for a reader of a message and writes two tuples of as many
+/// members alike. Every case named, so a type added to the document stops this compiling until it
+/// is written here.
+fn written(ty: &Ty) -> String {
+    match ty {
+        Ty::Prim { prim } => prim.spelt().to_string(),
+        Ty::Ref { named } => case(named),
+        Ty::Union { union } => format!(
+            "Union({})",
+            union.iter().map(case).collect::<Vec<_>>().join(" | ")
+        ),
+        Ty::Option { option } => format!("Option({})", written(option)),
+        Ty::Tuple { tuple } => format!("Tuple{}", listed(tuple.iter().map(written))),
+        Ty::Fn { fn_ } => format!(
+            "Fn({} -> {})",
+            listed(fn_.takes.iter().map(written)),
+            written(&fn_.answers)
+        ),
+        Ty::List { list } => format!("List({})", written(list)),
+        Ty::Set { set } => format!("Set({})", written(set)),
+        Ty::Map { map } => format!("Map({}, {})", written(&map.key), written(&map.value)),
+        Ty::Var { var } => format!("Var({var})"),
+        Ty::Nothing { .. } => "Nothing".to_string(),
+        Ty::Never { .. } => "Never".to_string(),
+    }
+}
+
+/// One object of a link: what it is called, for a refusal to say which, and what it carries.
+pub(crate) struct Linked<'a> {
+    pub named: &'a str,
+    pub contract: &'a Contract,
+}
+
+/// Holds every module to one object, and every object's assumptions to what the object holding
+/// each module offers.
+///
+/// A module is declared by one build, so one in two objects is two builds of it, or one object
+/// handed over twice, and either would be a link of two definitions. Held here and not only of
+/// what a host is shown: a module that publishes nothing is still in its object.
+///
+/// Every object alike: the one this build wrote and each one handed over with it. One handed over
+/// is as much built against a third as this build is, and a link of the two is one program.
+/// Refuses with every disagreement found, object by object.
+pub(crate) fn agree(objects: &[Linked]) -> Result<()> {
+    let mut holding: BTreeMap<&str, &Linked> = BTreeMap::new();
+    for object in objects {
+        for module in &object.contract.modules {
+            if let Some(first) = holding.get(module.as_str()) {
+                bail!(
+                    "the module {module} is carried by two of the objects linked, {} and {}",
+                    first.named,
+                    object.named
+                );
+            }
+            index::unique(&mut holding, module.as_str(), object);
+        }
+    }
+    let mut refusals = Vec::new();
+    for object in objects {
+        for (of, assumed) in &object.contract.requires {
+            let module = of.module();
+            let Some(holder) = holding.get(module) else {
+                refusals.push(format!(
+                    "{} was built against {}, and no object linked holds the module {module}",
+                    object.named,
+                    of.shown()
+                ));
+                continue;
+            };
+            let Some(offered) = holder.contract.provides.get(of) else {
+                refusals.push(format!(
+                    "{} was built against {}, which {} does not offer",
+                    object.named,
+                    of.shown(),
+                    holder.named
+                ));
+                continue;
+            };
+            if offered != assumed {
+                let mut moved = String::new();
+                let labels: BTreeSet<&String> = assumed.keys().chain(offered.keys()).collect();
+                for label in labels {
+                    let was = assumed.get(label);
+                    let is = offered.get(label);
+                    if was != is {
+                        moved.push_str(&format!(
+                            "\n    {label}: built against {}, offered {}",
+                            was.map_or("nothing", String::as_str),
+                            is.map_or("nothing", String::as_str)
+                        ));
+                    }
+                }
+                refusals.push(format!(
+                    "{} was built against another form of {} than {} offers:{moved}",
+                    object.named,
+                    of.shown(),
+                    holder.named
+                ));
+            }
+        }
+    }
+    if !refusals.is_empty() {
+        bail!(
+            "{}\nRebuild each object named against the modules the objects linked with it were \
+             built from.",
+            refusals.join("\n")
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn contract(
+        modules: &[&str],
+        provides: &[(Reached, Facts)],
+        requires: &[(Reached, Facts)],
+    ) -> Contract {
+        Contract {
+            modules: modules.iter().map(|it| it.to_string()).collect(),
+            provides: provides.iter().cloned().collect(),
+            requires: requires.iter().cloned().collect(),
+        }
+    }
+
+    fn lookup() -> Reached {
+        Reached::Behavior {
+            module: "lib.lookup".to_string(),
+            name: "lookup".to_string(),
+        }
+    }
+
+    fn held(by: &str) -> Facts {
+        facts([("answer held by", by.to_string())])
+    }
+
+    #[test]
+    fn an_assumption_offered_as_it_was_links() {
+        let lib = contract(&["lib.lookup"], &[(lookup(), held("nothing"))], &[]);
+        let app = contract(&["app.service"], &[], &[(lookup(), held("nothing"))]);
+        agree(&[
+            Linked {
+                named: "app.o",
+                contract: &app,
+            },
+            Linked {
+                named: "lib.o",
+                contract: &lib,
+            },
+        ])
+        .expect("the two agree");
+    }
+
+    #[test]
+    fn an_assumption_offered_otherwise_is_refused_with_the_fact_that_moved() {
+        let lib = contract(&["lib.lookup"], &[(lookup(), held("who calls"))], &[]);
+        let app = contract(&["app.service"], &[], &[(lookup(), held("nothing"))]);
+        let refused = agree(&[
+            Linked {
+                named: "app.o",
+                contract: &app,
+            },
+            Linked {
+                named: "lib.o",
+                contract: &lib,
+            },
+        ])
+        .expect_err("app.o assumed no check");
+        let said = refused.to_string();
+        assert!(
+            said.contains("app.o was built against another form of the behavior lib.lookup.lookup than lib.o offers")
+                && said.contains("answer held by: built against nothing, offered who calls"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn a_module_no_object_holds_is_refused() {
+        let app = contract(&["app.service"], &[], &[(lookup(), held("nothing"))]);
+        let refused = agree(&[Linked {
+            named: "app.o",
+            contract: &app,
+        }])
+        .expect_err("nothing holds lib.lookup");
+        assert!(
+            refused
+                .to_string()
+                .contains("no object linked holds the module lib.lookup"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_declaration_its_module_no_longer_offers_is_refused() {
+        let lib = contract(&["lib.lookup"], &[], &[]);
+        let app = contract(&["app.service"], &[], &[(lookup(), held("nothing"))]);
+        let refused = agree(&[
+            Linked {
+                named: "app.o",
+                contract: &app,
+            },
+            Linked {
+                named: "lib.o",
+                contract: &lib,
+            },
+        ])
+        .expect_err("lib.o no longer declares lookup");
+        assert!(
+            refused.to_string().contains("which lib.o does not offer"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_module_two_objects_hold_is_refused() {
+        let one = contract(&["lib.lookup"], &[], &[]);
+        let two = contract(&["lib.lookup"], &[], &[]);
+        let refused = agree(&[
+            Linked {
+                named: "one.o",
+                contract: &one,
+            },
+            Linked {
+                named: "two.o",
+                contract: &two,
+            },
+        ])
+        .expect_err("two objects hold lib.lookup");
+        assert!(
+            refused
+                .to_string()
+                .contains("carried by two of the objects linked, one.o and two.o"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn an_object_handed_over_is_held_as_much_as_the_one_built() {
+        let third = Reached::Declaration {
+            module: "lib.base".to_string(),
+            name: "Id".to_string(),
+        };
+        let base = contract(
+            &["lib.base"],
+            &[(third.clone(), facts([("is", "a unit".to_string())]))],
+            &[],
+        );
+        let middle = contract(
+            &["lib.lookup"],
+            &[],
+            &[(third, facts([("is", "a product".to_string())]))],
+        );
+        let app = contract(&["app.service"], &[], &[]);
+        let refused = agree(&[
+            Linked {
+                named: "app.o",
+                contract: &app,
+            },
+            Linked {
+                named: "lookup.o",
+                contract: &middle,
+            },
+            Linked {
+                named: "base.o",
+                contract: &base,
+            },
+        ])
+        .expect_err("lookup.o was built against another lib.base");
+        assert!(
+            refused
+                .to_string()
+                .contains("lookup.o was built against another form of the type lib.base.Id"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_contract_reads_back_as_it_was_written() {
+        let contract = contract(
+            &["app.service"],
+            &[(
+                Reached::Value {
+                    module: "app.service".to_string(),
+                    name: "limit".to_string(),
+                },
+                facts([("answers", "Int".to_string())]),
+            )],
+            &[(lookup(), held("who calls"))],
+        );
+        let written = serde_json::to_string(&contract).expect("a contract is JSON");
+        let read: Contract = serde_json::from_str(&written).expect("and reads back");
+        assert_eq!(read, contract);
+    }
+
+    #[test]
+    fn a_requirement_of_a_module_the_object_holds_is_refused_as_read() {
+        let written = r#"{"modules":["lib.lookup"],"provides":[],"requires":[{"of":{"is":"behavior","module":"lib.lookup","name":"lookup"},"facts":{}}]}"#;
+        let refused = serde_json::from_str::<Contract>(written).expect_err("its own module");
+        assert!(
+            refused
+                .to_string()
+                .contains("required of a module it holds"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn types_written_alike_are_the_same_type() {
+        let int = || Ty::Prim {
+            prim: crate::transport::Prim::Int,
+        };
+        let string = || Ty::Prim {
+            prim: crate::transport::Prim::String,
+        };
+        let pair = |a: Ty, b: Ty| Ty::Tuple { tuple: vec![a, b] };
+        assert_ne!(
+            written(&pair(int(), string())),
+            written(&pair(string(), int()))
+        );
+        assert_ne!(
+            written(&Ty::List {
+                list: Box::new(int())
+            }),
+            written(&Ty::Set {
+                set: Box::new(int())
+            })
+        );
+    }
+}

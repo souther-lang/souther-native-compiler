@@ -40,3 +40,9 @@ pub(crate) fn make_all(path: &Path) -> Result<()> {
 pub(crate) fn make(path: &Path) -> Result<()> {
     fs::create_dir(path).with_context(|| format!("could not make the directory {}", path.display()))
 }
+
+/// Removes the directory at `path` and everything it holds.
+pub(crate) fn remove_all(path: &Path) -> Result<()> {
+    fs::remove_dir_all(path)
+        .with_context(|| format!("could not remove the directory {}", path.display()))
+}

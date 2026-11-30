@@ -135,12 +135,15 @@ class ALibraryHoldsTheBuildsItReachesTest {
                 """);
     }
 
-    /** Without the other build's object, the program is not all there, and the link says so. */
+    /**
+     * Without the other build's object, the program is not all there, and the link says which
+     * module is missing before the linker is asked.
+     */
     @Test
     void aLibraryWithoutTheBuildItReachesIsRefused(@TempDir Path into) {
         assertThatThrownBy(
                         () -> NativeCompiler.library(program(), List.of(), into))
-                .hasMessageContaining("the linker did not make");
+                .hasMessageContaining("no object linked holds the module lib.money");
     }
 
     private static CheckedProgram program() {

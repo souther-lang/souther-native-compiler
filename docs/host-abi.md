@@ -331,16 +331,34 @@ export list are written from what the objects carry. A module two of them carry 
 is an object that carries none, and a program missing a build it reaches is refused when it is
 linked rather than when a host loads it.
 
-What is not checked is that an object handed over with `--with` was built from the modules the
-program was checked against on `-cp`. The two are read apart: the class path says what the other
-build declares, and the object is what answers for it. An object of the same ABI generation built
-from an earlier or a later form of those modules links, and the program then runs against
-declarations it was not compiled for. What a behavior declares of its answer is the plainest case:
-a caller compiled before another build's host-implemented behavior gained an `ensures` holds
-nothing, and links with the object of the build that now declares one. So every object of a library
-is built from the same sources the others were checked against, and a build that changes is
-followed by a rebuild of each build that imports it, which is the build's to see to until an object
-says what it was built from and against.
+The class path says what another build declares, and the object handed over with `--with` is what
+answers for it, so the two can be of different forms of the same modules: a build rebuilt alone
+after a change links, at the same ABI generation, with an object compiled against what it said
+before. So each object also says, declaration by declaration, what it offers another build and what
+it was built against of the builds it reaches, and the driver holds every object of a link to every
+other before anything is linked: the program's own object, and each one handed over, which is as
+much built against a third build as the program is. A declaration offered otherwise than an object
+assumed is refused with what moved:
+
+```
+this build's object was built against another form of the behavior lib.lookup.lookup than lib.o offers:
+    answer held by: built against nothing, offered who calls
+```
+
+What is recorded of a declaration is what another object's code is generated from. For a behavior:
+whether a Souther object or a host supplies its answer, the types it takes and answers, which side
+of a call holds its answer to its `ensures`, and what constructing it requires, in order. For a type:
+whether it is a product, a newtype, a unit or a sum, its fields' names and types in the order they
+are laid out, the names of its clauses in the order they run, and a sum's cases and the form it is
+written in. For a published value: what it answers. A body, a clause's condition and a parameter's
+name are not recorded, since nothing generated elsewhere reads them, and changing one does not ask
+the builds reaching it to be rebuilt. The JVM backend draws the same line (`LinkageAgreement`).
+
+What a body copied of another build's declarations, a constant folded in or a helper inlined, is not
+held yet: the compile does not hand a backend what it copied (souther-lang/souther#3389), and an
+object says it has not recorded it rather than that it copied nothing. Until it does, a build whose
+constants or helpers another build copies is followed by a rebuild of each build that imports it.
+An object written before objects recorded any of this is refused, and is to be built again.
 
 ## Loading a library
 

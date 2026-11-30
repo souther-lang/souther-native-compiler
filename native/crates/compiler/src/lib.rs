@@ -24,6 +24,7 @@ mod index;
 mod interface;
 mod kernels;
 mod link;
+mod linkage;
 mod lists;
 mod literals;
 mod manifest;
@@ -410,6 +411,11 @@ pub fn library_for(document: &str, linking: &Linking, into: &Path) -> Result<Lib
 
 /// Writes a build into where `written` names, all of it or an error, answering what there is to
 /// say of one it wrote ([`Library::noted`]).
+///
+/// Every object is read once, held, and linked as it was read. What another build wrote is copied
+/// beside this build's own before anything is asked of it, and the copies are what the linker is
+/// handed: an object replaced between being held to the others and being linked would be linked
+/// unheld. The copies are removed once the library is linked, and go with the rest where it is not.
 fn build(
     written: &Library,
     object: &[u8],
@@ -418,19 +424,44 @@ fn build(
 ) -> Result<Vec<String>> {
     files::write(&written.object, object)?;
 
-    // Every module once: a module is declared by one build, so one in two objects is two builds
-    // of it, or one object handed over twice, and either would be a link of two definitions.
-    let mut modules: BTreeMap<String, manifest::Module> = BTreeMap::new();
-    let mut objects = vec![written.object.as_path()];
-    let mut carried = vec![(written.object.display().to_string(), object.to_vec())];
-    for path in &linking.builds {
-        carried.push((path.display().to_string(), files::read(path)?));
-        objects.push(path);
+    let staged = written
+        .object
+        .parent()
+        .expect("the object is written into the staging directory");
+    let held = staged.join(".linked");
+    let mut objects = vec![written.object.clone()];
+    let ours = "this build's object".to_string();
+    let mut carried = vec![(ours.clone(), interface::carried_by(object, &ours)?)];
+    if !linking.builds.is_empty() {
+        files::make(&held)?;
     }
-    for (named, bytes) in &carried {
-        for module in interface::carried_by(bytes, named)? {
+    for (at, path) in linking.builds.iter().enumerate() {
+        let named = path.display().to_string();
+        let bytes = files::read(path)?;
+        let copy = held.join(format!("{at}.o"));
+        files::write(&copy, &bytes)?;
+        carried.push((named.clone(), interface::carried_by(&bytes, &named)?));
+        objects.push(copy);
+    }
+
+    // What each object was built against, held to what the object holding each module offers,
+    // before a module is gathered for the manifest or anything is linked.
+    let linked: Vec<linkage::Linked> = carried
+        .iter()
+        .map(|(named, carried)| linkage::Linked {
+            named,
+            contract: &carried.linkage,
+        })
+        .collect();
+    linkage::agree(&linked)?;
+
+    // Every module once. `agree` held each module to one object; this holds what each object
+    // shows a host to the modules it holds, which nothing else does.
+    let mut modules: BTreeMap<String, manifest::Module> = BTreeMap::new();
+    for (named, carried) in &carried {
+        for module in &carried.modules {
             let name = module.name.clone();
-            index::once(&mut modules, name.clone(), module, || {
+            index::once(&mut modules, name.clone(), module.clone(), || {
                 format!(
                     "the module {name} is carried by two of the objects linked, the second {named}"
                 )
@@ -442,12 +473,17 @@ fn build(
     files::write(&written.header, header())?;
     files::write(&written.declarations, interface::declarations(&manifest))?;
     files::write(&written.manifest, interface::written(&manifest))?;
-    linker.shared_library(
+    let objects: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
+    let noted = linker.shared_library(
         &objects,
         &linking.runtime,
         &interface::exported(&manifest),
         &written.library,
-    )
+    )?;
+    if !linking.builds.is_empty() {
+        files::remove_all(&held)?;
+    }
+    Ok(noted)
 }
 
 /// What is left once a document has been read whole: a program this backend does not write yet,
@@ -1441,7 +1477,10 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
     // And what they asked of a set or a map they read or handed over.
     define_owed(&mut context, &mut shapes, frontend, &lowerings, &mut module)?;
 
-    surface.carry(&mut module);
+    surface.carry(
+        &mut module,
+        linkage::Contract::of(program, runs.published_values()),
+    );
     refer_to_the_runtimes_generation(&mut module);
 
     Ok(accepted(module.finish().emit()))

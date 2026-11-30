@@ -702,11 +702,17 @@ impl Surface {
     /// another build's object calls that. So what a library offers is what each of its objects
     /// carries, and one object built before another is described by itself rather than by a
     /// second reading of a program that build no longer has.
-    pub(crate) fn carry(&self, module: &mut ObjectModule) {
+    ///
+    /// What the object offers and was built against of other builds goes in beside it
+    /// ([`crate::linkage`]): read off the same object, it is held to the same bytes that are linked.
+    pub(crate) fn carry(&self, module: &mut ObjectModule, linkage: crate::linkage::Contract) {
         let carried = Carried {
+            object: manifest::OBJECT,
             version: manifest::VERSION,
             abi: ABI_GENERATION,
             modules: self.modules.values().cloned().collect(),
+            linkage,
+            copies: crate::linkage::Copies::NotRecorded,
         };
         let written =
             serde_json::to_vec(&carried).expect("what an object carries is JSON whatever it holds");
@@ -732,9 +738,9 @@ impl Surface {
 /// data segment.
 const CARRIED: &str = ".souther_host";
 
-/// Every module an object carries, read back out of it. `named` is what the object is called, for
-/// a refusal to say which one it was.
-pub(crate) fn carried_by(object: &[u8], named: &str) -> Result<Vec<manifest::Module>> {
+/// What an object carries, read back out of it. `named` is what the object is called, for a
+/// refusal to say which one it was.
+pub(crate) fn carried_by(object: &[u8], named: &str) -> Result<Carried> {
     let file = object::File::parse(object)
         .map_err(|problem| anyhow::anyhow!("{named} is not an object: {problem}"))?;
     let section = match file.format() {
@@ -755,9 +761,7 @@ pub(crate) fn carried_by(object: &[u8], named: &str) -> Result<Vec<manifest::Mod
         .iter()
         .rposition(|byte| *byte != 0)
         .map_or(0, |at| at + 1);
-    let carried = Carried::read(&data[..end])
-        .map_err(|problem| anyhow::anyhow!("{named} carries {problem}"))?;
-    Ok(carried.modules)
+    Carried::read(&data[..end]).map_err(|problem| anyhow::anyhow!("{named} carries {problem}"))
 }
 
 /// The manifest of a library holding these modules.
