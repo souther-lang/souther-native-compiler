@@ -46,8 +46,10 @@ case "$proxy" in
         exit 1
         ;;
 esac
+# A class and not a range: a range is taken in the order the locale sorts letters, and in one that
+# sorts a beside A it holds the small letters too.
 case "$module" in
-    *[A-Z]*)
+    *[[:upper:]]*)
         echo "$module has capitals, which a module proxy's path escapes and this does not" >&2
         exit 1
         ;;
