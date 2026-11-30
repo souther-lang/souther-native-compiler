@@ -1,7 +1,5 @@
 package souther.bindings.testkit;
 
-import souther.bindings.BindingInput;
-import souther.bindings.Declarations;
 import souther.compiler.CompilationSources;
 import souther.compiler.CompilationSources.SourceFile;
 import souther.compiler.diag.CompileException;
@@ -77,8 +75,8 @@ public final class SoutherBindingTest {
             Thread.currentThread().interrupt();
             throw new IOException("interrupted while the driver was building " + into, e);
         }
-        return new TestLibrary(new BindingInput(ManifestReader.read(built.manifest()),
-                Declarations.at(built.declarations())), built.library(), built.header());
+        return new TestLibrary(ManifestReader.input(built.manifest(),
+                built.declarations()), built.library(), built.header());
     }
 
     private static CheckedProgram checked(List<String> sources) {

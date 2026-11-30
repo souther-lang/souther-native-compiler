@@ -268,21 +268,41 @@ declares a method of either name is refused when its class is declared.
 
 ## Loading the library
 
-The runtime loads a library once per process, told apart by device and inode rather than by the path
-it was loaded through, since two instances over one file would be two stacks of runs over one arena.
-`Binding::load($library)` reads the declarations copied beside the binding with `FFI::cdef`, and a
-second path to them may be passed where they stand elsewhere. Under `ffi.enable=preload`, where a
-request cannot declare a library itself, a preload script hands `FFI::load()` what
-`Binding::preloadHeader($scope, $library)` answers, and a request calls
-`Binding::preloaded($scope, $library)`, given the library's path again so that it is the same
-library a load of that file would be.
+The runtime holds one instance of a library per process, however it is reached, and tells two
+apart by the address of their `souther_scope_open`, as the Go and Rust runtimes do: that is the
+library the loader answered, and not the path or scope it was asked for, and two instances over one
+library would be two stacks of runs over one arena. `Binding::load($library)` reads the
+declarations copied beside the binding with `FFI::cdef`, and no others: they are part of the
+binding, written with it, and another binding's would call the library as another model. Under
+`ffi.enable=preload`, where a request cannot declare a library itself, a preload script hands
+`FFI::load()` what `Binding::preloadHeader($scope, $library)` answers, which names the library on
+the machine it is deployed to, and a request calls `Binding::preloaded($scope)`: the scope says
+which library it is, and one reached by its scope and by its path is one instance. Loading again a
+library the process holds costs one declaration, which is what tells the library apart.
 
-Before anything else, the runtime asks the library `souther_abi_generation()` and refuses one that
-answers another generation than the one it calls, or none, with `UnsupportedGeneration`. A binding
-says which version of the runtime's surface it was generated for, and refuses to load over a runtime
-that says another (`Souther\Runtime\Binding::PROTOCOL`, 14 at present) with a `\LogicException`
-naming both. A binding whose numbering of the library's statuses differs from the declarations it
-loads, or from another binding's that loaded the same library first, is refused the same way.
+Before any class of the binding is declared or calls the runtime, the binding reads
+`Souther\Runtime\Binding::PROTOCOL`, the version of the runtime's surface, and refuses a runtime of
+another (15 at present) with a `\LogicException` naming both. Every class of the binding is declared
+inside a condition that compares `Binding::PROTOCOL` with the protocol the file was generated for,
+and a file whose comparison fails throws instead: a class refused once is not declared, and reaching
+it again is refused again, where a class at the top of a file would be declared when PHP compiled the
+file, before any check in it ran. Each file compares for itself, so a file generated for another
+protocol and left under the same namespace is refused whatever was declared before it.
+
+The runtime then asks the library `souther_abi_generation()` and refuses one that answers another
+generation than the one it calls, or none, with `UnsupportedGeneration`. A library that cannot be
+declared, since declaring one resolves every function the declarations name and a library of
+another generation lacks some, is asked through a declaration of that one function. It then asks
+`souther_surface_fingerprint()`, the digest of the manifest and declarations the library was linked
+beside, and refuses with `SurfaceMismatch` a library that answers another digest than the binding was
+generated from: two libraries whose models name the same things in another order export the same
+functions. The declarations the binding carries say the same digest, as the constants
+`SOUTHER_SURFACE_0` to `SOUTHER_SURFACE_15` its generator appended, so a scope a preload script
+declared by another binding's header is refused the same way, though the library is the binding's
+own. A second binding loading a library already loaded is held to the digest the library said, as
+the first was. A binding whose numbering of the library's statuses differs from the declarations it
+loads, or from another binding's that loaded the same library first, is refused with a
+`\LogicException`.
 
 The arena is per thread, and a handle is PHP's, which a ZTS runtime such as FrankenPHP does not hand
 from one thread to another; nothing here checks for one that was. A fiber is checked for: runs are one

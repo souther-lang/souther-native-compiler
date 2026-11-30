@@ -185,7 +185,8 @@ class WhatTheObjectMakesReachableTest {
         Path into = Files.createTempDirectory("souther-native-table");
         try {
             Path object = into.resolve("program.o");
-            Files.write(object, NativeCompiler.compile(program));
+            // The object of each program once, however many questions are asked of it.
+            Files.write(object, NativeArtifacts.object(program));
 
             Process nm = new ProcessBuilder("nm", object.toString())
                     .redirectErrorStream(true)

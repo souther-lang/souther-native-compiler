@@ -10,6 +10,7 @@ import souther.bindings.Manifest.Shape;
 import souther.bindings.Manifest.Type;
 import souther.bindings.Manifest.Word;
 import souther.bindings.NotBindable;
+import souther.bindings.SurfaceFingerprint;
 import souther.bindings.ValueCrossing;
 import souther.bindings.php.Crossing.Given;
 import souther.bindings.php.Crossing.GivenFunction;
@@ -30,6 +31,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -61,6 +63,7 @@ public final class PhpBindings {
     /** Where the declarations are copied to, beside the binding that loads them. */
     static final String DECLARATIONS = "souther.ffi.h";
 
+
     /** What says a directory is a PHP binding this wrote, and may be replaced whole. */
 
     private static final String RUNTIME = "\\Souther\\Runtime\\";
@@ -69,9 +72,10 @@ public final class PhpBindings {
      * The version of what generated code calls of the runtime package that this writes against:
      * {@code Binding::PROTOCOL} in {@code bindings/php/runtime}, which a test holds to this.
      */
-    static final int RUNTIME_PROTOCOL = 14;
+    static final int RUNTIME_PROTOCOL = 15;
 
     private final Manifest manifest;
+    private final SurfaceFingerprint surface;
     private final String root;
     private final Path into;
 
@@ -101,8 +105,9 @@ public final class PhpBindings {
      */
     private final Map<List<Object>, GivenFunction> hosting = new LinkedHashMap<>();
 
-    private PhpBindings(Manifest manifest, String root, Path into) {
+    private PhpBindings(Manifest manifest, SurfaceFingerprint surface, String root, Path into) {
         this.manifest = manifest;
+        this.surface = surface;
         this.root = root;
         this.into = into;
         for (Manifest.Module module : manifest.modules()) {
@@ -150,9 +155,32 @@ public final class PhpBindings {
             throws IOException {
         String root = PhpNames.rootNamespace(namespace);
         Files.createDirectories(into);
-        new PhpBindings(input.manifest(), root, into).write();
-        input.declarations().copyTo(into.resolve(DECLARATIONS));
+        new PhpBindings(input.manifest(), input.fingerprint(), root, into).write();
+        Path declarations = into.resolve(DECLARATIONS);
+        input.declarations().copyTo(declarations);
+        Files.writeString(declarations, surfaceDeclared(input.fingerprint()),
+                StandardCharsets.UTF_8, StandardOpenOption.APPEND);
         return into;
+    }
+
+    /**
+     * The surface the declarations are of, as sixteen constants of four digits each, appended to the
+     * copy the binding carries: an FFI scope says the constants it was declared with and nothing
+     * else of them, so a request reading them under {@code ffi.enable=preload} learns whose
+     * declarations the scope holds, and a binding refuses another binding's. Appended to the copy
+     * and not written by the driver, since the surface is a digest of what the driver wrote.
+     */
+    static String surfaceDeclared(SurfaceFingerprint surface) {
+        StringBuilder written = new StringBuilder("\n/* The surface these declarations are of, four"
+                + " digits at a time: what a binding generated\n * with them says it was generated"
+                + " from. */\nenum {\n");
+        String hex = surface.hex();
+        for (int at = 0; at < hex.length() / 4; at++) {
+            written.append("    SOUTHER_SURFACE_").append(at).append(" = 0x")
+                    .append(hex, at * 4, at * 4 + 4)
+                    .append(at + 1 < hex.length() / 4 ? ",\n" : "\n");
+        }
+        return written.append("};\n").toString();
     }
 
     /** A declared type, and what PHP calls what is generated for it. */
@@ -1533,23 +1561,30 @@ public final class PhpBindings {
         php.append("""
 
                     /**
-                     * The library at `$library`, declared by the declarations the build wrote beside it,
-                     * which were copied here.
+                     * Which manifest and declarations this binding was generated from, as their digest:
+                     * a library that says another, or declarations that do, are refused.
                      */
-                    public static function load(string $library, ?string $declarations = null): self
+                    private const SURFACE = '%s';
+
+                    /**
+                     * The library at `$library`, declared by the declarations the build wrote beside it,
+                     * which were copied here, and by no others.
+                     */
+                    public static function load(string $library): self
                     {
                         return self::over(\\Souther\\Runtime\\NativeLibrary::load(
-                            $declarations ?? __DIR__ . '/%s', $library, self::STATUSES, self::OUTCOMES));
+                            __DIR__ . '/%s', $library, self::SURFACE, self::STATUSES, self::OUTCOMES));
                     }
 
                     /**
-                     * The library at `$library`, as `opcache.preload` declared it under `$scope`, for
-                     * `ffi.enable=preload`.
+                     * The library `opcache.preload` declared under `$scope`, for
+                     * `ffi.enable=preload`: by what {@see preloadHeader()} answered, which is this
+                     * binding's declarations and names the library, so the scope says which it is.
                      */
-                    public static function preloaded(string $scope, string $library): self
+                    public static function preloaded(string $scope): self
                     {
                         return self::over(\\Souther\\Runtime\\NativeLibrary::preloaded(
-                            $scope, $library, self::STATUSES, self::OUTCOMES));
+                            $scope, self::SURFACE, self::STATUSES, self::OUTCOMES));
                     }
 
                     /**
@@ -1588,20 +1623,12 @@ public final class PhpBindings {
                      */
                     private static function over(\\Souther\\Runtime\\NativeLibrary $library): self
                     {
-                        $speaks = \\defined('\\Souther\\Runtime\\Binding::PROTOCOL')
-                            ? \\Souther\\Runtime\\Binding::PROTOCOL : 0;
-                        if ($speaks !== %s) {
-                            throw new \\LogicException('this binding was generated for version %s of'
-                                . ' what it calls of souther-lang/php-runtime, and the runtime installed'
-                                . ' is version ' . $speaks);
-                        }
                         return self::$bindings[spl_object_id($library)] ??= new self($library, [
                 %s        ], [
                 %s        ], self::CONSTRUCTIONS, self::INJECTED);
                     }
                 }
-                """.formatted(DECLARATIONS, DECLARATIONS, RUNTIME_PROTOCOL, RUNTIME_PROTOCOL, slots,
-                functionSlots()));
+                """.formatted(surface.hex(), DECLARATIONS, DECLARATIONS, slots, functionSlots()));
         file(root, "Binding", php);
     }
 
@@ -1659,10 +1686,29 @@ public final class PhpBindings {
     // ---------------------------------------------------------------------------------------------
     // Writing.
 
+    /**
+     * What every class file of the binding begins with: its namespace. What follows is declared
+     * only once the protocol held, which {@link #file} writes around it.
+     */
     private static StringBuilder header(String namespace) {
+        return opening(namespace);
+    }
+
+    private static StringBuilder opening(String namespace) {
         return new StringBuilder("<?php\n\n// Generated by souther-native-compiler from souther.json."
                 + " Written again on every build.\n\ndeclare(strict_types=1);\n\nnamespace ")
                 .append(namespace).append(";\n\n");
+    }
+
+    /** Where PSR-4 puts the classes of {@code namespace} under the root namespace. */
+    private Path directoryOf(String namespace) {
+        Path directory = into;
+        if (!namespace.equals(root)) {
+            for (String part : namespace.substring(root.length() + 1).split("\\\\")) {
+                directory = directory.resolve(part);
+            }
+        }
+        return directory;
     }
 
     /**
@@ -1703,16 +1749,40 @@ public final class PhpBindings {
         return text.replace("\\", "\\\\").replace("'", "\\'");
     }
 
-    /** Writes {@code php} where PSR-4 puts {@code namespace\name} under the root namespace. */
+    /**
+     * Writes {@code php} where PSR-4 puts {@code namespace\name} under the root namespace, with
+     * everything after its {@link #header} declared under the condition that the runtime speaks the
+     * protocol this binding was generated for ({@link #RUNTIME_PROTOCOL}), and refused otherwise.
+     *
+     * <p>Every class and interface of the binding is declared here, so none is declared before the
+     * runtime is held to the protocol, whatever kind it is. PHP declares a class at the top of a file
+     * when the file is compiled, before any statement in it runs, where it has no parent or its
+     * parent is declared already; a check that threw would then leave the class declared, and the
+     * next reach of it would not autoload, so never check again. A declaration inside a condition is
+     * made when the condition is reached, and is not made where it does not hold.
+     *
+     * <p>Each file compares the runtime's {@code Binding::PROTOCOL}, the one name of the runtime
+     * that is the same in every protocol, with the number it was generated for, itself: one path to
+     * a declaration and one proposition on it, whatever else stands beside the file, a file of
+     * another generation of the binding among it. Nothing is kept between files, and nothing is
+     * read from another file: comparing a class constant costs a file about what reading a
+     * constant a first check defined did (200 class files load in 4.5 ms either way, warm opcache).
+     */
     private void file(String namespace, String name, CharSequence php) throws IOException {
-        Path directory = into;
-        if (!namespace.equals(root)) {
-            for (String part : namespace.substring(root.length() + 1).split("\\\\")) {
-                directory = directory.resolve(part);
-            }
+        String opening = opening(namespace).toString();
+        if (!php.toString().startsWith(opening)) {
+            throw new IllegalStateException(namespace + "\\" + name + " is not begun by header()");
         }
+        String speaks = "(\\defined('\\Souther\\Runtime\\Binding::PROTOCOL')"
+                + " ? \\Souther\\Runtime\\Binding::PROTOCOL : 0)";
+        String declared = opening + "if (" + speaks + " === " + RUNTIME_PROTOCOL + ") {\n\n"
+                + php.subSequence(opening.length(), php.length())
+                + "} else {\n    throw new \\LogicException('this binding was generated for version "
+                + RUNTIME_PROTOCOL + " of what it calls of souther-lang/php-runtime, and the runtime"
+                + " installed is version ' . " + speaks + ");\n}\n";
+        Path directory = directoryOf(namespace);
         Files.createDirectories(directory);
         Path at = directory.resolve(name + ".php");
-        Files.writeString(at, php, StandardCharsets.UTF_8);
+        Files.writeString(at, declared, StandardCharsets.UTF_8);
     }
 }

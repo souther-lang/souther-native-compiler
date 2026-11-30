@@ -1,12 +1,19 @@
 /* A stand-in for a Souther library: an arena of its own that is a count, souther_scope_open and
-   souther_scope_close over it, the ABI marker, a behavior that answers, and a behavior a host
+   souther_scope_close over it, the ABI marker, the surface it says, a behavior that answers, and a behavior a host
    implements, which it calls back through the capability it was handed. */
 #include "fake.h"
 #include <stdio.h>
 #include <stdlib.h>
 
+/* The generation it answers to, which the test hands it as the runtime's own unless it asks for
+   another. */
 #ifndef ABI
-#define ABI 14
+#error "built with -DABI=<generation>"
+#endif
+
+/* What each byte of the surface it says is: the binding's own unless a test asks for another. */
+#ifndef SURFACE_BYTE
+#define SURFACE_BYTE 0xab
 #endif
 
 /* A library with a thread-local variable is one macOS does not unload, as the real one is; a test of
@@ -74,6 +81,12 @@ PRESENT(souther_issue_meta)
 #ifndef NO_GENERATION_QUERY
 uint32_t souther_abi_generation(void) { return ABI; }
 #endif
+
+void souther_surface_fingerprint(uint8_t *out) {
+    for (int at = 0; at < 32; at++) {
+        out[at] = SURFACE_BYTE;
+    }
+}
 
 #ifndef NO_DOUBLE
 souther_status fake_double(int64_t x, int64_t *out) {

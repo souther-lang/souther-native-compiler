@@ -12,10 +12,12 @@ static uint32_t call_abi_generation(void *fn) { return ((uint32_t (*)(void))fn)(
 static int64_t call_scope_open(void *fn) { return ((int64_t (*)(void))fn)(); }
 static uint8_t call_scope_close(void *fn, int64_t scope) { return ((uint8_t (*)(int64_t))fn)(scope); }
 static void call_release(void *fn) { ((void (*)(void))fn)(); }
+static void call_surface(void *fn, uint8_t *out) { ((void (*)(uint8_t *))fn)(out); }
 */
 import "C"
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"runtime/cgo"
@@ -105,9 +107,13 @@ func (n *nativeFile) symbol(name string) (unsafe.Pointer, bool) {
 	return at, at != nil
 }
 
-// Spec is what a generated binding needs of a library: the statuses the manifest numbers, what a
-// reading comes to, and every function the binding calls.
+// Spec is what a generated binding needs of a library: which manifest and declarations it was
+// generated from, the statuses the manifest numbers, what a reading comes to, and every function the
+// binding calls.
 type Spec struct {
+	// Surface is the digest of the manifest and declarations the binding was generated from, as 64
+	// lowercase hexadecimal digits, which [Load] refuses a library that does not answer.
+	Surface  string
 	Layout   Layout
 	Statuses map[string]Status
 	// Outcomes is what a reading comes to, by the names the manifest gives them.
@@ -127,6 +133,29 @@ func (e *MissingSymbols) Error() string {
 	return fmt.Sprintf("souther: %s has no %s, and is not the library this binding was generated from",
 		e.Path, strings.Join(e.Names, ", "))
 }
+
+// SurfaceMismatch is a library file of this ABI generation that was linked beside another manifest
+// and declarations than the binding was generated from: the same names can be other cases in
+// another order, or other fields, which the binding would read by the wrong tokens and layout.
+// Expected is the binding's digest and Found the library's.
+type SurfaceMismatch struct {
+	Path     string
+	Expected string
+	Found    string
+}
+
+func (e *SurfaceMismatch) Error() string {
+	return fmt.Sprintf("souther: %s was linked beside another manifest than this binding was "+
+		"generated from (the binding's surface is %s, the library's %s): generate the binding "+
+		"from the library it loads", e.Path, e.Expected, e.Found)
+}
+
+// surfaceQuery is the function a library of [ABIGeneration] says its surface by, writing
+// surfaceLength bytes.
+const (
+	surfaceQuery  = "souther_surface_fingerprint"
+	surfaceLength = 32
+)
 
 // runtimeFunctions are the library's runtime functions this package calls, which are the ABI
 // generation's: the same in every library of [ABIGeneration], and in no manifest.
@@ -161,7 +190,7 @@ var runtimeFunctions = []string{
 
 // ABIGeneration is the ABI generation this package calls a library as, which [Load] refuses any
 // other of.
-const ABIGeneration uint32 = 14
+const ABIGeneration uint32 = 15
 
 // UnsupportedGeneration is a library file of another ABI generation than [ABIGeneration]: Found is
 // the one it answers to, and nought where it has no query for one, which a library of generation 8
@@ -184,12 +213,14 @@ func (e *UnsupportedGeneration) Error() string {
 //
 // It asks the file which ABI generation it answers to before anything else, by the one query every
 // generation has (souther_abi_generation), and returns an [*UnsupportedGeneration] where it is not
-// [ABIGeneration]. It then checks that every function the binding calls is there, so that a file
-// of another library is refused here and not where a call reaches it. It cannot tell a library
-// from another of the same generation that has the same functions under the same names with other
-// signatures, so the file is the library the binding was generated from: the caller holds that, as
-// for any unsafe load.
+// [ABIGeneration]. It then asks the file which manifest and declarations it was linked beside, and
+// returns a [*SurfaceMismatch] where that is not the binding's [Spec.Surface]: a library of the
+// same generation and the same names built from another form of the model is refused here, before
+// anything of it is called. It then checks that every function the binding calls is there.
 func Load[B any](path string, spec Spec) (*Library[B], error) {
+	if !isSurface(spec.Surface) {
+		return nil, errors.New("souther: the binding says no surface of 64 lowercase hexadecimal digits")
+	}
 	statuses, err := newStatuses(spec.Statuses)
 	if err != nil {
 		return nil, err
@@ -220,6 +251,15 @@ func Load[B any](path string, spec Spec) (*Library[B], error) {
 	}
 	if found := uint32(C.call_abi_generation(query)); found != ABIGeneration {
 		return nil, &UnsupportedGeneration{Path: path, Found: found}
+	}
+	surface, ok := native.symbol(surfaceQuery)
+	if !ok {
+		return nil, &MissingSymbols{path, []string{surfaceQuery}}
+	}
+	var said [surfaceLength]byte
+	C.call_surface(surface, (*C.uint8_t)(unsafe.Pointer(&said[0])))
+	if found := hex.EncodeToString(said[:]); found != spec.Surface {
+		return nil, &SurfaceMismatch{Path: path, Expected: spec.Surface, Found: found}
 	}
 	// Of this generation, so its souther_release is the one this generation states, and the file is
 	// released where it is unloaded from here on.
@@ -292,4 +332,17 @@ func (l *Library[B]) Symbol(name string) unsafe.Pointer {
 		panic(fmt.Sprintf("souther: the binding calls %s and did not say so to Load", name))
 	}
 	return at
+}
+
+// isSurface is whether text is a digest as a binding writes one: 64 lowercase hexadecimal digits.
+func isSurface(text string) bool {
+	if len(text) != 2*surfaceLength {
+		return false
+	}
+	for _, digit := range text {
+		if !('0' <= digit && digit <= '9' || 'a' <= digit && digit <= 'f') {
+			return false
+		}
+	}
+	return true
 }

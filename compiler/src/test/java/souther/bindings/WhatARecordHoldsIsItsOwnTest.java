@@ -71,10 +71,20 @@ class WhatARecordHoldsIsItsOwnTest {
             let counter: (Set<Int>) -> Int = s -> Set.size(s)
             """;
 
+    /** The library of {@link #EVERYTHING}, built once for the class: no test changes it. */
+    @TempDir
+    static Path built;
+
+    private static NativeCompiler.Library everything;
+
+    @org.junit.jupiter.api.BeforeAll
+    static void build() throws Exception {
+        everything = NativeCompiler.library(Checked.of(List.of(EVERYTHING)), built);
+    }
+
     @Test
     void everyCollectionARecordHoldsIsItsOwn(@TempDir Path into) throws Exception {
-        Manifest manifest = ManifestReader.read(NativeCompiler.library(
-                Checked.of(List.of(EVERYTHING)), into).manifest());
+        Manifest manifest = ManifestReader.read(everything.manifest());
         Manifest functions = ManifestReader.read(Documents.library(Documents.FUNCTIONS,
                 into.resolve("functions")).manifest());
         Owning owning = new Owning();
@@ -92,8 +102,7 @@ class WhatARecordHoldsIsItsOwnTest {
     /** The manifest's own collections are its own too, and cannot be changed through. */
     @Test
     void aManifestAnswersNothingItCanBeChangedThrough(@TempDir Path into) throws Exception {
-        Manifest manifest = ManifestReader.read(NativeCompiler.library(
-                Checked.of(List.of(EVERYTHING)), into).manifest());
+        Manifest manifest = ManifestReader.read(everything.manifest());
 
         assertThat(List.of(manifest.cases(), manifest.modules(), manifest.statuses().keySet(),
                 manifest.outcomes().keySet())).allSatisfy(held -> assertThat(held).isNotEmpty());

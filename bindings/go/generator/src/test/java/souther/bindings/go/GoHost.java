@@ -2,8 +2,6 @@ package souther.bindings.go;
 
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
-import souther.bindings.BindingInput;
-import souther.bindings.Declarations;
 import souther.nativecode.ManifestReader;
 import souther.nativecode.NativeCompiler;
 import souther.nativecode.Generated;
@@ -55,8 +53,8 @@ final class GoHost {
     static Generated generated(NativeCompiler.Library library, Path into, String importPath)
             throws IOException {
         Files.createDirectories(into);
-        GoBindings.generate(new BindingInput(ManifestReader.read(library.manifest()),
-                Declarations.at(library.declarations())), into, importPath);
+        GoBindings.generate(ManifestReader.input(library.manifest(),
+                library.declarations()), into, importPath);
         return Generated.of(into);
     }
 

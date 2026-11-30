@@ -3,6 +3,7 @@ package souther.bindings.php;
 import souther.nativecode.Generated;
 import souther.bindings.Manifest;
 import souther.nativecode.ManifestReader;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.nativecode.Documents;
@@ -100,12 +101,24 @@ class APhpHostCallsAndHandsOverAFunctionValueTest {
     /** Where the runtime package stands, with what Composer installed for it. */
     private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
 
+    /** The library and its binding, made once for the class: no test changes them. */
+    @TempDir
+    static Path built;
+
+    private static NativeCompiler.Library shared;
+
+    private static Generated sharedBinding;
+
+    @BeforeAll
+    static void build() throws Exception {
+        shared = Documents.library(Documents.FUNCTIONS, built.resolve("native"));
+        sharedBinding = LibraryBinding.generated(shared, built.resolve("php"), "Acme\\Calling");
+    }
+
     @Test
     void aFunctionValueIsAClosureBothWays(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library =
-                Documents.library(Documents.FUNCTIONS, into.resolve("native"));
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Calling");
+        NativeCompiler.Library library = shared;
+        Generated binding = sharedBinding;
         Path host = into.resolve("host.php");
         Files.writeString(host, HOST, StandardCharsets.UTF_8);
 
@@ -137,10 +150,8 @@ class APhpHostCallsAndHandsOverAFunctionValueTest {
     @Test
     void aFunctionValueIsTypedAsAClosureOfWhatItTakesAndAnswers(@TempDir Path into)
             throws Exception {
-        NativeCompiler.Library library =
-                Documents.library(Documents.FUNCTIONS, into.resolve("native"));
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Calling");
+        NativeCompiler.Library library = shared;
+        Generated binding = sharedBinding;
 
         assertThat(Files.readString(binding.root().resolve("M").resolve("Values.php")))
                 .contains("@return \\Closure(\\Closure(int): int, int): int",

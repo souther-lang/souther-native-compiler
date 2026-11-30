@@ -77,13 +77,14 @@ souther_abi_generation(void)`, which stands outside the generations and is the s
 from 9 on, and refuses a library of
 another generation than the one this runtime calls (`souther.ABIGeneration`) with a
 `*souther.UnsupportedGeneration`. A library of generation 8 or earlier has no such function, and is
-refused the same way, with `Found` nought. `Load` then looks up every function it will call: the runtime functions this
-module calls, which it lists and looks up itself, and every function the binding calls, which the
-binding lists. One that is missing is a `*souther.MissingSymbols`, so a file of another library is
-refused at load and not where a call reaches it. That the file is the library the binding was
-generated from is still the caller's to hold, as it is for `Library::load` in Rust: `Load` cannot
-tell a library from another of the same generation that has the same functions under the same
-names with other signatures. A library that loaded stays loaded for as long as the program runs,
+refused the same way, with `Found` nought. `Load` then asks the file which manifest and
+declarations it was linked beside, by `souther_surface_fingerprint`, and refuses one that answers
+another digest than the binding was generated with (`souther.Spec.Surface`) with a
+`*souther.SurfaceMismatch`: a library of the same generation built from another form of the model,
+a sum's cases in another order or a type with another field, has the same functions under the same
+names and is refused here. `Load` then looks up every function it will call: the runtime functions
+this module calls, which it lists and looks up itself, and every function the binding calls, which
+the binding lists. One that is missing is a `*souther.MissingSymbols`. A library that loaded stays loaded for as long as the program runs,
 since nothing says when the last value or function pointer taken from it is gone; one that failed
 to load is unloaded.
 
@@ -311,7 +312,7 @@ binding's own would have to be, where that name is another's in the package.
 
 ## The protocol and the ABI generation
 
-What a generated package may call of this module is its protocol (`souther.Protocol`, now 8). The
+What a generated package may call of this module is its protocol (`souther.Protocol`, now 9). The
 surface of each protocol is recorded under [`protocol`](protocol), a test fails where the surface
 is not what the record says, and a generated package does not compile against another protocol
 than the one it was written for. A change to what a generated package may call is a new protocol,
@@ -320,7 +321,7 @@ not an edit of one.
 That is separate from the library's ABI generation. This module calls a library of one generation
 (`souther.ABIGeneration`) and asks each library for its generation before anything else, as above.
 A function generated for a behavior or a type also carries the generation in its name
-(`souther14_m_shop_b_quote`), so a binding generated against another generation finds none of its
+(`souther15_m_shop_b_quote`), so a binding generated against another generation finds none of its
 functions.
 
 ## Platforms and versions

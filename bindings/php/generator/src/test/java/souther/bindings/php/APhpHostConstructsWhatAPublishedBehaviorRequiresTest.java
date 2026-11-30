@@ -52,8 +52,9 @@ class APhpHostConstructsWhatAPublishedBehaviorRequiresTest {
             echo "outer: ", $binding->run(fn (): int => \\Acme\\Demo\\Behaviors::outer()->value(),
                 \\Acme\\Demo\\Injections::of(
                     listed: fn (): \\Acme\\Demo\\Price => \\Acme\\Demo\\Price::of(42)->getOrThrow())), "\\n";
-            echo "a class for what the module keeps: ",
-                class_exists(\\Acme\\Demo\\Adjusted::class) ? "yes" : "no", "\\n";
+            // A class or an interface: either would be something written for it.
+            echo "a class for what the module keeps: ", class_exists(\\Acme\\Demo\\Adjusted::class)
+                || interface_exists(\\Acme\\Demo\\Adjusted::class) ? "yes" : "no", "\\n";
             """;
 
     private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");

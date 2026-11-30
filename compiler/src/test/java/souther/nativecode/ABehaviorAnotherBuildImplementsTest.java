@@ -449,7 +449,8 @@ class ABehaviorAnotherBuildImplementsTest {
         Path into = Files.createTempDirectory("souther-native-table");
         try {
             Path object = into.resolve("program.o");
-            Files.write(object, NativeCompiler.compile(program));
+            // The object of each program once, however many questions are asked of it.
+            Files.write(object, NativeArtifacts.object(program));
 
             Process nm = new ProcessBuilder("nm", object.toString())
                     .redirectErrorStream(true)
@@ -480,8 +481,17 @@ class ABehaviorAnotherBuildImplementsTest {
         }
     }
 
+    /** Each source checked against the build before once for the class, and the path once. */
+    private static final Once<String, CheckedProgram> COMPILED = new Once<>();
+
     private static CheckedProgram compiled(String source) {
-        return Checked.of(List.of(source), path());
+        try {
+            return COMPILED.of(source, () -> Checked.of(List.of(source), PATH));
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**
@@ -494,6 +504,8 @@ class ABehaviorAnotherBuildImplementsTest {
     private static CheckedProgram builtBefore() {
         return Checked.of(List.of(BUILT_BEFORE));
     }
+
+    private static final ModulePath PATH = path();
 
     private static ModulePath path() {
         Map<String, ClassFileImage> published = Compiler.compile(BUILT_BEFORE);

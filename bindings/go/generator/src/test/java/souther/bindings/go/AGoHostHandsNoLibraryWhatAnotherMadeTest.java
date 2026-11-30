@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.nativecode.Generated;
 
+import souther.nativecode.Copied;
 import souther.nativecode.Documents;
 import souther.nativecode.NativeCompiler;
 
@@ -185,7 +186,8 @@ class AGoHostHandsNoLibraryWhatAnotherMadeTest {
     void aValueOrABindingAnotherLibraryMadeIsRefusedBeforeTheCall(@TempDir Path into)
             throws Exception {
         TestLibrary a = SoutherBindingTest.compile(into.resolve("a"), SHOP);
-        TestLibrary b = SoutherBindingTest.compile(into.resolve("b"), SHOP);
+        // Another library of the same build: what one made is held apart from the other.
+        TestLibrary b = a.copiedTo(into.resolve("b"));
         Generated binding = GoHost.generated(a, into.resolve("binding"), "example.com/foreignbinding");
 
         String said = GoHost.ran(into, binding, "example.com/foreignbinding",
@@ -212,7 +214,7 @@ class AGoHostHandsNoLibraryWhatAnotherMadeTest {
     void aFunctionValueAnotherLibraryMadeIsRefusedBeforeTheCall(@TempDir Path into)
             throws Exception {
         NativeCompiler.Library a = Documents.library(Documents.FUNCTIONS, into.resolve("a"));
-        NativeCompiler.Library b = Documents.library(Documents.FUNCTIONS, into.resolve("b"));
+        NativeCompiler.Library b = Copied.library(a, into.resolve("b"));
         Generated binding = GoHost.generated(a, into.resolve("binding"), "example.com/foreignbinding");
 
         String said = GoHost.ran(into, binding, "example.com/foreignbinding",

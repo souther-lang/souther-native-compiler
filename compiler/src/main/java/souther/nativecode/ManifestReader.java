@@ -2,7 +2,10 @@ package souther.nativecode;
 
 import net.unit8.raoh.Result;
 import net.unit8.raoh.decode.Decoder;
+import souther.bindings.BindingInput;
+import souther.bindings.Declarations;
 import souther.bindings.Manifest;
+import souther.bindings.SurfaceFingerprint;
 import souther.bindings.Manifest.*;
 import souther.bindings.ValueCrossing;
 import souther.compiler.command.Why;
@@ -47,7 +50,7 @@ public final class ManifestReader {
     public static final int VERSION = 16;
 
     /** The ABI generation the functions a manifest names answer to, which this reads. */
-    public static final int ABI = 14;
+    public static final int ABI = 15;
 
     private ManifestReader() {
     }
@@ -58,7 +61,31 @@ public final class ManifestReader {
      * @throws IllegalArgumentException where it is not one this reads, saying where and why
      */
     public static Manifest read(Path path) throws IOException {
-        JsonNode read = JsonMapper.builder().build().readTree(Files.readString(path));
+        return read(path, Files.readAllBytes(path));
+    }
+
+    /**
+     * What a generator is handed of the library whose manifest and declarations are at these two
+     * files: each read once, the manifest read from those bytes, the declarations copied from them
+     * and the fingerprint worked out from both, so that what a binding carries, what it is derived
+     * from and what it compares the library's fingerprint to are one pair of files as it was read.
+     *
+     * @throws IllegalArgumentException where the manifest is not one this reads, saying where and why
+     */
+    public static BindingInput input(Path manifest, Path declarations) throws IOException {
+        byte[] described = Files.readAllBytes(manifest);
+        byte[] declared = Files.readAllBytes(declarations);
+        return new BindingInput(read(manifest, described), Declarations.of(declared),
+                SurfaceFingerprint.of(described, declared));
+    }
+
+    /** The manifest {@code bytes}, read from {@code path}, which is named where it is refused. */
+    private static Manifest read(Path path, byte[] bytes) throws IOException {
+        // Decoded as UTF-8 strictly, as reading the file as a string did: a malformed byte is
+        // refused, and never read as a replacement character.
+        String text = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                .decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+        JsonNode read = JsonMapper.builder().build().readTree(text);
         // What it says it is, first and alone: a manifest of another version fails on whichever
         // member moved since, and would say that member is unknown rather than that it is another
         // version.

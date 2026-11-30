@@ -46,7 +46,8 @@ pub use failure::{
 };
 pub use keep::{FunctionImplementFn, HostedFunction};
 pub use native::{
-    ABI_GENERATION, Construction, LoadError, NativeLibrary, Reading, Word, Words, made,
+    ABI_GENERATION, Construction, LoadError, NativeLibrary, Reading, SURFACE_LENGTH, Word, Words,
+    made,
 };
 pub use rows::{NotRun, Row, RowIdentity, RowKind, RowOutcome};
 pub use run::{

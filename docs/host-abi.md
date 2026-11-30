@@ -67,6 +67,19 @@ generation defines, `souther_runtime_abi_<n>`, and every object refers to the on
 object linked with a runtime of another generation has an undefined symbol. That symbol is not
 exported, and a host asks the generation with `souther_abi_generation` instead.
 
+The generation says how a call is made and what a status means, and nothing of which model a library
+was built from. Two libraries of one generation whose models name the same things, a sum whose cases
+are in another order or a type with a field more, export the same names, and a binding generated
+from one reads values of the other by the wrong tokens and the wrong layout. So a library also says
+which manifest and declarations it was linked beside, with `void souther_surface_fingerprint(uint8_t
+*out)`, from generation 15 on: it writes the 32 bytes of the digest `SURFACE_CONTRACT` states, SHA-256
+of `souther-host-surface-v1` and a nought byte, then each file's length as eight bytes, most
+significant first, and the file, the manifest and then the declarations. The digest is of the bytes
+as the build wrote them, so a field the manifest gains is in it without anyone saying it should be.
+It is worked out at the link, since `--with` hands over objects whose modules are part of what the
+library offers, and the link is handed one more object that defines the query and nothing else.
+Building the same program again, anywhere, gives the same digest.
+
 ## Words
 
 What a function takes and answers is said in words, and each word is a kind of thing a host holds:
@@ -163,8 +176,8 @@ spelt apart: `souther<n>`, `<n>` being the ABI generation, then the module as `_
 segment of its dotted name, then `_b_<behavior>`, `_v_<value>`, `_t_<type>`, or `_l_` and the shape
 a list's element crosses in, or `_fn_` and the shape of a function value, and then what is done with
 it. A name is written as it is where it is ASCII letters and digits, with `_` doubled and any other
-character as `_u<hex>_`, its code point. So `shop.quote` is `souther14_m_shop_b_quote` at generation
-14, and a behavior named `数量` is `..._b__u6570__u91cf_`. Inside a name `_` is only ever followed by
+character as `_u<hex>_`, its code point. So `shop.quote` is `souther15_m_shop_b_quote` at generation
+15, and a behavior named `数量` is `..._b__u6570__u91cf_`. Inside a name `_` is only ever followed by
 `_` or `u`, which keeps every spelling readable back to the names it was made from. The functions
 that spell each name are in [`native/crates/abi/src/lib.rs`](../native/crates/abi/src/lib.rs), each
 with what the function it names takes and answers.
@@ -379,8 +392,13 @@ path and look each function up through that handle, so two libraries in one proc
 own arena. A runtime tells two libraries apart by the address of their `souther_scope_open`, which
 whatever works on one arena shares, so two loads of one file are one runtime.
 
-A library is loaded, asked `souther_abi_generation`, and only then looked up further. Everything
-else a runtime does with it follows the words, the input contract and the scope contract above.
+A library is loaded, asked `souther_abi_generation`, then asked `souther_surface_fingerprint`, and
+only then looked up further. A binding carries the digest it was generated with, and its runtime
+refuses a library that answers another, before anything of the library is held or called: Go answers
+`*souther.SurfaceMismatch`, Rust `LoadError::Surface` and PHP `Souther\Runtime\SurfaceMismatch`,
+each with both digests. A runtime that holds one load of a library for several bindings holds each
+binding to it, the second as the first. Everything else a runtime does with a library follows the
+words, the input contract and the scope contract above.
 
 A library keeps one thing beyond any scope: a pattern it read from the image the object carries,
 so that the image is read once however often the pattern is matched. That is kept on the runtime's

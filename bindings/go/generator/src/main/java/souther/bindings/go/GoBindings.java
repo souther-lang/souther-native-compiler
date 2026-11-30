@@ -52,7 +52,7 @@ public final class GoBindings {
      * The protocol of the runtime module this writes for: what its public surface is, as recorded
      * under {@code bindings/go/runtime/protocol}. A test holds it to the runtime's own.
      */
-    static final int RUNTIME_PROTOCOL = 8;
+    static final int RUNTIME_PROTOCOL = 9;
 
     /**
      * The version of Raoh the runtime module asks for, which a package that imports it asks for as
@@ -1732,10 +1732,9 @@ public final class GoBindings {
                 + " of.\n"
                 + "type Row[I any] = souther.Row[binding.Tag, I]\n\n"
                 + "// Load opens the library file at path.\n//\n"
-                + "// It refuses a library of another ABI generation, and checks that every function this"
-                + " binding\n// calls is there. That path is the library this binding was generated from is"
-                + " the caller's to\n// hold: a library built from another program may have a function"
-                + " of the same name that is\n// something else, and Load cannot tell.\n"
+                + "// It refuses a library of another ABI generation, and one linked beside another"
+                + " manifest and\n// declarations than this binding was generated from, and checks"
+                + " that every function this\n// binding calls is there.\n"
                 + "func Load(path string) (*Library, error) {\n"
                 + "\treturn souther.Load[binding.Tag](path, binding.Spec)\n}\n";
         file(List.of("library.go"), go);
@@ -1753,7 +1752,8 @@ public final class GoBindings {
                 + "// Tag is this binding's: a run of another generated binding is not a run of this"
                 + " one.\ntype Tag struct{}\n\n"
                 + "// Spec is what this binding needs of a library.\n"
-                + "var Spec = souther.Spec{\n\tLayout: layout,\n"
+                + "var Spec = souther.Spec{\n\tSurface: \"" + input.fingerprint().hex() + "\",\n"
+                + "\tLayout:  layout,\n"
                 + "\tStatuses: map[string]souther.Status{\n");
         aligned(go, manifest.statuses());
         go.append("\t},\n\tOutcomes: map[string]int32{\n");

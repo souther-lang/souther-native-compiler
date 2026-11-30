@@ -143,8 +143,8 @@ Its `META-INF/MANIFEST.MF` says which generator it is and what it is compatible 
 
 ```text
 Souther-Binding-Id: com.acme.kotlin
-Souther-Binding-Api: 1
-Souther-Abi-Generations: 9
+Souther-Binding-Api: 3
+Souther-Abi-Generations: 15
 ```
 
 `Souther-Binding-Id` is the generator, the same across its versions. It is qualified, with at least
@@ -211,13 +211,24 @@ every member of what the API offers to being public or private and nothing betwe
 
 ## The model
 
-`BindingInput` holds the [`Manifest`](../bindings/api/src/main/java/souther/bindings/Manifest.java)
-and the [`Declarations`](../bindings/api/src/main/java/souther/bindings/Declarations.java). The
+`BindingInput` holds the [`Manifest`](../bindings/api/src/main/java/souther/bindings/Manifest.java),
+the [`Declarations`](../bindings/api/src/main/java/souther/bindings/Declarations.java) and the
+[`SurfaceFingerprint`](../bindings/api/src/main/java/souther/bindings/SurfaceFingerprint.java). The
 declarations are the C the driver wrote for an FFI to read (`souther.ffi.h`), which a binding may
 carry beside itself and load the library through: a generator can copy them (`Declarations.copyTo`)
-and can do nothing else with them, since what they say about the ABI is the driver's answer, and a
-generator that read it would be giving a second one. The PHP and the Go bindings copy them; the Rust
+and write declarations of its own after the copy, and can do nothing else with them, since what they
+say about the ABI is the driver's answer, and a generator that read it would be giving a second one.
+The PHP generator writes the fingerprint there, so that an FFI scope declared by the file says it. The PHP and the Go bindings copy them; the Rust
 binding needs none.
+
+The fingerprint is the digest of the manifest and the declarations, which the library answers
+`souther_surface_fingerprint` with ([host-abi.md](host-abi.md#loading-a-library)). Two libraries of
+one ABI generation whose models name the same things can still differ in the order of a sum's cases
+or the fields of a type, and nothing else a runtime checks tells them apart. A generator writes the
+fingerprint into the binding, and the binding's runtime refuses a library that answers another
+before it calls anything of the model. The command works it out from the bytes it read the manifest
+from and copies the declarations from, so the three are one pair of files as it was read; a
+generator does not hash anything itself.
 
 A `Manifest` is what a library offers a host and asks of one, for each `Manifest.Module`. A module
 has its behaviors, the values it publishes, its declarations (products, newtypes, units and sums,
@@ -267,7 +278,8 @@ another way.
 ## The runtime a binding calls
 
 What the written code calls, the runtime calls in the library, and it follows the host ABI: it asks
-`souther_abi_generation` before any other symbol and refuses a library of another generation; it
+`souther_abi_generation` before any other symbol and refuses a library of another generation, then
+asks `souther_surface_fingerprint` and refuses a library of another surface than the binding's; it
 brackets what it does in scopes and closes them innermost first; it keeps the handles the library
 answers where its host cannot forge them; it lays out the storage a behavior or a function value of
 the host's own needs; and it loads the library by path rather than linking it. All of it is

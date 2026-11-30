@@ -1,5 +1,6 @@
 package souther.bindings.php;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.nativecode.Checked;
@@ -181,11 +182,21 @@ class APhpHostHoldsItsImplementationToABehaviorsRowsTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /** The library of {@link #SHELF}, built once for the class: no test changes it. */
+    @TempDir
+    static Path built;
+
+    private static NativeCompiler.Library shelf;
+
+    @BeforeAll
+    static void build() throws Exception {
+        shelf = NativeCompiler.library(Checked.of(List.of(SHELF)), built);
+    }
+
     @Test
     void aHostsImplementationIsHeldToEachRowAsTheLibraryHoldsIt(@TempDir Path into)
             throws Exception {
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(SHELF)), into.resolve("native"));
+        NativeCompiler.Library library = shelf;
         Generated binding =
                 LibraryBinding.generated(library, into.resolve("php"), "Acme\\Shelf");
 
@@ -199,8 +210,7 @@ class APhpHostHoldsItsImplementationToABehaviorsRowsTest {
      */
     @Test
     void aRowWithNothingToRunIsListedAndSaysWhy(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(SHELF)), into.resolve("native"));
+        NativeCompiler.Library library = shelf;
         ObjectNode manifest = (ObjectNode) JSON.readTree(library.manifest().toFile());
         for (JsonNode injection : manifest.get("modules").get(0).get("injections")) {
             if (injection.get("name").stringValue().equals("labelOf")) {
@@ -214,7 +224,7 @@ class APhpHostHoldsItsImplementationToABehaviorsRowsTest {
         }
         Path changed = into.resolve("changed.json");
         Files.writeString(changed, JSON.writeValueAsString(manifest), StandardCharsets.UTF_8);
-        Generated binding = LibraryBinding.generated(changed, library.declarations(),
+        Generated binding = LibraryBinding.changed(changed, library,
                 into.resolve("php"), "Acme\\Shelf");
 
         assertThat(ran(into, binding, library, """
