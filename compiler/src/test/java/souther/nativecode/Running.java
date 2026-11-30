@@ -14,7 +14,6 @@ import souther.compiler.program.Publication;
 import souther.compiler.program.StandsIn;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
-import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -29,7 +28,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * A behavior of this project's, linked and callable.
@@ -134,6 +132,7 @@ final class Running {
 
     private final CheckedProgram program;
     private final List<NativeArtifacts.Bytes> alongside;
+    private final List<NativeArtifacts.RuntimeStandIn> runtime;
 
     /**
      * What linking a program has settled, kept for as long as the program is: the entries its
@@ -160,11 +159,14 @@ final class Running {
      * stand-ins state. A stand-in is read for its dependency and what it states, and a
      * {@link StoodIn} is equal to another stating the same.
      */
-    private record Linking(List<NativeArtifacts.Bytes> alongside, List<StoodIn> stated) {}
+    private record Linking(List<NativeArtifacts.Bytes> alongside, List<StoodIn> stated,
+                           List<NativeArtifacts.RuntimeStandIn> runtime) {}
 
-    private Running(CheckedProgram program, List<NativeArtifacts.Bytes> alongside) {
+    private Running(CheckedProgram program, List<NativeArtifacts.Bytes> alongside,
+                    List<NativeArtifacts.RuntimeStandIn> runtime) {
         this.program = program;
         this.alongside = alongside;
+        this.runtime = runtime;
     }
 
     /** The program, with nothing compiled or linked until something is asked of it. */
@@ -188,7 +190,25 @@ final class Running {
      */
     static Running of(CheckedProgram program, List<byte[]> alongside) {
         // The bytes are this Running's from here on, whatever the caller does with its arrays.
-        return new Running(program, alongside.stream().map(NativeArtifacts.Bytes::new).toList());
+        return new Running(program, alongside.stream().map(NativeArtifacts.Bytes::new).toList(),
+                List.of());
+    }
+
+    /**
+     * The same program, its calls of the runtime's function {@code symbol} answered by a C
+     * function this test writes instead, of the same parameters and answer: {@code definition} is
+     * its body, the parameters named {@code a}, {@code b} and on.
+     *
+     * <p>For what no input brings about at a cost a test can pay, a run with no room for the
+     * working width an exact answer needs above all, so that what generated code does with an
+     * answer the runtime gives is held without the runtime having to be brought to give it. The
+     * runtime itself is linked as it ships: only the program's own calls are pointed elsewhere.
+     */
+    Running withRuntimeStandIn(String symbol, String parameters, String answers,
+                               String definition) {
+        List<NativeArtifacts.RuntimeStandIn> standing = new ArrayList<>(runtime);
+        standing.add(new NativeArtifacts.RuntimeStandIn(symbol, parameters, answers, definition));
+        return new Running(program, alongside, List.copyOf(standing));
     }
 
     /**
@@ -212,6 +232,9 @@ final class Running {
                             + behavior.name() + " of " + module.name() + ", handed " + inputs);
             case RunOutcome.StoodInForNothing it -> throw new AssertionError(
                     "a stand-in was asked for what nothing states: " + behavior.name() + " of "
+                            + module.name() + ", handed " + inputs);
+            case RunOutcome.RanOutOfRoom it -> throw new AssertionError(
+                    "the run had no room for its answer: " + behavior.name() + " of "
                             + module.name() + ", handed " + inputs);
         };
     }
@@ -252,6 +275,9 @@ final class Running {
             case BoundaryOutcome.StoodInForNothing it -> throw new AssertionError(
                     "a stand-in was asked for what nothing states: " + behavior.name() + " of "
                             + module.name() + ", handed " + inputs);
+            case BoundaryOutcome.RanOutOfRoom it -> throw new AssertionError(
+                    "the run had no room for its answer: " + behavior.name() + " of "
+                            + module.name() + ", handed " + inputs);
         };
     }
 
@@ -266,6 +292,9 @@ final class Running {
             case BoundaryOutcome.StoodInForNothing it -> throw new AssertionError(
                     "row " + at + " of " + behavior.name() + " of " + module.name()
                             + " asked a stand-in for what it states nothing about");
+            case BoundaryOutcome.RanOutOfRoom it -> throw new AssertionError(
+                    "row " + at + " of " + behavior.name() + " of " + module.name()
+                            + " had no room for its answer");
         };
     }
 
@@ -288,6 +317,9 @@ final class Running {
             case RunOutcome.StoodInForNothing it -> throw new AssertionError(
                     "row " + at + " of " + behavior.name() + " of " + module.name()
                             + " asked a stand-in for what it states nothing about");
+            case RunOutcome.RanOutOfRoom it -> throw new AssertionError(
+                    "row " + at + " of " + behavior.name() + " of " + module.name()
+                            + " had no room for its answer");
         };
     }
 
@@ -331,6 +363,8 @@ final class Running {
         record Aborted(AbortKind kind) implements BoundaryOutcome {}
 
         record StoodInForNothing() implements BoundaryOutcome {}
+
+        record RanOutOfRoom() implements BoundaryOutcome {}
     }
 
     private static RunOutcome observed(BoundaryOutcome outcome, Type answers) {
@@ -339,6 +373,7 @@ final class Running {
                     new RunOutcome.Answered(observed(it.written(), answers));
             case BoundaryOutcome.Aborted it -> new RunOutcome.Aborted(it.kind());
             case BoundaryOutcome.StoodInForNothing it -> new RunOutcome.StoodInForNothing();
+            case BoundaryOutcome.RanOutOfRoom it -> new RunOutcome.RanOutOfRoom();
         };
     }
 
@@ -488,6 +523,9 @@ final class Running {
             if (said == FAKE_NO_OUTPUT) {
                 return new BoundaryOutcome.StoodInForNothing();
             }
+            if (said == RUN_NO_ROOM) {
+                return new BoundaryOutcome.RanOutOfRoom();
+            }
             return new BoundaryOutcome.Aborted(abortKindOf(said));
         }
 
@@ -512,20 +550,6 @@ final class Running {
     }
 
     /**
-     * Holds a question to ending as the run failing for want of room: no status, since a status is
-     * a reason the language gives and it gives none here, and the harness ended by the trap
-     * generated code raises where the runtime had no place to write an answer the language owes.
-     * The exit is the signal a trap is on both hosts the build runs on, which a panic of the
-     * runtime, an abort, is not.
-     */
-    static void failsForWantOfRoom(ThrowingCallable asked) {
-        assertThatThrownBy(asked)
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("the harness itself failed rather than answering a status "
-                        + "(exited 132)");
-    }
-
-    /**
      * What the harness is asked to do where its first argument is this: read a question a line,
      * the entry and what it is handed, and answer each as a run given the same on its command line
      * would. No entry is called this, since every name one has is a module's, and a module's name
@@ -539,6 +563,14 @@ final class Running {
      * reason {@link #ANSWERED} is. No Souther computation answers it, so it is not an abort.
      */
     static final int FAKE_NO_OUTPUT = 0x7fff_fffc;
+
+    /**
+     * What a run answers where it had no room to work out or write an answer the language owes:
+     * {@code souther_native_abi::RUN_NO_ROOM}, written here a second time for the reason
+     * {@link #ANSWERED} is. No Souther computation answers it, so it is not an abort, and the run
+     * that answered it goes on serving the next question.
+     */
+    static final int RUN_NO_ROOM = 0x7fff_fffb;
 
     /**
      * The one status a generated function's status answers with when the pointer it was handed
@@ -600,7 +632,7 @@ final class Running {
     private Path linked(List<StandsIn> standIns) throws IOException, InterruptedException {
         Prepared prepared = PREPARED.computeIfAbsent(program, ignored -> new Prepared());
         Linking linking = new Linking(alongside,
-                standIns.stream().map(StandsIn::stated).toList());
+                standIns.stream().map(StandsIn::stated).toList(), runtime);
         synchronized (prepared) {
             Path executable = prepared.executables.get(linking);
             if (executable == null) {
@@ -609,7 +641,7 @@ final class Running {
                 }
                 prepared.harnesses++;
                 executable = NativeArtifacts.executable(program, alongside,
-                        harnessFor(prepared.entries, standIns));
+                        harnessFor(prepared.entries, standIns), runtime);
                 prepared.executables.put(linking, executable);
             }
             return executable;

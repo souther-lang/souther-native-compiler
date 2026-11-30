@@ -280,19 +280,23 @@ class ADecimalAnswersWhatTheJvmAnswersTest {
 
     /**
      * A product, a rounding and a quotient always have an answer, so one at a scale outside the
-     * 32 bits the runtime keeps a scale in is no reason the language gives: the run fails for
-     * want of room, and no status says the program was refused.
+     * 32 bits the runtime keeps a scale in is no reason the language gives: the run had no room
+     * for it and answers that, no status says the program was refused, and the run answers the
+     * next question.
      */
     @Test
-    void anAnswerTheRuntimeHasNoPlaceToWriteIsTheRunFailing() {
+    void anAnswerTheRuntimeHasNoPlaceToWriteIsTheRunWithNoRoom() throws Exception {
         Asked decimals = new Asked(DECIMALS);
         ObservedValue tiny = decimal("1E-2147483647");
-        Running.failsForWantOfRoom(() -> decimals.outcome("product", tiny, decimal("0.1")));
-        Running.failsForWantOfRoom(() -> decimals.outcome("multiplied", tiny, decimal("0.1")));
-        Running.failsForWantOfRoom(() -> decimals.outcome("rounded", integer(2147483648L),
-                integer(0), decimal("1")));
-        Running.failsForWantOfRoom(() -> decimals.outcome("divided", decimal("1"), decimal("3"),
-                integer(2147483648L), integer(0)));
+        RunOutcome ranOut = new RunOutcome.RanOutOfRoom();
+        assertThat(decimals.outcome("product", tiny, decimal("0.1"))).isEqualTo(ranOut);
+        assertThat(decimals.outcome("multiplied", tiny, decimal("0.1"))).isEqualTo(ranOut);
+        assertThat(decimals.outcome("rounded", integer(2147483648L), integer(0), decimal("1")))
+                .isEqualTo(ranOut);
+        assertThat(decimals.outcome("divided", decimal("1"), decimal("3"), integer(2147483648L),
+                integer(0))).isEqualTo(ranOut);
+        assertThat(decimals.outcome("product", decimal("1.5"), decimal("0.1")))
+                .isEqualTo(answered(new ObservedValue.Text("0.15")));
     }
 
     /**

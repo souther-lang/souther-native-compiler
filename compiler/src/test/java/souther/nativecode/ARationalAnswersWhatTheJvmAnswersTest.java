@@ -379,14 +379,18 @@ class ARationalAnswersWhatTheJvmAnswersTest {
      * A sum and a narrowing to a {@code Decimal} always have an answer, so one the runtime has no
      * place to write is no reason the language gives: a sum whose common exponent would have to
      * be built two billion places wide, and a decimal asked for at a scale outside the 32 bits a
-     * scale is kept in. The run fails for want of room, and no status says the program was refused.
+     * scale is kept in. The run had no room for it and answers that, no status says the program
+     * was refused, and the run answers the next question.
      */
     @Test
-    void anAnswerTheRuntimeHasNoPlaceToWriteIsTheRunFailing() {
+    void anAnswerTheRuntimeHasNoPlaceToWriteIsTheRunWithNoRoom() throws Exception {
         Asked rationals = new Asked(RATIONALS);
-        Running.failsForWantOfRoom(() -> rationals.outcome("plusOne", decimal("1E-2147483647")));
-        Running.failsForWantOfRoom(() -> rationals.outcome("roundedDecimal",
-                integer(2147483648L), integer(0), decimal("1")));
+        RunOutcome ranOut = new RunOutcome.RanOutOfRoom();
+        assertThat(rationals.outcome("plusOne", decimal("1E-2147483647"))).isEqualTo(ranOut);
+        assertThat(rationals.outcome("roundedDecimal", integer(2147483648L), integer(0),
+                decimal("1"))).isEqualTo(ranOut);
+        assertThat(rationals.outcome("plusOne", decimal("0.5")))
+                .isEqualTo(answered(new ObservedValue.Text("1.5")));
     }
 
     /**
