@@ -17,9 +17,8 @@ abstract class Binding
      * is not; a binding says which it was generated for and refuses to load over any other.
      *
      * This constant of this class is outside the protocols, as `souther_abi_generation` is outside
-     * the ABI generations: a binding reads it before anything else of the runtime, from the
-     * `protocol.php` every one of its files requires first, so its name and where it stands are the
-     * same in every version.
+     * the ABI generations: every file of a binding reads it before it declares anything, so its
+     * name and where it stands are the same in every version.
      */
     public const PROTOCOL = 15;
 
