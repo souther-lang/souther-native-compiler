@@ -213,12 +213,11 @@ ended "an index that cannot be reached" "could not ask" crate_listing http://127
 # Where a config says crates are.
 line Ab-Crate 1.0.0 false "$(printf '%064d' 1)" > "$work/listed"
 printf '{"dl":"https://crates.example/files/"}' > "$work/config"
-[ "$(download_url "$work/config" index "$work/listed")" = https://crates.example/files/Ab-Crate/1.0.0/download ] \
-    || fail "a config naming a directory said $(download_url "$work/config" index "$work/listed")"
+answers https://crates.example/files/Ab-Crate/1.0.0/download "a config naming a directory" \
+    download_url "$work/config" index "$work/listed"
 printf '{"dl":"https://crates.example/{prefix}/{lowerprefix}/{crate}-{version}-{sha256-checksum}"}' > "$work/config"
-[ "$(download_url "$work/config" index "$work/listed")" \
-    = "https://crates.example/Ab/-C/ab/-c/Ab-Crate-1.0.0-$(printf '%064d' 1)" ] \
-    || fail "a config naming a template said $(download_url "$work/config" index "$work/listed")"
+answers "https://crates.example/Ab/-C/ab/-c/Ab-Crate-1.0.0-$(printf '%064d' 1)" "a config naming a template" \
+    download_url "$work/config" index "$work/listed"
 printf '{"dl":1}' > "$work/config"
 ended "a config naming no place" "says nowhere crates are downloaded from" \
     download_url "$work/config" index "$work/listed"
@@ -352,6 +351,15 @@ checkout_commit "$dotted" "$work/checkout"
 [ "$(git -C "$work/checkout" ls-files)" = "d/.tracked
 d/file" ] || fail "the checkout of $dotted tracks $(git -C "$work/checkout" ls-files)"
 [ -z "$(git -C "$work/checkout" status --porcelain)" ] || fail "the checkout of $dotted is not clean"
+# And what is checked out is the commit's, byte for byte, whatever the environment tells Git: a line
+# ending set by a variable, and attributes in the file Git reads of whoever runs it.
+mkdir -p "$work/xdg/git"
+printf '* text eol=crlf\n' > "$work/xdg/git/attributes"
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=true XDG_CONFIG_HOME="$work/xdg" \
+    checkout_commit "$dotted" "$work/told"
+committed="$(git cat-file blob "$dotted:d/file" | od -An -tx1)"
+checked_out="$(od -An -tx1 < "$work/told/d/file")"
+[ "$checked_out" = "$committed" ] || fail "a checkout told by its environment to end lines otherwise holds $checked_out, not $committed"
 
 # The publications.
 wait
@@ -369,10 +377,11 @@ $(cat "$work/$1.said")" ;;
 }
 # Holds the run <label> to having passed, as <why>, and said each of the rest of the arguments.
 passed() {
-    local label="$1" why="$2" said words
+    local label="$1" why="$2" said words status
     shift 2
     said="$(cat "$work/$label.said")"
-    [ "$(ended_with "$label")" = 0 ] || fail "$why failed:
+    status="$(ended_with "$label")"
+    [ "$status" = 0 ] || fail "$why failed:
 $said"
     for words in "$@"; do
         case "$said" in
@@ -384,9 +393,10 @@ $said" ;;
 }
 # Holds the publication <label> to having failed and said <words>.
 refused() {
-    local said
+    local said status
     said="$(cat "$work/$1.said")"
-    [ "$(ended_with "$1")" != 0 ] || fail "a publication $2 passed:
+    status="$(ended_with "$1")"
+    [ "$status" != 0 ] || fail "a publication $2 passed:
 $said"
     case "$said" in
         *"$3"*) ;;

@@ -3,6 +3,8 @@
 # given, and what Packagist lists, so each is held without a mirror, Packagist, PHP or Composer
 # (scripts/verify-php-runtime-release.sh).
 
+. "$(dirname "${BASH_SOURCE[0]}")/git-alone.sh"
+
 # Prints why <version> is not one the runtime can be published at, and nothing where it is: a
 # version is a semantic version.
 php_version_refusal() {
@@ -17,30 +19,28 @@ php_version_refusal() {
 php_unreleased() {
     local said
     if ! said="$(jq -r '(.require // {}) | to_entries[]
-        | select(.value | test("(^dev-|-dev$|@dev|@alpha|@beta|@RC)"; "i")) | "\(.key) \(.value)"' "$1" 2>&1)"; then
-        echo "what $1 requires could not be read: $said" >&2
+        | select(.value | test("(^dev-|-dev$|@dev|@alpha|@beta|@RC)"; "i")) | "\(.key) \(.value)"' "$1")"; then
+        echo "what $1 requires could not be read" >&2
         exit 1
     fi
     [ -z "$said" ] || printf '%s\n' "$said"
 }
 
 # Prints the commit the mirror is given for the commit <sha>, whose runtime is the tree <tree>, at
-# <version>, on top of <parent> where the mirror holds one. The commit is this script's to make, so
-# everything it is made of is said here and nothing is left to whoever runs it: its author and
-# committer, and when, are those of the commit it publishes, and it is not signed; so the same commit
-# on the same mirror makes the same one wherever it is published from, whatever Git is configured to
-# say of who makes it.
+# <version>, on top of <parent> where the mirror holds one, made in <repository>, one of its own
+# (repository_of_its_own). The commit is this script's to make, so everything it is made of is said
+# here and nothing is left to whoever runs it: its author and committer, and when, are those of the
+# commit it publishes, it is not signed, and Git makes it alone (git_alone), with no encoding or
+# anything else of anybody's configuration; so the same commit on the same mirror makes the same one
+# wherever it is published from.
 php_mirror_commit() {
-    local sha="$1"
-    local tree="$2"
-    local version="$3"
-    local parent="${4:-}"
-    local an ae ad cn ce cd
-    IFS=$'\x1f' read -r an ae ad cn ce cd \
-        < <(git show -s --format='%an%x1f%ae%x1f%ad%x1f%cn%x1f%ce%x1f%cd' --date=raw "$sha")
-    GIT_AUTHOR_NAME="$an" GIT_AUTHOR_EMAIL="$ae" GIT_AUTHOR_DATE="$ad" \
-        GIT_COMMITTER_NAME="$cn" GIT_COMMITTER_EMAIL="$ce" GIT_COMMITTER_DATE="$cd" \
-        git commit-tree --no-gpg-sign "$tree" ${parent:+-p "$parent"} \
+    local repository="$1" sha="$2" tree="$3" version="$4" parent="${5:-}"
+    local said an ae ad cn ce cd
+    said="$(git_alone -- -C "$repository" show -s --format='%an%x1f%ae%x1f%ad%x1f%cn%x1f%ce%x1f%cd' --date=raw "$sha")"
+    IFS=$'\x1f' read -r an ae ad cn ce cd <<< "$said"
+    git_alone GIT_AUTHOR_NAME="$an" GIT_AUTHOR_EMAIL="$ae" GIT_AUTHOR_DATE="$ad" \
+        GIT_COMMITTER_NAME="$cn" GIT_COMMITTER_EMAIL="$ce" GIT_COMMITTER_DATE="$cd" -- \
+        -C "$repository" commit-tree --no-gpg-sign "$tree" ${parent:+-p "$parent"} \
         -m "souther-lang/php-runtime $version" \
         -m "bindings/php/runtime of souther-lang/souther-native-compiler at $sha"
 }
@@ -61,8 +61,8 @@ packagist_listing() {
               then [.[] | select(.version == $v)]
                   | if length == 0 then "unlisted" elif length == 1 then "listed" else "\($v) \(length) times" end
               else "no listing of \($n)" end
-        end' "$file" 2>&1)"; then
-        answer="what is not JSON: $answer"
+        end' "$file")"; then
+        answer="what is not JSON"
     fi
     case "$answer" in
         listed) packagist_listed=true ;;

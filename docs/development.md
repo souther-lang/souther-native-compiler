@@ -234,12 +234,21 @@ the runtime's name and version, the crate compared, and the crate published. Car
 of a crate by what Git tracks in a repository and by rules of its own elsewhere, which leave out a
 file whose name begins with a dot, so the runtime is never packaged out of `git archive`; and the
 clone's working tree is in none of it, so a publication is of the commit it is given, a tag's
-included, whatever the clone has checked out. Git makes and fills the checkout with no
-configuration but its own, so no hook, filter, line ending or template of whoever runs it makes
-the files checked out other than the commit's. A publication names crates.io to Cargo
+included, whatever the clone has checked out. Git makes and fills the checkout alone
+([`scripts/git-alone.sh`](../scripts/git-alone.sh)): with no `GIT_*` variable of whoever runs it,
+none of their configuration, the system's or the clone's, no attributes and no templates, so
+nothing of theirs makes the files checked out other than the commit's. What a publisher makes of
+objects, the PHP mirror's commit and the archive Composer reads among it, is made the same way, in
+a repository of its own that reads the clone's objects, and the clone is not written to; what
+asks a remote, a push, a fetch, a listing of refs, runs as whoever runs the script, with their
+credentials. `EveryCommandThatMakesOfObjectsRunsGitAloneTest` holds every command that makes
+something of objects to `git_alone`. A publication names crates.io to Cargo
 (`--registry crates-io`), whatever registry Cargo is configured to take by default.
 
-What a registry answers is read as an answer only where it is one. An index line is a version of
+What a registry answers is read as an answer only where it is one, and is what the command that
+asked it printed to its standard output: what it says beside, a warning or rustup installing a
+toolchain, goes to the script's standard error and is never read with it
+(`EveryAnswerAScriptReadsIsItsStandardOutputTest`). An index line is a version of
 the crate with a name, a version, a checksum and whether it is yanked, and every line has to be one
 before the version is looked for; an index that could not be asked, that answers nothing, what is
 not JSON, a line that is not a version of the crate, or the version twice, says nothing of the
@@ -248,7 +257,9 @@ for crates, and a crate that is not there, does not have the checksum the index 
 crate. What a crate may hold is said of what it is: regular files, and directories a file is under,
 named, as UTF-8, by its root and then parts that are none of empty, `.` or `..` and hold no control
 character, each file once and none where another is under it. Whether the index lists the version is answered in a variable, and not by how the
-function that reads it ends, which a condition would take for "not listed" whatever failed. `scripts/rust-cart-example.sh` reads crates.io the same way (`crate_listing`), and
+function that reads it ends, which a condition would take for "not listed" whatever failed; and a
+function that ends the script is substituted only as the whole of an assignment, where its ending
+is read (`EveryFunctionThatEndsAScriptIsCalledWhereItCanTest`). `scripts/rust-cart-example.sh` reads crates.io the same way (`crate_listing`), and
 `scripts/php-cart-example.sh` reads Packagist with `packagist_listing` in
 [`scripts/php-runtime.sh`](../scripts/php-runtime.sh): one JSON document listing the package, or
 the script ends. `--check` publishes nothing and takes another index; without it the script asks crates.io

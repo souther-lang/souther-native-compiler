@@ -66,22 +66,27 @@ refuse() {
 refusal="$(php_version_refusal "$version")"
 [ -z "$refusal" ] || refuse "$refusal"
 
+# What is read of the mirror and made for it is read and made in a repository of its own, which reads
+# this clone's objects: the clone is not written to, and nothing of its configuration or of whoever
+# runs this is in what is made (git_alone).
+own="$scratch/own"
+repository_of_its_own "$own" --bare
+
 # The package as it would be published, which Composer takes as a library it would read from Packagist.
 package="$scratch/package"
 mkdir "$package"
-git archive "$tree" | tar -x -C "$package"
+git_alone -- -C "$own" archive "$tree" | tar -x -C "$package"
 (cd "$package" && said_if_it_fails composer validate --no-check-lock --strict) \
     || refuse "Composer does not take $directory as a package: composer validate --strict"
 
 # Where the tag stands already, it stands at this runtime. A mirror that could not be asked ends this
 # (ref_at), and is not taken for one that has no such tag.
-looked="$scratch/looked"
-git init --quiet --bare "$looked"
 published=false
 standing="$(ref_at "$mirror" "refs/tags/$tag")"
 if [ -n "$standing" ]; then
-    git -C "$looked" fetch --quiet --depth=1 "$mirror" "refs/tags/$tag"
-    if [ "$(git -C "$looked" rev-parse "FETCH_HEAD^{tree}")" != "$tree" ]; then
+    git -C "$own" fetch --quiet --depth=1 "$mirror" "refs/tags/$tag"
+    standing_tree="$(git -C "$own" rev-parse "FETCH_HEAD^{tree}")"
+    if [ "$standing_tree" != "$tree" ]; then
         refuse "the runtime is not what it was when $tag was published, and a published tag is not moved: give it another version in $directory/VERSION"
     fi
     published=true
@@ -110,12 +115,12 @@ fi
 parents=()
 main="$(ref_at "$mirror" refs/heads/main)"
 if [ -n "$main" ]; then
-    git -C "$looked" fetch --quiet "$mirror" refs/heads/main
-    parents=("$(git -C "$looked" rev-parse FETCH_HEAD)")
-    git fetch --quiet "$mirror" refs/heads/main
+    git -C "$own" fetch --quiet "$mirror" refs/heads/main
+    parent="$(git -C "$own" rev-parse FETCH_HEAD)"
+    parents=("$parent")
 fi
-published_commit="$(php_mirror_commit "$sha" "$tree" "$version" ${parents[@]+"${parents[@]}"})"
-git push "$mirror" "$published_commit:refs/heads/main" "$published_commit:refs/tags/$tag"
+published_commit="$(php_mirror_commit "$own" "$sha" "$tree" "$version" ${parents[@]+"${parents[@]}"})"
+git -C "$own" push "$mirror" "$published_commit:refs/heads/main" "$published_commit:refs/tags/$tag"
 if [ "$mode" = publish ]; then
     echo "$tag is published on $mirror: Packagist reads it from there"
 else

@@ -7,6 +7,8 @@
 # asks only fetches the file and hands it over, so what is held of an answer is held without asking
 # anybody (scripts/verify-rust-runtime-release.sh).
 #
+. "$(dirname "${BASH_SOURCE[0]}")/git-alone.sh"
+
 # Each ends the script with `exit` where it could not do what it says, as asking.sh's do: call one
 # where the script itself runs, as a command of its own or an assignment of its own
 # (`url="$(download_url ...)"`, which set -e ends the script with). None answers by how it ends.
@@ -17,23 +19,20 @@
 # begins with a dot; so what is packaged is out of a checkout, as `cargo publish` packages it, and
 # never out of `git archive`. The checkout is clean, so Cargo is not told to take a dirty one. It
 # reads the objects where they are, so a commit no ref reaches is checked out too, and so is one of a
-# shallow clone. Git makes and fills it with no configuration but its own: a hook, a filter, a line
-# ending or a template of whoever runs this would make the files checked out other than the commit's,
-# and the crate packaged of them other than the one published.
+# shallow clone. Git makes and fills it alone (git_alone, repository_of_its_own): a variable, a
+# configuration, an attribute, a hook or a template of whoever runs this would make the files checked
+# out other than the commit's, and the crate packaged of them other than the one published.
 checkout_commit() {
     local commit="$1"
     local into="$2"
-    local objects sha
+    local sha
     # A name is this clone's, and means nothing in a repository that has no refs.
     sha="$(git rev-parse --verify --quiet "$commit^{commit}")" || {
         echo "$commit is not a commit of this clone" >&2
         exit 1
     }
-    objects="$(cd "$(git rev-parse --git-common-dir)" && pwd)/objects"
-    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git init --quiet "$into"
-    printf '%s\n' "$objects" > "$into/.git/objects/info/alternates"
-    if ! GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-        said_if_it_fails git -C "$into" -c advice.detachedHead=false checkout --quiet --detach "$sha"; then
+    repository_of_its_own "$into"
+    if ! said_if_it_fails git_alone -- -C "$into" -c advice.detachedHead=false checkout --quiet --detach "$sha"; then
         echo "could not check out $commit" >&2
         exit 1
     fi
@@ -47,16 +46,17 @@ runtime_identity() {
     local dir="$1"
     local manifest="$2"
     local said
-    if ! said="$(cd "$dir" && cargo metadata --no-deps --format-version 1 --manifest-path "$manifest" 2>&1)"; then
-        echo "cargo could not read $manifest:" >&2
-        printf '%s\n' "$said" >&2
+    # What Cargo answers is its standard output; what it says beside, a warning or rustup installing a
+    # toolchain, goes to this script's standard error, and is never read as part of the answer.
+    if ! said="$(cd "$dir" && cargo metadata --no-deps --format-version 1 --manifest-path "$manifest")"; then
+        echo "cargo could not read $manifest" >&2
         exit 1
     fi
     if ! said="$(printf '%s' "$said" | jq -r --arg m "$manifest" '
         [.packages[] | select(.manifest_path == $m)]
         | if length == 1 and (.[0].name | type) == "string" and (.[0].version | type) == "string"
-          then "\(.[0].name)\t\(.[0].version)" else error("\(length) packages at \($m)") end' 2>&1)"; then
-        echo "cargo metadata does not name one package at $manifest: $said" >&2
+          then "\(.[0].name)\t\(.[0].version)" else error("\(length) packages at \($m)") end')"; then
+        echo "cargo metadata does not name one package at $manifest" >&2
         exit 1
     fi
     runtime_name="${said%%$'\t'*}"
@@ -125,9 +125,8 @@ listing_of() {
                 | if length == 0 then "unlisted"
                   elif length == 1 then "listed\n\(.[0] | tojson)"
                   else "refused\n\($v) \(length) times" end
-        else "refused\na line that is not a version of \($n)" end' "$file" 2>&1)"; then
-        echo "$source answered what is not JSON:" >&2
-        printf '%s\n' "$answer" >&2
+        else "refused\na line that is not a version of \($n)" end' "$file")"; then
+        echo "$source answered what is not JSON" >&2
         exit 1
     fi
     case "$answer" in
@@ -168,8 +167,8 @@ download_url() {
     local listed="$3"
     local name version cksum dl url lower
     IFS=$'\t' read -r name version cksum < <(jq -r '[.name, .vers, .cksum] | @tsv' "$listed")
-    if ! dl="$(jq -r '.dl | strings' "$config" 2>&1)"; then
-        echo "$index/config.json is not JSON: $dl" >&2
+    if ! dl="$(jq -r '.dl | strings' "$config")"; then
+        echo "$index/config.json is not JSON" >&2
         exit 1
     fi
     if [ -z "$dl" ]; then

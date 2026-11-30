@@ -108,7 +108,7 @@ pseudo="require example.com/unreleased v0.0.0-20260101000000-0123456789ab"
 headed="$(runtime_commit "$directory" "the runtime as HEAD has it")"
 
 # Git is told that the repository stands where GitHub does, for everything below.
-git init --quiet --bare "$work/remote.git"
+git_alone -- init --quiet --bare "$work/remote.git"
 export GIT_CONFIG_COUNT=1
 export GIT_CONFIG_KEY_0="url.file://$work/remote.git.insteadOf"
 export GIT_CONFIG_VALUE_0="$repository"
@@ -155,7 +155,7 @@ said="$(cd "$work/host" && GOMODCACHE="$work/mod" GOFLAGS="-modcacherw -mod=mod"
 echo "a host that requires $module v$version by its path is built, with no replace"
 
 # What is refused, before anything is pushed.
-git init --quiet --bare "$work/none.git"
+git_alone -- init --quiet --bare "$work/none.git"
 # Every ref of every repository made here, which a refusal leaves as it was: whatever it was asked
 # of, nothing was pushed anywhere.
 pushed() {
@@ -182,27 +182,28 @@ refused() {
     echo "refused: $why"
 }
 printf '1.0\n' > "$work/VERSION"
-refused "a version that is not one" "is not a semantic version" \
-    --check "$work/none.git" "$(runtime_commit "$directory" "no version" VERSION "$work/VERSION")"
+unversioned="$(runtime_commit "$directory" "no version" VERSION "$work/VERSION")"
+refused "a version that is not one" "is not a semantic version" --check "$work/none.git" "$unversioned"
 cp "$directory/run.go" "$work/run.go"
 printf '\n// changed\n' >> "$work/run.go"
-refused "a runtime that changed and kept its version" "give it another version" \
-    --check "$work/remote.git" "$(runtime_commit "$directory" "changed, and not given another version" run.go "$work/run.go")"
+changed="$(runtime_commit "$directory" "changed, and not given another version" run.go "$work/run.go")"
+refused "a runtime that changed and kept its version" "give it another version" --check "$work/remote.git" "$changed"
 cp "$directory/go.mod" "$work/pseudo.go.mod"
 printf '\n%s\n' "$pseudo" >> "$work/pseudo.go.mod"
+pseudo_required="$(runtime_commit "$directory" "requires a pseudo-version" go.mod "$work/pseudo.go.mod")"
 refused "a publication of a runtime requiring a pseudo-version" "requires what is not released" \
-    "$work/none.git" "$(runtime_commit "$directory" "requires a pseudo-version" go.mod "$work/pseudo.go.mod")"
+    "$work/none.git" "$pseudo_required"
 
 # And one requiring releases only is published. Its requirements are dropped, which fetching the
 # module by its path and version does not read.
 sed -E '/^require|^\)|^[[:space:]]/d' "$directory/go.mod" > "$work/released.go.mod"
 : > "$work/go.sum"
 released="$(runtime_commit "$directory" "requires releases only" go.mod "$work/released.go.mod" go.sum "$work/go.sum")"
-git init --quiet --bare "$work/third.git"
+git_alone -- init --quiet --bare "$work/third.git"
 said="$(GIT_CONFIG_KEY_0="url.file://$work/third.git.insteadOf" "$publish" "$work/third.git" "$released" 2>&1)" \
     || fail "a publication requiring releases only was refused: $said"
-[ -n "$(ref_at "$work/third.git" "refs/tags/$directory/v$version")" ] \
-    || fail "a publication requiring releases only pushed no tag: $said"
+tagged="$(ref_at "$work/third.git" "refs/tags/$directory/v$version")"
+[ -n "$tagged" ] || fail "a publication requiring releases only pushed no tag: $said"
 echo "a publication requiring releases only is published"
 
 # A rehearsal reaches nothing but a directory.
