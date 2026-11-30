@@ -403,6 +403,10 @@ impl<'a> Reached<'a> {
             entries: HashMap::new(),
         };
         let mut rows = HashMap::new();
+        // What each module copied of another's declaration, across the document: two modules of one
+        // program copying one declaration copied it as it is, so they say the same of it.
+        let mut copied: HashMap<(crate::transport::CopiedKind, &str, &str), (&str, &str)> =
+            HashMap::new();
         let declared: std::collections::HashSet<(&str, &str)> = program
             .behaviors
             .iter()
@@ -534,6 +538,36 @@ impl<'a> Reached<'a> {
                          declare: the two halves disagree",
                         unread.behavior
                     );
+                }
+            }
+            // A module offers its own declarations to be copied, each once, and copies another's.
+            let mut offered = HashMap::new();
+            for offer in &written.copies.provides {
+                let shown = format!("the {} {}.{}", offer.kind.spelt(), offer.module, offer.name);
+                if offer.module != module {
+                    bail!("{module} offers {shown} to be copied, which another module declares");
+                }
+                index::once(&mut offered, (offer.kind, offer.name.as_str()), (), || {
+                    format!("{module} offers {shown} to be copied twice")
+                })?;
+            }
+            let mut copies = HashMap::new();
+            for copy in &written.copies.requires {
+                let shown = format!("the {} {}.{}", copy.kind.spelt(), copy.module, copy.name);
+                if copy.module == module {
+                    bail!("{module} copied {shown}, which it declares itself");
+                }
+                let key = (copy.kind, copy.module.as_str(), copy.name.as_str());
+                index::once(&mut copies, key, (), || {
+                    format!("{module} copied {shown} twice")
+                })?;
+                let said = (copy.form.as_str(), copy.content.as_str());
+                if let Some(other) = copied.get(&key) {
+                    if *other != said {
+                        bail!("two modules copied {shown} as two different things");
+                    }
+                } else {
+                    index::unique(&mut copied, key, said);
                 }
             }
         }

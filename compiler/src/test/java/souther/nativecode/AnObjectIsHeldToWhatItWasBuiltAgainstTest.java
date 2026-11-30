@@ -26,7 +26,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>Refused exactly where code generated against one form is wrong against the other, and linked
  * where it is not: a body, a clause's condition or a parameter's name changed is the other build
  * running other code under the same linkage, and refusing it would ask every build reaching a
- * module to be rebuilt whenever the module is.
+ * module to be rebuilt whenever the module is. What this build copied of the other — a constant
+ * folded in, a helper inlined, the clauses of a type spread into one of its own — is code of the
+ * other build's compiled into this one, and is held as the checker recorded it.
  */
 class AnObjectIsHeldToWhatItWasBuiltAgainstTest {
 
@@ -172,6 +174,63 @@ class AnObjectIsHeldToWhatItWasBuiltAgainstTest {
 
         assertThatThrownBy(() -> linked(before, after, reaching, into))
                 .hasMessageContaining("another form of the type lib.shapes.Shape");
+    }
+
+    private static final String RULES = """
+            module lib.rules exposing ( threshold, doubled, unused, Priced )
+
+            let threshold = 100
+
+            let doubled (n: Int) : Int = n * 2
+
+            let unused (n: Int) : Int = n + 1
+
+            data Priced = { price: Int }
+                invariant priced = price >= 0
+            """;
+
+    private static final String COPYING = """
+            module app.judges exposing ( Order, judged )
+            import lib.rules ( threshold, doubled, Priced )
+
+            data Order = { ...Priced, count: Int }
+
+            behavior judged : (n: Int) -> Bool
+            let judged (n) = doubled(n) >= threshold
+            """;
+
+    /**
+     * A constant is folded into what reads it: the code built against it holds the value it had,
+     * and no call reaches the other object to ask again.
+     */
+    @Test
+    void aCopiedConstantChangedIsRefused(@TempDir Path into) {
+        assertThatThrownBy(() -> linked(RULES,
+                RULES.replace("let threshold = 100", "let threshold = 50"), COPYING, into))
+                .hasMessageContaining("another form of the copy of the value lib.rules.threshold");
+    }
+
+    /** A helper is inlined where it is called, so the body built against it is the old one. */
+    @Test
+    void anInlinedHelperChangedIsRefused(@TempDir Path into) {
+        assertThatThrownBy(() -> linked(RULES,
+                RULES.replace("= n * 2", "= n * 3"), COPYING, into))
+                .hasMessageContaining("another form of the copy of the helper lib.rules.doubled");
+    }
+
+    /** A type spread into one of this build's checks the clauses it spread, where it is built. */
+    @Test
+    void theClausesOfASpreadTypeChangedAreRefused(@TempDir Path into) {
+        assertThatThrownBy(() -> linked(RULES,
+                RULES.replace("price >= 0", "price >= 1"), COPYING, into))
+                .hasMessageContaining("another form of the copy of the clauses of lib.rules.Priced");
+    }
+
+    /** What nothing here copied is the other build's to change. */
+    @Test
+    void aHelperNothingCopiedChangedLinks(@TempDir Path into) throws Exception {
+        assertThat(linked(RULES, RULES.replace("= n + 1", "= n + 2"), COPYING, into).library())
+                .exists();
     }
 
     /**

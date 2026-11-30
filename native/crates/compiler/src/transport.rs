@@ -135,6 +135,11 @@ pub const MOVES: &[(u32, &str)] = &[
          declares it decided, at its callee (`callee-elsewhere`) or at each crossing by the rules \
          that build's object offers (`crossing-elsewhere`), in place of undecided",
     ),
+    (
+        36,
+        "each module says what its code copied of other modules' declarations and what its own \
+         offer to be copied, as the checker recorded them (`copies`: `provides`, `requires`)",
+    ),
 ];
 
 /// A document of [`TRANSPORT_VERSION`], and no other, read through [`Program::read`] and nothing
@@ -262,6 +267,8 @@ impl Program {
                 examples,
                 // A row the compile could not read hands over nothing, so it has no body.
                 unreproducible: _,
+                // What was copied is said of the code, and is no code itself.
+                copies: _,
             } = written;
             let module = name.as_str();
             let helpers = helpers
@@ -645,6 +652,53 @@ pub struct Module {
     /// and so have nothing to run: carried so that a reader counting a behavior's rows counts the
     /// ones that were written.
     pub unreproducible: Vec<Unreproducible>,
+    /// What its code copied of other modules' declarations, and what its own offer to be copied.
+    pub copies: Copies,
+}
+
+/// What a module's code copied of other modules' declarations, and what each of its own
+/// declarations offers another module to copy, as the checker recorded them (`CopyContract`).
+///
+/// Carried and not worked out here: the copies were made before the document was written, so the
+/// bodies it carries no longer say where one came from.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Copies {
+    pub provides: Vec<Copied>,
+    pub requires: Vec<Copied>,
+}
+
+/// One declaration as a copy of it is made: what it is, and the form and content of the copy, which
+/// are compared as written and read for nothing else.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Copied {
+    pub kind: CopiedKind,
+    pub module: String,
+    pub name: String,
+    pub form: String,
+    pub content: String,
+}
+
+/// What a copy is of: a helper's closed body, a value's, or a declaration's clauses.
+#[derive(
+    Debug, Deserialize, serde::Serialize, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum CopiedKind {
+    Helper,
+    Value,
+    Invariant,
+}
+
+impl CopiedKind {
+    pub fn spelt(self) -> &'static str {
+        match self {
+            CopiedKind::Helper => "helper",
+            CopiedKind::Value => "value",
+            CopiedKind::Invariant => "clauses of",
+        }
+    }
 }
 
 /// A value this module declares: the one place it runs.

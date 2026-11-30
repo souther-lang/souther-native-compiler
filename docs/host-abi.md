@@ -354,11 +354,21 @@ written in. For a published value: what it answers. A body, a clause's condition
 name are not recorded, since nothing generated elsewhere reads them, and changing one does not ask
 the builds reaching it to be rebuilt. The JVM backend draws the same line (`LinkageAgreement`).
 
-What a body copied of another build's declarations, a constant folded in or a helper inlined, is not
-held yet: the compile does not hand a backend what it copied (souther-lang/souther#3389), and an
-object says it has not recorded it rather than that it copied nothing. Until it does, a build whose
-constants or helpers another build copies is followed by a rebuild of each build that imports it.
-An object written before objects recorded any of this is refused, and is to be built again.
+What a body copied of another build's declarations is held too: a constant folded in, a helper
+inlined, the clauses of a type spread into one of this build's. The checker makes those copies
+before anything is written for a backend, so the code no longer says where one came from, and the
+compile hands over what it copied and what each declaration offers to be copied (`CopyContract`,
+the contract the JVM classes are stamped with). An object records both beside the rest, and a copy
+made of another form of a declaration than the one linked is refused as any other disagreement is:
+
+```
+this build's object was built against another form of the copy of the value lib.rules.threshold than lib.o offers:
+    content: built against 100, offered 50
+```
+
+A copy one module of an object made of another module of the same object is not held: the two are
+built together. An object written before objects recorded any of this is refused, and is to be
+built again.
 
 ## Loading a library
 

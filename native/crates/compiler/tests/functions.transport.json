@@ -3,6 +3,10 @@
   "declarations": [],
   "modules": [
     {
+      "copies": {
+        "provides": [],
+        "requires": []
+      },
       "definitions": [],
       "entries": [
         {
@@ -983,5 +987,5 @@
       ]
     }
   ],
-  "transport": 35
+  "transport": 36
 }

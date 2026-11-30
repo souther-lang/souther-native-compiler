@@ -874,6 +874,8 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
             examples,
             // A row the compile could not read has nothing to run, and no entry.
             unreproducible: _,
+            // What was copied is recorded for a link (`linkage`), and has no entry.
+            copies: _,
         } = written;
         for entry in value_entries {
             // Exported under value_symbol, which is the one thing about a value ever addressed

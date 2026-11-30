@@ -176,19 +176,18 @@ pub(crate) struct Carried {
     pub abi: u32,
     pub modules: Vec<Module>,
     pub linkage: crate::linkage::Contract,
-    pub copies: crate::linkage::Copies,
 }
 
-/// Which version of what an object says to a link this is: what [`Carried::linkage`] and
-/// [`Carried::copies`] are written as and what each fact of a record means.
+/// Which version of what an object says to a link this is: what [`Carried::linkage`] is written as
+/// and what each fact of a record means.
 ///
 /// Apart from [`VERSION`], which is what a host is told, and from the ABI generation, which is how
 /// code calls code: each moves for reasons the others do not. A fact added to a record, dropped
 /// from one, or read another way moves this, since an object recording the old one would be held
 /// to the new.
 ///
-/// 1: what an object offers and was built against of another build's declarations (#172), and
-/// that it has not recorded what it copied.
+/// 1: what an object offers and was built against of another build's declarations, and what it
+/// copied of them and offers to be copied (#172).
 pub(crate) const OBJECT: u32 = 1;
 
 /// A [`Carried`] as an object holds it.
@@ -200,7 +199,6 @@ struct WrittenCarried {
     abi: u32,
     modules: Vec<Module>,
     linkage: crate::linkage::Contract,
-    copies: crate::linkage::Copies,
 }
 
 /// What a carried surface says it is. An object built before an object said anything to a link
@@ -243,7 +241,6 @@ impl Carried {
             abi: written.abi,
             modules: written.modules,
             linkage: written.linkage,
-            copies: written.copies,
         })
     }
 }
@@ -1102,7 +1099,6 @@ mod tests {
                 provides: Default::default(),
                 requires: Default::default(),
             },
-            copies: crate::linkage::Copies::NotRecorded,
         };
         let written = serde_json::to_vec(&carried).expect("what an object carries is JSON");
         assert_eq!(Carried::read(&written).expect("and reads back"), carried);

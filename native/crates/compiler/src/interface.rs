@@ -712,7 +712,6 @@ impl Surface {
             abi: ABI_GENERATION,
             modules: self.modules.values().cloned().collect(),
             linkage,
-            copies: crate::linkage::Copies::NotRecorded,
         };
         let written =
             serde_json::to_vec(&carried).expect("what an object carries is JSON whatever it holds");

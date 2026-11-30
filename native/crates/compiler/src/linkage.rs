@@ -13,9 +13,14 @@
 //! object's code is generated from, and nothing else: a body changed, or a clause's condition, is
 //! the build that owns it running other code under the same linkage, and is not a reason to rebuild
 //! the builds that call it. That is the same line the JVM backend draws with `LinkageAgreement`.
-//! What a body copied of another module's declarations — a constant folded in, a helper inlined —
-//! is the other half, and is the checker's to record (`CopyContract`, souther#3389); until a
-//! compile hands it over, an object says it has not recorded it ([`Copies::NotRecorded`]).
+//!
+//! What a body copied of another module's declarations — a constant folded in, a helper inlined,
+//! the clauses of a type spread into one of its own — is the other half, and is not this backend's
+//! to work out: the checker made the copies before the document was written, and records them
+//! (`CopyContract`, which the JVM classes are stamped with too). Each is a record here like any
+//! other, of what was copied, and holds its form and content, which are compared as the checker
+//! wrote them. A copy is held by the same agreement as a call, so the two halves cannot come to be
+//! held two ways.
 //!
 //! Both sides are projected from the document by one function each of the kinds below, from the
 //! same transport values lowering reads. Where the document writes a declaration differently for
@@ -28,7 +33,9 @@
 //! declaration of another build exactly where the program reaches it (`ProgramWriter`), and lowering
 //! can read nothing the document does not carry, so no path through lowering reads a declaration
 //! that is not recorded here — a new one included. A published value is the one thing of another
-//! build a document does not list, and is required as the bodies reach it.
+//! build a document does not list, and is required as the bodies reach it. A copy one module of
+//! this object made of another of its modules is not required: the two are built together and are
+//! never of two forms.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,17 +44,33 @@ use serde::{Deserialize, Serialize};
 
 use crate::index;
 use crate::transport::{
-    AlternativesForm, Answers, BoundaryOutput, Case, Declaration, DeclaredBy, Holds, Program,
-    Target, Ty,
+    AlternativesForm, Answers, BoundaryOutput, Case, Copied, CopiedKind, Declaration, DeclaredBy,
+    Holds, Program, Target, Ty,
 };
 
 /// A declaration one object reaches in another: what a record is of.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "is", rename_all = "lowercase", deny_unknown_fields)]
 pub(crate) enum Reached {
-    Behavior { module: String, name: String },
-    Declaration { module: String, name: String },
-    Value { module: String, name: String },
+    Behavior {
+        module: String,
+        name: String,
+    },
+    Declaration {
+        module: String,
+        name: String,
+    },
+    Value {
+        module: String,
+        name: String,
+    },
+    /// What a copy of a declaration is: not a call into the other object, a body or clauses of it
+    /// compiled into this one.
+    Copy {
+        of: CopiedKind,
+        module: String,
+        name: String,
+    },
 }
 
 impl Reached {
@@ -55,7 +78,8 @@ impl Reached {
         match self {
             Reached::Behavior { module, .. }
             | Reached::Declaration { module, .. }
-            | Reached::Value { module, .. } => module,
+            | Reached::Value { module, .. }
+            | Reached::Copy { module, .. } => module,
         }
     }
 
@@ -64,6 +88,9 @@ impl Reached {
             Reached::Behavior { module, name } => format!("the behavior {module}.{name}"),
             Reached::Declaration { module, name } => format!("the type {module}.{name}"),
             Reached::Value { module, name } => format!("the value {module}.{name}"),
+            Reached::Copy { of, module, name } => {
+                format!("the copy of the {} {module}.{name}", of.spelt())
+            }
         }
     }
 }
@@ -157,17 +184,6 @@ impl TryFrom<WrittenContract> for Contract {
     }
 }
 
-/// What an object records of what its code copied of another build's declarations.
-///
-/// Not an empty record. Nothing recorded and nothing copied are two answers, and the first read as
-/// the second would pass every copy a link should hold. A compile does not hand a backend what it
-/// copied yet (souther#3389), so an object says it has not recorded it.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
-#[serde(tag = "are", rename_all = "kebab-case", deny_unknown_fields)]
-pub(crate) enum Copies {
-    NotRecorded,
-}
-
 impl Contract {
     /// What the object built from `program` offers and assumed. `values` is every published value
     /// a body of it reaches, with the type it answers.
@@ -218,6 +234,18 @@ impl Contract {
                 name: name.clone(),
             };
             index::unique(&mut requires, of, value(ty));
+        }
+        for module in &program.modules {
+            for offer in &module.copies.provides {
+                index::unique(&mut provides, copy_of(offer), copy(offer));
+            }
+            for made in &module.copies.requires {
+                // Two modules of this object copying one declaration copied it alike, which the
+                // document was held to when it was read.
+                if !modules.contains(&made.module) && !requires.contains_key(&copy_of(made)) {
+                    index::unique(&mut requires, copy_of(made), copy(made));
+                }
+            }
         }
         Contract {
             modules,
@@ -310,6 +338,22 @@ fn data(declaration: &Declaration) -> Facts {
             ("form", alternatives(form)),
         ]),
     }
+}
+
+fn copy_of(copied: &Copied) -> Reached {
+    Reached::Copy {
+        of: copied.kind,
+        module: copied.module.clone(),
+        name: copied.name.clone(),
+    }
+}
+
+/// What a copy is, as the checker wrote it.
+fn copy(copied: &Copied) -> Facts {
+    facts([
+        ("form", copied.form.clone()),
+        ("content", copied.content.clone()),
+    ])
 }
 
 /// What a call reading a published value is generated from: the value's entry takes nothing, so
@@ -428,8 +472,8 @@ pub(crate) fn agree(objects: &[Linked]) -> Result<()> {
                     if was != is {
                         moved.push_str(&format!(
                             "\n    {label}: built against {}, offered {}",
-                            was.map_or("nothing", String::as_str),
-                            is.map_or("nothing", String::as_str)
+                            shown_fact(was),
+                            shown_fact(is)
                         ));
                     }
                 }
@@ -450,6 +494,18 @@ pub(crate) fn agree(objects: &[Linked]) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// A fact as a refusal shows it. A copy's content is a closed body as the checker writes one, which
+/// says nothing to a reader at the length of a body; a constant's is the constant, which does.
+fn shown_fact(fact: Option<&String>) -> String {
+    match fact {
+        None => "nothing".to_string(),
+        Some(fact) if fact.chars().count() > 60 => {
+            format!("a form of {} characters", fact.chars().count())
+        }
+        Some(fact) => fact.clone(),
+    }
 }
 
 #[cfg(test)]

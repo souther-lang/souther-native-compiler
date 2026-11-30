@@ -3,6 +3,9 @@ package souther.nativecode.transport;
 import souther.compiler.abort.AbortKind;
 import souther.compiler.abort.AbortSet;
 import souther.compiler.check.CallElaborator;
+import souther.compiler.copied.CopyContract;
+import souther.compiler.copied.CopyRecord;
+import souther.compiler.copied.CopyTarget;
 import souther.compiler.core.BoundaryConstraint;
 import souther.compiler.core.MessageForm;
 import souther.compiler.core.Composition;
@@ -60,6 +63,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
 import java.util.StringJoiner;
 import java.util.function.Function;
 
@@ -97,7 +101,7 @@ public final class ProgramWriter {
      * written moves, so that a driver and a writer that disagree say so rather than producing an
      * object that is wrong quietly.
      */
-    public static final int TRANSPORT_VERSION = 35;
+    public static final int TRANSPORT_VERSION = 36;
 
     private final CheckedProgram program;
 
@@ -693,7 +697,33 @@ public final class ProgramWriter {
                 + ",\"entries\":" + entries
                 + ",\"definitions\":" + definitions
                 + ",\"examples\":" + examples
-                + ",\"unreproducible\":" + unreproducible + "}";
+                + ",\"unreproducible\":" + unreproducible
+                + ",\"copies\":" + copies(module.copies()) + "}";
+    }
+
+    /**
+     * What the module's code copied of other modules' declarations, and what each of its own
+     * declarations offers another module to copy, as the checker recorded them: the same contract
+     * its JVM classes are stamped with.
+     *
+     * <p>Carried rather than worked out on the far side. The copies were made before any of this is
+     * written — a constant folded into what reads it, a helper inlined where it is called — so the
+     * bodies above no longer say where one came from, and an object that is to be held to what it
+     * was built against has only this to say what it copied.
+     */
+    private String copies(CopyContract contract) {
+        return "{\"provides\":" + copied(contract.provides())
+                + ",\"requires\":" + copied(contract.requires()) + "}";
+    }
+
+    private String copied(SortedMap<CopyTarget, CopyRecord> records) {
+        StringJoiner out = new StringJoiner(",", "[", "]");
+        records.forEach((target, record) -> out.add("{\"kind\":" + quoted(target.kind())
+                + ",\"module\":" + quoted(target.module())
+                + ",\"name\":" + quoted(target.name())
+                + ",\"form\":" + quoted(record.form().written())
+                + ",\"content\":" + quoted(record.content()) + "}"));
+        return out.toString();
     }
 
     /**
