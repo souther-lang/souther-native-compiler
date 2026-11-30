@@ -35,6 +35,7 @@ set -euo pipefail
 . "$(dirname "$0")/require-go.sh"
 . "$(dirname "$0")/asking.sh"
 . "$(dirname "$0")/go-runtime.sh"
+. "$(dirname "$0")/verifying.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -52,11 +53,7 @@ before="$(clone)"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-# Git runs here with no configuration but the clone's own, and is told not to guess who makes a
-# commit: what is committed here says who makes it, and does not pass on one machine and fail on
-# another for what that machine's Git is set up with.
-printf '[user]\n\tuseConfigOnly = true\n' > "$work/gitconfig"
-export GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_NOSYSTEM=1
+git_of_the_clone_alone
 
 directory="bindings/go/runtime"
 repository="https://github.com/souther-lang/souther-native-compiler"
@@ -91,24 +88,7 @@ pseudo="require example.com/unreleased v0.0.0-20260101000000-0123456789ab"
 [ "$(printf 'module m\n\n%s\nrequire example.com/released v1.2.3\n' "$pseudo" | go_unreleased)" = "$pseudo" ] \
     || fail "a pseudo-version among releases was not said, alone"
 
-# A commit of the runtime's directory as HEAD has it, and nothing else, with each <path> <file> of
-# the rest of the arguments put in place of the runtime's file at <path>; reached by no ref.
-runtime_commit() {
-    local message="$1"
-    shift
-    local index blob
-    index="$(mktemp -u "$work/index.XXXXXX")"
-    GIT_INDEX_FILE="$index" git read-tree --prefix="$directory/" "HEAD:$directory"
-    while [ "$#" -gt 0 ]; do
-        blob="$(git hash-object -w "$2")"
-        GIT_INDEX_FILE="$index" git update-index --add --cacheinfo 100644 "$blob" "$directory/$1"
-        shift 2
-    done
-    GIT_AUTHOR_NAME=check GIT_AUTHOR_EMAIL=check@example.com GIT_COMMITTER_NAME=check \
-        GIT_COMMITTER_EMAIL=check@example.com \
-        git commit-tree "$(GIT_INDEX_FILE="$index" git write-tree)" -m "$message"
-}
-headed="$(runtime_commit "the runtime as HEAD has it")"
+headed="$(runtime_commit "$directory" "the runtime as HEAD has it")"
 
 # Git is told that the repository stands where GitHub does, for everything below.
 git init --quiet --bare "$work/remote.git"
@@ -148,11 +128,21 @@ echo "a host that requires $module v$version by its path is built, with no repla
 
 # What is refused, before anything is pushed.
 git init --quiet --bare "$work/none.git"
+# Every ref of every repository made here, which a refusal leaves as it was: whatever it was asked
+# of, nothing was pushed anywhere.
+pushed() {
+    local repository
+    for repository in "$work"/*.git; do
+        printf '%s\n' "$repository"
+        git -C "$repository" for-each-ref --format='%(refname) %(objectname)'
+    done
+}
 refused() {
     local why="$1"
     local wanted="$2"
     shift 2
-    local said
+    local said before
+    before="$(pushed)"
     if said="$("$publish" "$@" 2>&1)"; then
         fail "$why was not refused: $said"
     fi
@@ -160,26 +150,26 @@ refused() {
         *"$wanted"*) ;;
         *) fail "$why was refused for another reason than '$wanted': $said" ;;
     esac
-    [ -z "$(ref_at "$work/none.git")" ] || fail "$why was refused after something was pushed"
+    [ "$(pushed)" = "$before" ] || fail "$why was refused after something was pushed"
     echo "refused: $why"
 }
 printf '1.0\n' > "$work/VERSION"
 refused "a version that is not one" "is not a semantic version" \
-    --check "$work/none.git" "$(runtime_commit "no version" VERSION "$work/VERSION")"
+    --check "$work/none.git" "$(runtime_commit "$directory" "no version" VERSION "$work/VERSION")"
 cp "$directory/run.go" "$work/run.go"
 printf '\n// changed\n' >> "$work/run.go"
 refused "a runtime that changed and kept its version" "give it another version" \
-    --check "$work/remote.git" "$(runtime_commit "changed, and not given another version" run.go "$work/run.go")"
+    --check "$work/remote.git" "$(runtime_commit "$directory" "changed, and not given another version" run.go "$work/run.go")"
 cp "$directory/go.mod" "$work/pseudo.go.mod"
 printf '\n%s\n' "$pseudo" >> "$work/pseudo.go.mod"
 refused "a publication of a runtime requiring a pseudo-version" "requires what is not released" \
-    "$work/none.git" "$(runtime_commit "requires a pseudo-version" go.mod "$work/pseudo.go.mod")"
+    "$work/none.git" "$(runtime_commit "$directory" "requires a pseudo-version" go.mod "$work/pseudo.go.mod")"
 
 # And one requiring releases only is published. Its requirements are dropped, which fetching the
 # module by its path and version does not read.
 sed -E '/^require|^\)|^[[:space:]]/d' "$directory/go.mod" > "$work/released.go.mod"
 : > "$work/go.sum"
-released="$(runtime_commit "requires releases only" go.mod "$work/released.go.mod" go.sum "$work/go.sum")"
+released="$(runtime_commit "$directory" "requires releases only" go.mod "$work/released.go.mod" go.sum "$work/go.sum")"
 git init --quiet --bare "$work/third.git"
 said="$(GIT_CONFIG_KEY_0="url.file://$work/third.git.insteadOf" "$publish" "$work/third.git" "$released" 2>&1)" \
     || fail "a publication requiring releases only was refused: $said"

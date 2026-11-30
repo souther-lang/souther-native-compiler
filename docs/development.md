@@ -254,7 +254,10 @@ holds each of those answers at the function that reads it, of a few lines and a 
 made for it, what a crate is in one Python of archives it writes, and a publication, once on each of
 its paths, of a runtime of four files with a `cargo` that records what it is asked. The three
 runtimes' verifications run Git with no configuration but the clone's own, told not to guess who
-makes a commit, so a commit a test makes says who makes it on every machine.
+makes a commit, and make every commit through
+[`scripts/verifying.sh`](../scripts/verifying.sh), which says who makes it; and
+`EveryCommitAScriptMakesSaysWhoMakesItTest` holds every `git commit` and `git commit-tree` in a
+script to naming its author and its committer itself.
 
 The checksums are a fact about builds that follow the commit, so the file is not committed, and a
 build of a release version that does not have every one of them fails

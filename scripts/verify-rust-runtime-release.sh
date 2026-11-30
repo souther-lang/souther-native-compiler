@@ -32,9 +32,8 @@
 # has build metadata, and a publication asked of another index, are refused before any index is
 # asked.
 #
-# Git runs here with no configuration but the clone's own, and is told not to guess who makes a
-# commit: what is committed here says who makes it, and does not pass on one machine and fail on
-# another for what that machine's Git is set up with. Needs Cargo, jq, Python 3, and crates.io.
+# Git runs with no configuration but the clone's own, and every commit made here says who makes it
+# (scripts/verifying.sh). Needs Cargo, jq, Python 3, and crates.io.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,6 +41,7 @@ cd "$root"
 
 . "$root/scripts/asking.sh"
 . "$root/scripts/rust-runtime.sh"
+. "$root/scripts/verifying.sh"
 
 # What this clone is, which a check and a publication read and do not change.
 clone() {
@@ -52,27 +52,40 @@ before="$(clone)"
 
 work="$(mktemp -d)"
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
-printf '[user]\n\tuseConfigOnly = true\n' > "$work/gitconfig"
-export GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_NOSYSTEM=1
+git_of_the_clone_alone
 
 fail() {
     echo "$*" >&2
     exit 1
 }
 
-# Runs a function of rust-runtime.sh where it may end what runs it, and prints what it said and,
-# where it did not end what ran it, "<answered:...>" with what it set `crate_listed` to.
+# Runs a function of rust-runtime.sh in a shell of its own, which the function may end, and prints
+# what it said and, where it answered rather than ended, what it set `crate_listed` to. How it ends
+# says which: whether it answered is never read out of what it printed.
 outcome() {
-    ( crate_listed=""; "$@"; echo "<answered:$crate_listed>" ) 2>&1 || true
+    ( crate_listed=""; "$@" || exit; printf '%s' "$crate_listed" ) 2>&1
 }
-# Holds <said>, what outcome printed, to having ended and said <words>.
+# Holds the function run by the rest of the arguments to answering <answer>, as <why>.
+answers() {
+    local answer="$1" why="$2" said
+    shift 2
+    said="$(outcome "$@")" || fail "$why ended what read it:
+$said"
+    [ "$said" = "$answer" ] || fail "$why answered '$said', and should have answered '$answer'"
+}
+# Holds the function run by the rest of the arguments to ending what runs it and saying <words>, as
+# <why>.
 ended() {
-    case "$1" in
-        *"<answered:"*) fail "$2 was answered, and should have ended what read it:
-$1" ;;
-        *"$3"*) ;;
-        *) fail "$2 ended what read it, and did not say '$3':
-$1" ;;
+    local why="$1" words="$2" said
+    shift 2
+    if said="$(outcome "$@")"; then
+        fail "$why was answered, and should have ended what read it:
+$said"
+    fi
+    case "$said" in
+        *"$words"*) ;;
+        *) fail "$why ended what read it, and did not say '$words':
+$said" ;;
     esac
 }
 
@@ -82,20 +95,6 @@ line() {
         "$1" "$2" "${4:-$(printf '%064d' 0)}" "${3:-false}"
 }
 
-# A commit of the files of <dir>, at their paths there, and no others, reached by no ref: its index
-# is its own, so this clone's is not touched.
-commit_of() {
-    local with="$1" message="$2"
-    local index
-    index="$work/index.$(basename "$with")"
-    (cd "$with" && find . -type f | sed 's#^\./##' | LC_ALL=C sort) > "$index.paths"
-    sed "s#^#$with/#" "$index.paths" | git hash-object -w --stdin-paths > "$index.blobs"
-    paste "$index.blobs" "$index.paths" | awk -F '\t' '{ print "100644 blob " $1 "\t" $2 }' \
-        | GIT_INDEX_FILE="$index" git update-index --index-info
-    GIT_AUTHOR_NAME=check GIT_AUTHOR_EMAIL=check@example.com GIT_COMMITTER_NAME=check \
-        GIT_COMMITTER_EMAIL=check@example.com \
-        git commit-tree "$(GIT_INDEX_FILE="$index" git write-tree)" -m "$message"
-}
 
 # A publication of a runtime of four files named <name> at <version>, one of them a file Git tracks
 # whose name begins with a dot, run beside what is held below, since what it waits for is an index:
@@ -144,23 +143,18 @@ publication fresh https://index.crates.io "$fresh"
 
 # What an index lists.
 { line "$name" 1.0.0 true; line "$name" 0.9.0; } > "$work/index"
-said="$(outcome listing_of "$work/index" "$name" 1.0.0 "$work/listed" index)"
-[ "$said" = "<answered:true>" ] || fail "an index listing $name 1.0.0, yanked, did not list it:
-$said"
+answers true "an index listing $name 1.0.0, yanked," listing_of "$work/index" "$name" 1.0.0 "$work/listed" index
 [ "$(jq -r .vers "$work/listed")" = 1.0.0 ] || fail "the line listing $name 1.0.0 is $(cat "$work/listed")"
-said="$(outcome listing_of "$work/index" "$name" 1.0.0+other "$work/listed" index)"
-[ "$said" = "<answered:true>" ] || fail "an index listing $name 1.0.0 did not list 1.0.0+other, which a registry takes for it:
-$said"
-said="$(outcome listing_of "$work/index" "$name" 2.0.0 "$work/listed" index)"
-[ "$said" = "<answered:false>" ] || fail "an index of other versions than $name 2.0.0 listed it:
-$said"
-ended "$(outcome listing_of "$work/index" "$name" 1.0.0 "$work" index)" "a listing that cannot be kept" \
-    "could not keep what index lists"
+answers true "an index listing $name 1.0.0, asked for 1.0.0+other, which a registry takes for it," \
+    listing_of "$work/index" "$name" 1.0.0+other "$work/listed" index
+answers false "an index of other versions than $name 2.0.0" listing_of "$work/index" "$name" 2.0.0 "$work/listed" index
+ended "a listing that cannot be kept" "could not keep what index lists" \
+    listing_of "$work/index" "$name" 1.0.0 "$work" index
 [ -n "$(crate_version_refusal 0.2.0+modified)" ] || fail "a runtime's version with build metadata was not refused"
 [ -z "$(crate_version_refusal 0.2.0-rc.1)" ] || fail "a runtime's prerelease version was refused"
 answered() {
     printf '%s' "$1" > "$work/answer"
-    ended "$(outcome listing_of "$work/answer" "$name" 1.0.0 "$work/listed" index)" "an index answering $2" "$3"
+    ended "an index answering $2" "$3" listing_of "$work/answer" "$name" 1.0.0 "$work/listed" index
 }
 answered $'  \n' "blanks" "answered no line"
 answered $'not json\n' "what is not JSON" "answered what is not JSON"
@@ -168,8 +162,7 @@ answered $'{}\n' "an empty object" "a line that is not a version of $name"
 answered $'null\n' "null" "a line that is not a version of $name"
 answered "$(line another-crate 1.0.0)" "another crate's line" "a line that is not a version of $name"
 answered "$(line "$name" 1.0.0; line "$name" 1.0.0 true)" "the version twice" "1.0.0 2 times"
-ended "$(outcome crate_listing http://127.0.0.1:1 "$name" 1.0.0 "$work/listed")" "an index that cannot be reached" \
-    "could not ask"
+ended "an index that cannot be reached" "could not ask" crate_listing http://127.0.0.1:1 "$name" 1.0.0 "$work/listed"
 
 # Where a config says crates are.
 line Ab-Crate 1.0.0 false "$(printf '%064d' 1)" > "$work/listed"
@@ -181,8 +174,8 @@ printf '{"dl":"https://crates.example/{prefix}/{lowerprefix}/{crate}-{version}-{
     = "https://crates.example/Ab/-C/ab/-c/Ab-Crate-1.0.0-$(printf '%064d' 1)" ] \
     || fail "a config naming a template said $(download_url "$work/config" index "$work/listed")"
 printf '{"dl":1}' > "$work/config"
-ended "$(outcome download_url "$work/config" index "$work/listed")" "a config naming no place" \
-    "says nowhere crates are downloaded from"
+ended "a config naming no place" "says nowhere crates are downloaded from" \
+    download_url "$work/config" index "$work/listed"
 
 # A crate as a registry serves it: the files of <dir> under <root>/, packed when <time> says, in the
 # order find walks them.
@@ -201,15 +194,10 @@ printf '{"git":{"sha1":"%040d"}}\n' 1 > "$work/a/.cargo_vcs_info.json"
 pack "$work/a" "$work/a.crate" "$name-1.0.0" 202001010000
 
 # A crate held to its line.
-held() {
-    line "$name" 1.0.0 false "$(shasum -a 256 "$1" | cut -d ' ' -f 1)" > "$work/listed"
-    outcome held_crate "$1" "$work/listed" served
-}
-said="$(held "$work/a.crate")"
-[ "$said" = "<answered:>" ] || fail "a crate held to its own line was refused:
-$said"
+line "$name" 1.0.0 false "$(shasum -a 256 "$work/a.crate" | cut -d ' ' -f 1)" > "$work/listed"
+answers "" "a crate held to its own line" held_crate "$work/a.crate" "$work/listed" served
 line "$name" 1.0.0 false "$(printf '%064d' 0)" > "$work/listed"
-ended "$(outcome held_crate "$work/a.crate" "$work/listed" served)" "a crate not the one listed" "is not the crate listed"
+ended "a crate not the one listed" "is not the crate listed" held_crate "$work/a.crate" "$work/listed" served
 
 # What two crates hold.
 differences() {

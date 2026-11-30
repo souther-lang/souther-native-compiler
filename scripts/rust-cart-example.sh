@@ -28,13 +28,9 @@ version="$(cargo metadata --no-deps --format-version 1 --manifest-path "$runtime
 # Whether crates.io lists the version, read as scripts/publish-rust-runtime.sh reads it (crate_listing).
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-published=0
 crate_listing https://index.crates.io souther-binding-runtime "$version" "$work/listed"
-if $crate_listed; then
-    published=1
-fi
 
-if [ "$published" -gt 0 ]; then
+if $crate_listed; then
     "$example/bin/build"
     cd "$example"
     cargo test --locked
