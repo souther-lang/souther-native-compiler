@@ -105,8 +105,16 @@ public final class FixturesBuilt implements TestExecutionListener {
     }
 
     private static boolean ofThisModule(Class<?> type) {
-        return souther.bindings.Classes.of(type).equals(HERE);
+        return OF_THIS_MODULE.get(type);
     }
+
+    /** Whether a class is of this module, worked out once for each class and not at each test. */
+    private static final ClassValue<Boolean> OF_THIS_MODULE = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            return souther.bindings.Classes.of(type).equals(HERE);
+        }
+    };
 
     /** The classes the plan runs tests of. */
     private static List<Class<?>> classes(TestPlan plan) {

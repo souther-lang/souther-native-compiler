@@ -2,8 +2,9 @@ package souther.nativecode;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.api.parallel.Isolated;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -40,17 +41,23 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>Read over HTTP from a server of the test's own, so that what is asked and what is kept are what
  * a real fetch would do.
  *
- * <p>Alone, since a released compiler is one that no system property names a driver for, and the
- * temporary directory is held to have no copy of a jar left in it after a command.
+ * <p>Beside the other classes, since nothing here sets a property or reads the temporary
+ * directory. What a release does with a property naming a driver, and that a command leaves no
+ * copy of a jar in the temporary directory, are asked by a class that runs alone and serves through
+ * the helpers here.
+ *
+ * <p>Its tests at once as well: each serves from a server of its own into a directory of its own,
+ * and what they share is built before any of them runs. One after another, they were the longest
+ * class of the run.
  */
-@Isolated
+@Execution(ExecutionMode.CONCURRENT)
 class TheCommandFetchesWhatItNeedsOnFirstUseTest {
 
-    private static final String VERSION = "1.2.3";
+    static final String VERSION = "1.2.3";
     private static final String JAR = "/maven/org/souther-lang/souther-binding-php/" + VERSION
             + "/souther-binding-php-" + VERSION + ".jar";
 
-    private static final String MONEY = """
+    static final String MONEY = """
             module shop.money exposing ( Money )
 
             data Money = Int
@@ -58,7 +65,7 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
             """;
 
     /** A server holding files by path, and counting what was asked of it. */
-    private static final class Served implements AutoCloseable {
+    static final class Served implements AutoCloseable {
         final Map<String, byte[]> files = new ConcurrentHashMap<>();
         final Map<String, Integer> asked = new ConcurrentHashMap<>();
         private final HttpServer server;
@@ -131,7 +138,7 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
         }
     }
 
-    private record Ran(int ended, String printed, String said) {
+    record Ran(int ended, String printed, String said) {
     }
 
     /** What each test unpacked, let go of once it is done. */
@@ -147,7 +154,7 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
         return NativeBundle.unpacked(held, fetching);
     }
 
-    private static Fetching fetching(Served served, Path cache, String version,
+    static Fetching fetching(Served served, Path cache, String version,
                                      Map<String, String> checksums) {
         return new Fetching(cache, false, served.at("/maven"), served.at("/releases"), version,
                 version, checksums, Downloads.http());
@@ -445,59 +452,6 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
         }
     }
 
-    /**
-     * A released compiler is run in the middle of somebody's project, and an executable that the
-     * project has where a clone keeps its driver is not the driver: it is code the compiler holds no
-     * checksum for. The driver is the one named, or the one fetched and checked.
-     */
-    @Test
-    void aDriverInTheDirectoryTheCommandRunsInIsNotTheOneItRuns(@TempDir Path into) throws Exception {
-        String named = System.getProperty(NativeCompiler.DRIVER_PROPERTY);
-        Path decoy = Path.of("native", "target", "debug", "souther-native-driver");
-        try (Served served = new Served()) {
-            byte[] bundle = bundle(Map.of(NativeBundle.DRIVER, "#!/bin/sh\n",
-                    NativeBundle.ARCHIVE, "archive", NativeBundle.REQUIREMENTS, "-lm\n"));
-            Fetching fetching = releasedWith(served, into, bundle);
-            served.files.put(bundleAt(), bundle);
-            Files.createDirectories(decoy.getParent());
-            Files.writeString(decoy, "#!/bin/sh\nexit 0\n");
-            assertThat(decoy.toFile().setExecutable(true)).isTrue();
-            System.clearProperty(NativeCompiler.DRIVER_PROPERTY);
-            try {
-                assertThat(System.getProperty(NativeCompiler.DRIVER_PROPERTY))
-                        .as("nothing names a driver").isNull();
-
-                Ran ran = run(fetching, "--fetch");
-
-                assertThat(ran.printed()).doesNotContain("this build's own")
-                        .contains("the driver " + into.resolve("cache/native"));
-                assertThat(served.asked).containsEntry(bundleAt(), 1);
-            } finally {
-                if (named != null) {
-                    System.setProperty(NativeCompiler.DRIVER_PROPERTY, named);
-                }
-                Files.deleteIfExists(decoy);
-                for (Path directory = decoy.getParent(); directory != null; directory = directory.getParent()) {
-                    Files.deleteIfExists(directory);
-                }
-            }
-        }
-    }
-
-    @Test
-    void noDriverNamedIsARefusalThatSaysWhereOneIsNamed() throws Exception {
-        String named = System.getProperty(NativeCompiler.DRIVER_PROPERTY);
-        System.clearProperty(NativeCompiler.DRIVER_PROPERTY);
-        try {
-            assertThatThrownBy(() -> NativeCompiler.driven("{}")).isInstanceOf(IOException.class)
-                    .hasMessageContaining(NativeCompiler.DRIVER_PROPERTY);
-        } finally {
-            if (named != null) {
-                System.setProperty(NativeCompiler.DRIVER_PROPERTY, named);
-            }
-        }
-    }
-
     @Test
     void theDriverIsNotFetchedWhereTheCommandIsOffline(@TempDir Path into) throws Exception {
         try (Served served = new Served()) {
@@ -522,41 +476,6 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
                 .isInstanceOf(NotFetched.class);
         assertThatThrownBy(() -> NativeBundle.platform("Linux", "riscv64"))
                 .isInstanceOf(NotFetched.class);
-    }
-
-    /**
-     * {@code --fetch} prepares the cache and nothing that runs: it keeps the bundle and the jars, and
-     * leaves no copy of a jar in the temporary directory and no driver unpacked, since nothing would
-     * own them.
-     */
-    @Test
-    void fetchKeepsWhatIsFetchedAndMakesNothingToRun(@TempDir Path into) throws Exception {
-        String named = System.getProperty(NativeCompiler.DRIVER_PROPERTY);
-        try (Served served = new Served()) {
-            Map<String, String> checksums = new java.util.HashMap<>(served.serveGenerator());
-            for (String id : List.of("rust", "go")) {
-                byte[] jar = bytes("a jar of " + id);
-                served.files.put("/maven/org/souther-lang/souther-binding-" + id + "/" + VERSION
-                        + "/souther-binding-" + id + "-" + VERSION + ".jar", jar);
-                checksums.put(ReleaseChecksums.generator(id), Fetching.sha256(jar));
-            }
-            Path temporary = Path.of(System.getProperty("java.io.tmpdir"));
-            List<Path> before = copies(temporary);
-            System.clearProperty(NativeCompiler.DRIVER_PROPERTY);
-
-            Ran ran = run(fetching(served, into.resolve("cache"), VERSION, checksums), "--fetch");
-
-            assertThat(ran.ended()).as(ran.said()).isZero();
-            assertThat(ran.printed()).contains("the driver " + keptBundle(into))
-                    .contains(kept(into, "php", checksums.get(ReleaseChecksums.generator("php")))
-                            .toString());
-            assertThat(copies(temporary)).as("no copy of a jar").isEqualTo(before);
-            assertThat(into.resolve("cache/run")).as("no driver unpacked").doesNotExist();
-        } finally {
-            if (named != null) {
-                System.setProperty(NativeCompiler.DRIVER_PROPERTY, named);
-            }
-        }
     }
 
     /**
@@ -632,40 +551,6 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
     }
 
     /**
-     * A release runs the driver of its own release and reads no property naming another, as it runs
-     * only the generators its checksums name: a program built by a release with a driver named beside
-     * it is built by the one it fetched and checked, and the one named never runs.
-     */
-    @Test
-    void aReleaseRunsItsOwnDriverWhateverIsNamed(@TempDir Path into) throws Exception {
-        String named = System.getProperty(NativeCompiler.DRIVER_PROPERTY);
-        Path decoy = into.resolve("decoy");
-        Path ran = into.resolve("the decoy ran");
-        Files.writeString(decoy, "#!/bin/sh\ntouch '" + ran + "'\nexit 1\n");
-        assertThat(decoy.toFile().setExecutable(true)).isTrue();
-        try (Served served = new Served()) {
-            Map<String, String> checksums = served.serveTheDriverThisBuildMade();
-            Fetching fetching = fetching(served, into.resolve("cache"), VERSION, checksums);
-            Path model = Files.createDirectories(into.resolve("model"));
-            Files.writeString(model.resolve("money.sou"), MONEY, StandardCharsets.UTF_8);
-            System.setProperty(NativeCompiler.DRIVER_PROPERTY, decoy.toString());
-
-            Ran object = run(fetching, "-o", into.resolve("money.o").toString(), model.toString());
-
-            assertThat(object.ended()).as(object.said()).isZero();
-            assertThat(into.resolve("money.o")).isNotEmptyFile();
-            assertThat(ran).as("the driver named beside a release").doesNotExist();
-            assertThat(served.asked).containsEntry(bundleAt(), 1);
-        } finally {
-            if (named == null) {
-                System.clearProperty(NativeCompiler.DRIVER_PROPERTY);
-            } else {
-                System.setProperty(NativeCompiler.DRIVER_PROPERTY, named);
-            }
-        }
-    }
-
-    /**
      * A release's first run, from nothing kept to a library and its binding: the generator's jar
      * and the driver's bundle are each fetched once, held to the checksum the release carries, and
      * what is built is built by them. Every other test here stops at the part it asks about; this
@@ -690,26 +575,19 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
         }
     }
 
-    private static List<Path> copies(Path temporary) throws IOException {
-        try (Stream<Path> held = Files.list(temporary)) {
-            return held.filter(it -> it.getFileName().toString().startsWith("souther-generator-"))
-                    .sorted().toList();
-        }
-    }
-
     /** A fetching whose release carries the checksum of {@code bundle} for this platform. */
-    private static Fetching releasedWith(Served served, Path into, byte[] bundle) throws Exception {
+    static Fetching releasedWith(Served served, Path into, byte[] bundle) throws Exception {
         return fetching(served, into.resolve("cache"), VERSION,
                 Map.of(ReleaseChecksums.bundle(NativeBundle.platform()), Fetching.sha256(bundle)));
     }
 
-    private static String bundleAt() throws Exception {
+    static String bundleAt() throws Exception {
         return "/releases/v" + VERSION + "/souther-native-" + VERSION + "-" + NativeBundle.platform()
                 + ".zip";
     }
 
     /** Where the bundle of this platform is kept. */
-    private static Path keptBundle(Path into) throws Exception {
+    static Path keptBundle(Path into) throws Exception {
         return into.resolve("cache/native/" + VERSION + "/souther-native-" + VERSION + "-"
                 + NativeBundle.platform() + ".zip");
     }
@@ -770,12 +648,12 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
     }
 
     /** Where the jar of the {@code id} generator of this release, whose digest is {@code sha256}, is kept. */
-    private static Path kept(Path into, String id, String sha256) {
+    static Path kept(Path into, String id, String sha256) {
         return into.resolve("cache/generators/org/souther-lang/souther-binding-" + id + "/" + VERSION
                 + "/" + sha256 + ".jar");
     }
 
-    private static Ran run(Fetching fetching, String... command) {
+    static Ran run(Fetching fetching, String... command) {
         ByteArrayOutputStream printed = new ByteArrayOutputStream();
         ByteArrayOutputStream said = new ByteArrayOutputStream();
         int ended = Main.run(List.of(command), ThisProcess.writing(
@@ -785,11 +663,11 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
                 said.toString(StandardCharsets.UTF_8));
     }
 
-    private static byte[] bytes(String text) {
+    static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.UTF_8);
     }
 
-    private static byte[] bundle(Map<String, String> files) throws IOException {
+    static byte[] bundle(Map<String, String> files) throws IOException {
         Map<String, byte[]> bytes = new LinkedHashMap<>();
         files.forEach((name, content) -> bytes.put(name, bytes(content)));
         return zip(bytes);
@@ -815,7 +693,7 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
      * runtime archive beside it stands in for the one a release holds: a driver writing an object
      * links nothing, and the archive is most of a bundle's bytes, hashed and unpacked each time.
      */
-    private static final Fixture<Bundled> BUILT = Fixture.of(() -> Bundled.of(false));
+    static final Fixture<Bundled> BUILT = Fixture.of(() -> Bundled.of(false));
 
     /** The same driver with the runtime this build made beside it, which linking a library reads. */
     private static final Fixture<Bundled> RELEASED = Fixture.of(() -> Bundled.of(true));
@@ -839,6 +717,6 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
     }
 
     /** A jar of the generator a test serves, found the way a real one is: through its service file. */
-    private static final Fixture<byte[]> JAR_BYTES =
+    static final Fixture<byte[]> JAR_BYTES =
             Fixture.of(() -> GeneratorJar.of("php", FetchedGenerator.class).bytes());
 }
