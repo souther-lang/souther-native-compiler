@@ -60,6 +60,10 @@ fn constants() -> Vec<(&'static str, i128)> {
         ),
         ("HOST_EXCEPTION", HOST_EXCEPTION.into()),
         ("FAKE_NO_OUTPUT", FAKE_NO_OUTPUT.into()),
+        ("RUN_NO_ROOM", RUN_NO_ROOM.into()),
+        ("SETTLED_WROTE", SETTLED_WROTE.into()),
+        ("SETTLED_NO_PLACE", SETTLED_NO_PLACE.into()),
+        ("SETTLED_NO_ROOM", SETTLED_NO_ROOM.into()),
         ("HASH_START", HASH_START.into()),
         ("HASH_PRESENT", HASH_PRESENT.into()),
         ("SURFACE_LENGTH", SURFACE_LENGTH as i128),
@@ -93,7 +97,11 @@ fn surface() -> BTreeSet<String> {
     for case in HOST_CASES {
         lines.insert(format!("case {case:?}"));
     }
-    for (name, status) in HOST_STATUSES.iter().chain(EXAMPLE_STATUSES) {
+    for (name, status) in HOST_STATUSES
+        .iter()
+        .chain(EXECUTION_STATUSES)
+        .chain(EXAMPLE_STATUSES)
+    {
         lines.insert(format!("status {name} = {status}"));
     }
     lines.insert(format!("answers {IMPLEMENTATION_ANSWERS:?}"));

@@ -1221,7 +1221,7 @@ mod tests {
                 souther_rational_from_int(bottom),
                 &mut out,
             );
-            assert_eq!(wrote, Bool::TRUE);
+            assert_eq!(wrote, crate::Settled::WROTE);
             crate::rational::souther_rational_hash(out)
         };
         assert_eq!(ratio(1, 2), ratio(2, 4));

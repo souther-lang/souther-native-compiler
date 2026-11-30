@@ -207,6 +207,22 @@ impl From<bool> for Bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Comparison(pub i64);
 
+/// What a function working out an exact answer says of it: written, no place for it, or no room to
+/// work it out (`souther_native_abi::Word::Settled`). One byte, and not a [`Bool`]: written is one
+/// as true is, and a caller reading this as a truth would read no room as written.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settled(pub u8);
+
+impl Settled {
+    /// The answer was written through the room handed over.
+    pub const WROTE: Settled = Settled(souther_native_abi::SETTLED_WROTE);
+    /// The answer has no place, and nothing was written.
+    pub const NO_PLACE: Settled = Settled(souther_native_abi::SETTLED_NO_PLACE);
+    /// The run had no room to work the answer out, and nothing was written.
+    pub const NO_ROOM: Settled = Settled(souther_native_abi::SETTLED_NO_ROOM);
+}
+
 /// Room for a value, reached by generated code.
 ///
 /// # Safety

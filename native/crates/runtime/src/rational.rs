@@ -9,11 +9,14 @@
 //! answering whether it wrote its value (`kernels`), so that which reason the run ends for is read
 //! off the call and not decided here.
 //!
-//! A [`Failure`] is one of two, and they end a run two ways. A value with no place is answered as
-//! nothing written, and what that means is the call's: the reason its contract names, a whole
-//! number no `Int` holds say, or the run failing where it names none, as a sum does. The run
-//! having no room for what the answer needed is not a value at all, so it ends the run as an arena
-//! that has run out does ([`settled`]).
+//! A [`Failure`] is one of two, and each is answered as what it is ([`written`]). A value with no
+//! place is answered as nothing written, and what that means is the call's: the reason its
+//! contract names, a whole number no `Int` holds say, or the run with no room where it names none,
+//! as a sum does. The run having no room for what the answer needed is not a value at all, and is
+//! answered as that, which ends the run as `RUN_NO_ROOM` whatever the call names. Every operation
+//! `souther_exact` answers an [`Exact`] for answers a [`Settled`], whichever of them can run out of
+//! room today: the type is what it promises, and a narrower contract here would end the process
+//! the day an upstream release used the room the type already gave it.
 //!
 //! The layout, in the arena and aligned to a slot as everything there is: the power of two in the
 //! first slot, the power of five in the second, the sign times how many bytes the numerator is in
@@ -22,8 +25,7 @@
 
 use crate::collection::{Hash, hash_of_parts};
 use crate::decimal::{Decimal, amount, decimal_of, rounding};
-use crate::kernels::answered;
-use crate::{Bool, Comparison, Count, Value, souther_alloc};
+use crate::{Bool, Comparison, Count, Settled, Value, souther_alloc};
 use souther_exact::{Exact, Failure, Magnitude, Ratio};
 use souther_native_abi::SLOT;
 
@@ -45,20 +47,21 @@ const DENOMINATOR_LENGTH: usize = 3 * SLOT as usize;
 /// Where the numerator's bytes start.
 const BYTES: usize = 4 * SLOT as usize;
 
-/// The answer, where there is one, for the caller that ends the run for a value with no place: and
-/// the end of the run, where there was no room, for the one that has nothing to say for a shortage
-/// but that it happened.
+/// What `souther_exact` answered, as generated code is told it: the answer made into what it is
+/// held as and written through `out`, where there is one, and which of the two failures it was
+/// where there is not. `out` is written only where the answer is.
 ///
-/// # Panics
+/// # Safety
 ///
-/// Where the run had no room, as an arena that has run out does.
-fn settled<T>(result: Exact<T>) -> Option<T> {
+/// `out` is room for a `U`.
+unsafe fn written<T, U>(result: Exact<T>, made: impl FnOnce(T) -> U, out: *mut U) -> Settled {
     match result {
-        Ok(answer) => Some(answer),
-        Err(Failure::NoPlace) => None,
-        Err(Failure::NoRoom) => {
-            panic!("no room for the working width this answer is worked out at")
+        Ok(answer) => {
+            unsafe { out.write(made(answer)) };
+            Settled::WROTE
         }
+        Err(Failure::NoPlace) => Settled::NO_PLACE,
+        Err(Failure::NoRoom) => Settled::NO_ROOM,
     }
 }
 
@@ -175,26 +178,40 @@ pub unsafe extern "C" fn souther_rational_has_finite_decimal(at: *const Rational
     Bool::from(unsafe { ratio(at) }.has_finite_decimal())
 }
 
-/// Two `Rational`s by exact value, whatever their exponents: `==`, `<` and `Rational.compare`.
+/// Two `Rational`s by exact value, whatever their exponents, written through `out`: `<`, `<=`, `>`,
+/// `>=` and `Rational.compare`.
+///
+/// A pair that needs more room to be ordered than a run has, two values that close at exponents
+/// that far from one another, answers [`Settled::NO_ROOM`]: a run with no room for what the answer
+/// wanted, and not a value with no place.
 ///
 /// # Safety
 ///
-/// As [`souther_rational_from_decimal`].
-///
-/// # Panics
-///
-/// Where the pair needs more room to be ordered than a run has: two values that close, at
-/// exponents that far from one another. That is a run with no room for what
-/// the answer wanted and not a value with no place, so it ends as an arena that has run out does
-/// and not as an abort of the program: which of the two it is decides which of the two it ends as.
+/// As [`souther_rational_from_decimal`], and `out` is room for a [`Comparison`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn souther_rational_compare(
     left: *const Rational,
     right: *const Rational,
-) -> Comparison {
-    let ordering = settled(unsafe { ratio(left).compare(&ratio(right)) })
-        .expect("an order has an answer for every pair");
-    Comparison(ordering as i64)
+    out: *mut Comparison,
+) -> Settled {
+    let ordering = unsafe { ratio(left).compare(&ratio(right)) };
+    unsafe { written(ordering, |it| Comparison(it as i64), out) }
+}
+
+/// Whether two `Rational`s are one value: `==`, `!=`, and wherever a value holding one is compared.
+///
+/// Each value is kept in one form, so two are equal where their forms are, and nothing is ordered:
+/// this never runs out of room, as [`souther_rational_compare`] may.
+///
+/// # Safety
+///
+/// As [`souther_rational_from_decimal`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn souther_rational_equal(
+    left: *const Rational,
+    right: *const Rational,
+) -> Bool {
+    Bool::from(unsafe { ratio(left) == ratio(right) })
 }
 
 /// A `Rational`'s hash, from the one form each value is kept in, so two that are equal hash alike:
@@ -231,9 +248,9 @@ pub unsafe extern "C" fn souther_rational_add(
     left: *const Rational,
     right: *const Rational,
     out: *mut *mut Rational,
-) -> Bool {
-    let sum = settled(unsafe { ratio(left).add(&ratio(right)) });
-    unsafe { answered(sum.as_ref().map(rational_of), out) }
+) -> Settled {
+    let sum = unsafe { ratio(left).add(&ratio(right)) };
+    unsafe { written(sum, |it| rational_of(&it), out) }
 }
 
 /// `-` and `Rational.subtract`, as [`souther_rational_add`].
@@ -246,9 +263,9 @@ pub unsafe extern "C" fn souther_rational_subtract(
     left: *const Rational,
     right: *const Rational,
     out: *mut *mut Rational,
-) -> Bool {
-    let difference = settled(unsafe { ratio(left).subtract(&ratio(right)) });
-    unsafe { answered(difference.as_ref().map(rational_of), out) }
+) -> Settled {
+    let difference = unsafe { ratio(left).subtract(&ratio(right)) };
+    unsafe { written(difference, |it| rational_of(&it), out) }
 }
 
 /// `*` and `Rational.multiply`, as [`souther_rational_add`].
@@ -261,9 +278,9 @@ pub unsafe extern "C" fn souther_rational_multiply(
     left: *const Rational,
     right: *const Rational,
     out: *mut *mut Rational,
-) -> Bool {
-    let product = settled(unsafe { ratio(left).multiply(&ratio(right)) });
-    unsafe { answered(product.as_ref().map(rational_of), out) }
+) -> Settled {
+    let product = unsafe { ratio(left).multiply(&ratio(right)) };
+    unsafe { written(product, |it| rational_of(&it), out) }
 }
 
 /// `/` and `Rational.divide`, as [`souther_rational_add`], over a divisor
@@ -277,9 +294,9 @@ pub unsafe extern "C" fn souther_rational_divide(
     dividend: *const Rational,
     divisor: *const Rational,
     out: *mut *mut Rational,
-) -> Bool {
-    let quotient = settled(unsafe { ratio(dividend).divide(&ratio(divisor)) });
-    unsafe { answered(quotient.as_ref().map(rational_of), out) }
+) -> Settled {
+    let quotient = unsafe { ratio(dividend).divide(&ratio(divisor)) };
+    unsafe { written(quotient, |it| rational_of(&it), out) }
 }
 
 /// `Rational.toWholeNumber` of a value [`souther_rational_is_whole`] has said is whole, written
@@ -289,8 +306,8 @@ pub unsafe extern "C" fn souther_rational_divide(
 ///
 /// As [`souther_rational_from_decimal`], and `out` is room for an `Int`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn souther_rational_to_whole(at: *const Rational, out: *mut i64) -> Bool {
-    unsafe { answered(settled(ratio(at).to_whole()), out) }
+pub unsafe extern "C" fn souther_rational_to_whole(at: *const Rational, out: *mut i64) -> Settled {
+    unsafe { written(ratio(at).to_whole(), |it| it, out) }
 }
 
 /// `Rational.toFiniteDecimal` of a value [`souther_rational_has_finite_decimal`] has said has one,
@@ -303,9 +320,9 @@ pub unsafe extern "C" fn souther_rational_to_whole(at: *const Rational, out: *mu
 pub unsafe extern "C" fn souther_rational_to_finite_decimal(
     at: *const Rational,
     out: *mut *mut Decimal,
-) -> Bool {
-    let written = settled(unsafe { ratio(at) }.to_finite_decimal());
-    unsafe { answered(written.as_ref().map(decimal_of), out) }
+) -> Settled {
+    let decimal = unsafe { ratio(at) }.to_finite_decimal();
+    unsafe { written(decimal, |it| decimal_of(&it), out) }
 }
 
 /// `Rational.toInt`, written through `out` where the whole number the value rounds to is an `Int`.
@@ -319,9 +336,9 @@ pub unsafe extern "C" fn souther_rational_to_int(
     mode: *const Value,
     at: *const Rational,
     out: *mut i64,
-) -> Bool {
-    let whole = settled(unsafe { ratio(at).to_int(rounding(mode)) });
-    unsafe { answered(whole, out) }
+) -> Settled {
+    let whole = unsafe { ratio(at).to_int(rounding(mode)) };
+    unsafe { written(whole, |it| it, out) }
 }
 
 /// `Rational.toDecimal`, written through `out` where the scale is one a `Decimal` has and the value
@@ -336,9 +353,9 @@ pub unsafe extern "C" fn souther_rational_to_decimal(
     mode: *const Value,
     at: *const Rational,
     out: *mut *mut Decimal,
-) -> Bool {
-    let rounded = settled(unsafe { ratio(at).to_decimal(scale, rounding(mode)) });
-    unsafe { answered(rounded.as_ref().map(decimal_of), out) }
+) -> Settled {
+    let rounded = unsafe { ratio(at).to_decimal(scale, rounding(mode)) };
+    unsafe { written(rounded, |it| decimal_of(&it), out) }
 }
 
 #[cfg(test)]
@@ -373,20 +390,22 @@ mod tests {
             let one = souther_rational_from_int(1);
             assert_eq!(
                 unsafe { souther_rational_divide(one, third, &mut out) },
-                Bool::TRUE
+                Settled::WROTE
             );
             out
         };
+        let mut order = Comparison(0);
         assert_eq!(
-            unsafe { souther_rational_compare(one_third, third) },
-            Comparison(-1)
+            unsafe { souther_rational_compare(one_third, third, &mut order) },
+            Settled::WROTE
         );
+        assert_eq!(order, Comparison(-1));
         assert_eq!(unsafe { souther_rational_is_whole(one_third) }, Bool::FALSE);
         assert_eq!(unsafe { souther_rational_is_whole(third) }, Bool::TRUE);
         let mut whole = 0;
         assert_eq!(
             unsafe { souther_rational_to_whole(third, &mut whole) },
-            Bool::TRUE
+            Settled::WROTE
         );
         assert_eq!(whole, 3);
         souther_scope_close(scope);
@@ -408,11 +427,43 @@ mod tests {
         }
     }
 
-    /// The two limits are two: a value with no place says so, and the run being out of room is not
-    /// that.
+    /// The two limits are two, each answered as what it is and neither ending the process, and room
+    /// is written only where the answer is.
     #[test]
     fn what_has_no_place_is_not_what_there_was_no_room_for() {
-        assert_eq!(settled::<u8>(Err(Failure::NoPlace)), None);
-        assert!(std::panic::catch_unwind(|| settled::<u8>(Err(Failure::NoRoom))).is_err());
+        let mut out = 7u8;
+        assert_eq!(
+            unsafe { written(Err::<u8, _>(Failure::NoPlace), |it| it, &mut out) },
+            Settled::NO_PLACE
+        );
+        assert_eq!(
+            unsafe { written(Err::<u8, _>(Failure::NoRoom), |it| it, &mut out) },
+            Settled::NO_ROOM
+        );
+        assert_eq!(out, 7, "nothing is written where there is no answer");
+        assert_eq!(
+            unsafe { written(Ok::<u8, Failure>(3), |it| it + 1, &mut out) },
+            Settled::WROTE
+        );
+        assert_eq!(out, 4);
+    }
+
+    /// Two values made apart are equal, and hash alike, where they are one value, and equal says so
+    /// without ordering them.
+    #[test]
+    fn one_value_made_two_ways_is_equal_and_hashes_alike() {
+        let scope = souther_scope_open();
+        let half = rational_of(&ratio_of(1, 2));
+        let two_quarters = rational_of(&ratio_of(2, 4));
+        let a_third = rational_of(&ratio_of(1, 3));
+        unsafe {
+            assert_eq!(souther_rational_equal(half, two_quarters), Bool::TRUE);
+            assert_eq!(souther_rational_equal(half, a_third), Bool::FALSE);
+            assert_eq!(
+                souther_rational_hash(half),
+                souther_rational_hash(two_quarters)
+            );
+        }
+        souther_scope_close(scope);
     }
 }
