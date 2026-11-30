@@ -235,6 +235,16 @@ impl Carried {
                 ),
             }
         })?;
+        // Every entry of a surface is something the object defines, so of a module it holds; one
+        // showing a host a module it does not hold is not an object this compiler wrote.
+        for module in &written.modules {
+            if !written.linkage.modules.contains(&module.name) {
+                anyhow::bail!(
+                    "a surface of the module {}, which the object does not hold",
+                    module.name
+                );
+            }
+        }
         Ok(Carried {
             object: written.object,
             version: written.version,
@@ -1083,6 +1093,24 @@ mod tests {
             refused
                 .to_string()
                 .contains("nothing of what it was built against"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_surface_of_a_module_the_object_does_not_hold_is_refused() {
+        let written = format!(
+            r#"{{"object":{},"version":{VERSION},"abi":{},"modules":[{{"name":"lib","behaviors":[],"constructions":[],"injections":[],"values":[],"declarations":[],"lists":[],"functions":[]}}],"linkage":{{"modules":["app"],"provides":[],"requires":[]}}}}"#,
+            super::OBJECT,
+            souther_native_abi::ABI_GENERATION
+        );
+
+        let refused = Carried::read(written.as_bytes()).expect_err("lib is not app's");
+
+        assert!(
+            refused
+                .to_string()
+                .contains("a surface of the module lib, which the object does not hold"),
             "{refused}"
         );
     }

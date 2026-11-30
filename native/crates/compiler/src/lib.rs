@@ -455,17 +455,12 @@ fn build(
         .collect();
     linkage::agree(&linked)?;
 
-    // Every module once. `agree` held each module to one object; this holds what each object
-    // shows a host to the modules it holds, which nothing else does.
+    // Every module once, which `agree` held: what an object shows a host is of the modules it
+    // holds, which `Carried::read` held it to.
     let mut modules: BTreeMap<String, manifest::Module> = BTreeMap::new();
-    for (named, carried) in &carried {
+    for (_, carried) in &carried {
         for module in &carried.modules {
-            let name = module.name.clone();
-            index::once(&mut modules, name.clone(), module.clone(), || {
-                format!(
-                    "the module {name} is carried by two of the objects linked, the second {named}"
-                )
-            })?;
+            index::unique(&mut modules, module.name.clone(), module.clone());
         }
     }
     let manifest = interface::manifest_of(modules.into_values().collect())?;

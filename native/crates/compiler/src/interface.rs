@@ -1397,4 +1397,58 @@ mod tests {
         assert!(HOST_CASES.iter().all(|it| it.case != "Rational"));
         assert!(souther_native_abi::BUILT_IN_CASES.contains(&"Rational"));
     }
+
+    fn module(name: &str, constructions: Vec<manifest::Construction>) -> manifest::Module {
+        manifest::Module {
+            name: name.to_string(),
+            behaviors: Vec::new(),
+            constructions,
+            injections: Vec::new(),
+            values: Vec::new(),
+            declarations: Vec::new(),
+            lists: Vec::new(),
+            functions: Vec::new(),
+        }
+    }
+
+    fn construction(name: &str, requires: &[(&str, &str)]) -> manifest::Construction {
+        manifest::Construction {
+            name: name.to_string(),
+            requires: requires
+                .iter()
+                .map(|(module, name)| manifest::Required {
+                    module: module.to_string(),
+                    name: name.to_string(),
+                })
+                .collect(),
+            bind: None,
+        }
+    }
+
+    /// What one object's construction requires, another object constructs: the library is whole.
+    #[test]
+    fn a_requirement_another_object_constructs_is_constructible() {
+        let modules = [
+            module("app", vec![construction("twice", &[("lib", "looked")])]),
+            module("lib", vec![construction("looked", &[])]),
+        ];
+        constructs_whole(&modules).expect("lib constructs what app requires");
+    }
+
+    /// A requirement reached through a capability is not a symbol, so a library missing what
+    /// constructs it would link; it is refused where the objects are put together.
+    #[test]
+    fn a_requirement_no_object_constructs_is_refused() {
+        let modules = [module(
+            "app",
+            vec![construction("twice", &[("lib", "looked")])],
+        )];
+        let refused = constructs_whole(&modules).expect_err("nothing constructs lib.looked");
+        assert!(
+            refused
+                .to_string()
+                .contains("app.twice requires lib.looked, which no object linked constructs"),
+            "{refused}"
+        );
+    }
 }

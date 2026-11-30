@@ -470,11 +470,7 @@ pub(crate) fn agree(objects: &[Linked]) -> Result<()> {
                     let was = assumed.get(label);
                     let is = offered.get(label);
                     if was != is {
-                        moved.push_str(&format!(
-                            "\n    {label}: built against {}, offered {}",
-                            shown_fact(was),
-                            shown_fact(is)
-                        ));
+                        moved.push_str(&moved_fact(label, was, is, assumed));
                     }
                 }
                 refusals.push(format!(
@@ -496,16 +492,25 @@ pub(crate) fn agree(objects: &[Linked]) -> Result<()> {
     Ok(())
 }
 
-/// A fact as a refusal shows it. A copy's content is a closed body as the checker writes one, which
-/// says nothing to a reader at the length of a body; a constant's is the constant, which does.
-fn shown_fact(fact: Option<&String>) -> String {
-    match fact {
-        None => "nothing".to_string(),
-        Some(fact) if fact.chars().count() > 60 => {
-            format!("a form of {} characters", fact.chars().count())
-        }
-        Some(fact) => fact.clone(),
+/// One fact that is not the same in two records, as a refusal shows it.
+///
+/// A copy's content is shown where the copy is a constant, which is the constant as a source writes
+/// it; any other copy is a closed body or clauses in the checker's own encoding, which says nothing
+/// a reader can hold against a source, so what is said is that the copy is another. The rule the
+/// JVM backend reports a copy by (`CopyAgreement`).
+fn moved_fact(label: &str, was: Option<&String>, is: Option<&String>, record: &Facts) -> String {
+    if let (Some(_), Some(_), Some(form)) = (was, is, record.get("form"))
+        && label == "content"
+        && form != "constant"
+    {
+        return format!("\n    content: the {form} copied is not the one offered");
     }
+    let shown = |fact: Option<&String>| fact.map_or("nothing", String::as_str).to_string();
+    format!(
+        "\n    {label}: built against {}, offered {}",
+        shown(was),
+        shown(is)
+    )
 }
 
 #[cfg(test)]
@@ -903,6 +908,34 @@ mod tests {
             refused.to_string().contains(
                 "another form of the copy of the value lib.limit than lib.o offers:\n    content: built against 100, offered 50"
             ),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_copy_that_is_not_a_constant_is_shown_by_its_form() {
+        let helper = |content: &str| {
+            format!(
+                r#"{{"kind":"helper","module":"lib","name":"doubled","form":"closed helper","content":"{content}"}}"#
+            )
+        };
+        let lib = projected(
+            "lib",
+            "",
+            "",
+            &format!(r#"{{"provides":[{}],"requires":[]}}"#, helper("3:mul")),
+        );
+        let app = projected(
+            "app",
+            "",
+            "",
+            &format!(r#"{{"provides":[],"requires":[{}]}}"#, helper("3:add")),
+        );
+        let refused = holding(lib, app).expect_err("the helper moved");
+        assert!(
+            refused
+                .to_string()
+                .contains("content: the closed helper copied is not the one offered"),
             "{refused}"
         );
     }
