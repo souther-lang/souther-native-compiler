@@ -59,15 +59,18 @@ if [ "$mode" = publish ]; then
     [ "$sha" = "$(git rev-parse HEAD)" ] || refuse "a publication is of HEAD, which cargo publish packages, and $commit is not HEAD"
 fi
 
-# The commit's tree, where Cargo reads the runtime and whatever its path dependencies are.
-tree="$scratch/tree"
-mkdir "$tree"
-git archive "$sha" | tar -x -C "$tree"
-manifest="$tree/$directory/Cargo.toml"
-identity="$(cd "$tree" && cargo metadata --no-deps --format-version 1 --manifest-path "$manifest")" \
-    || refuse "cargo could not read $directory/Cargo.toml as $commit has it"
-name="$(printf '%s' "$identity" | jq -r --arg m "$manifest" '.packages[] | select(.manifest_path == $m) | .name')"
-version="$(printf '%s' "$identity" | jq -r --arg m "$manifest" '.packages[] | select(.manifest_path == $m) | .version')"
+# What the runtime is called and which version it says it is, read by Cargo out of the runtime's
+# directory as the commit has it, under the commit's toolchain: the rest of the tree is taken out only
+# where the runtime is packaged. A manifest that came to inherit from a workspace above it is not read
+# here, and ends this.
+said_of="$scratch/identity"
+mkdir "$said_of"
+git archive "$sha" "$directory" rust-toolchain.toml | tar -x -C "$said_of"
+read_manifest="$said_of/$directory/Cargo.toml"
+identity="$(cd "$said_of" && cargo metadata --no-deps --format-version 1 --manifest-path "$read_manifest")" \
+    || refuse "cargo could not read $directory/Cargo.toml as $commit has it, out of its directory"
+name="$(printf '%s' "$identity" | jq -r --arg m "$read_manifest" '.packages[] | select(.manifest_path == $m) | .name')"
+version="$(printf '%s' "$identity" | jq -r --arg m "$read_manifest" '.packages[] | select(.manifest_path == $m) | .version')"
 [ -n "$name" ] && [ -n "$version" ] || refuse "cargo metadata names no package at $directory/Cargo.toml"
 
 # Where the sparse index keeps a crate: by the length of its name, and its first four letters.
@@ -128,7 +131,12 @@ fetched="$(shasum -a 256 "$scratch/published.crate" | cut -d ' ' -f 1)"
     || refuse "$url is not the crate $index lists for $name $version: its checksum is $fetched, and $cksum is listed"
 
 # The crate Cargo packages of the runtime as the commit has it. --locked: a lock that no longer fits
-# the manifest is not resolved again here, against whatever the registry has today.
+# the manifest is not resolved again here, against whatever the registry has today. Out of the
+# commit's whole tree, where Cargo finds whatever the runtime's path dependencies are.
+tree="$scratch/tree"
+mkdir "$tree"
+git archive "$sha" | tar -x -C "$tree"
+manifest="$tree/$directory/Cargo.toml"
 (cd "$tree" && said_if_it_fails cargo package --locked --no-verify --allow-dirty \
     --manifest-path "$manifest" --target-dir "$scratch/target") \
     || refuse "cargo could not package $directory as $commit has it"
@@ -140,24 +148,34 @@ published_root="$scratch/published/$name-$version"
 now_root="$scratch/now/$name-$version"
 [ -d "$published_root" ] || refuse "$url does not hold $name-$version/, as a crate does"
 
-files() {
-    (cd "$1" && find . -type f ! -path ./.cargo_vcs_info.json | sed 's#^\./##' | LC_ALL=C sort)
+# Each file of a crate and its SHA-256, a line each, by one shasum for the whole crate rather than a
+# process for each file. A crate holds its Cargo.toml at least, so shasum is never left to read its
+# standard input.
+hashes() {
+    (cd "$1" && find . -type f ! -path ./.cargo_vcs_info.json -print0 | xargs -0 shasum -a 256 \
+        | sed -E 's#^([0-9a-f]{64})  \./#\1 #')
 }
-files "$published_root" > "$scratch/published.files"
-files "$now_root" > "$scratch/now.files"
-added="$(LC_ALL=C comm -13 "$scratch/published.files" "$scratch/now.files")"
-removed="$(LC_ALL=C comm -23 "$scratch/published.files" "$scratch/now.files")"
-changed=""
-while IFS= read -r file; do
-    cmp -s "$published_root/$file" "$now_root/$file" || changed+="$file"$'\n'
-done < <(LC_ALL=C comm -12 "$scratch/published.files" "$scratch/now.files")
+hashes "$published_root" > "$scratch/published.hashes"
+hashes "$now_root" > "$scratch/now.hashes"
+# What the runtime changed, added and does not have, each named by its path, in that order.
+differences="$(awk '
+    { hash = substr($0, 1, 64); path = substr($0, 66) }
+    FNR == NR { published[path] = hash; next }
+    { now[path] = hash }
+    END {
+        for (path in now) {
+            if (!(path in published)) print "2 " path
+            else if (published[path] != now[path]) print "1 " path
+        }
+        for (path in published) if (!(path in now)) print "3 " path
+    }' "$scratch/published.hashes" "$scratch/now.hashes" | LC_ALL=C sort)"
 
-if [ -n "$added$removed$changed" ]; then
+if [ -n "$differences" ]; then
     {
         echo "$name $version is published on $index, and $directory as $commit has it is not what was published at that version."
-        [ -z "$changed" ] || printf 'Changed:\n%s' "$(printf '%s' "$changed" | sed 's/^/  /')"$'\n'
-        [ -z "$added" ] || printf 'Added:\n%s\n' "$(printf '%s\n' "$added" | sed 's/^/  /')"
-        [ -z "$removed" ] || printf 'Removed:\n%s\n' "$(printf '%s\n' "$removed" | sed 's/^/  /')"
+        printf '%s\n' "$differences" | awk '
+            $1 != section { section = $1; print (section == 1 ? "Changed:" : section == 2 ? "Added:" : "Removed:") }
+            { print "  " substr($0, 3) }'
         echo "A published version is not published again: give the runtime another version in $directory/Cargo.toml."
     } >&2
     exit 1
