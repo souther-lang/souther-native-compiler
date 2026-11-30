@@ -4697,6 +4697,25 @@ pub const SETTLED_NO_PLACE: u8 = 0;
 /// ([`Word::Settled`]).
 pub const SETTLED_NO_ROOM: u8 = 2;
 
+/// The greatest word a [`Word::Settled`] says: the three are every word from nought to this, so a
+/// word above it is none of them, and generated code reads one as the runtime and itself
+/// disagreeing and not as any of the three.
+pub const SETTLED_MOST: u8 = 2;
+
+// That the three are each word from nought to SETTLED_MOST, once: a fourth, or a gap, is a word
+// generated code would read as one of the three.
+const _: () = {
+    let said = [SETTLED_WROTE, SETTLED_NO_PLACE, SETTLED_NO_ROOM];
+    let mut seen = [false; SETTLED_MOST as usize + 1];
+    let mut at = 0;
+    while at < said.len() {
+        assert!(said[at] <= SETTLED_MOST && !seen[said[at] as usize]);
+        seen[said[at] as usize] = true;
+        at += 1;
+    }
+    assert!(said.len() == SETTLED_MOST as usize + 1);
+};
+
 /// The statuses no Souther computation answers that only running a row brings about. Reserved
 /// beside [`HOST_STATUSES`], and not among them: a header tells a host the one and never the other.
 pub const EXAMPLE_STATUSES: &[(&str, Status)] = &[("FAKE_NO_OUTPUT", FAKE_NO_OUTPUT)];
@@ -5407,23 +5426,11 @@ mod tests {
         assert!(!IMPLEMENTATION_ANSWERS.contains(&super::RUN_NO_ROOM));
     }
 
-    /// The three things a function working out an exact answer says are three bytes, and written is
-    /// the byte a truth that it wrote is, so a function answering one and a function answering the
-    /// other are read alike where nothing but room is asked.
+    /// Written is the byte a truth that it wrote is, and no place the byte false is, so a function
+    /// answering one and a function answering the other are read alike where nothing but room is
+    /// asked. That the three are three is held where they are stated.
     #[test]
-    fn what_is_settled_is_three_things() {
-        let settled = [
-            super::SETTLED_WROTE,
-            super::SETTLED_NO_PLACE,
-            super::SETTLED_NO_ROOM,
-        ];
-        assert_eq!(
-            settled
-                .iter()
-                .collect::<std::collections::BTreeSet<_>>()
-                .len(),
-            3
-        );
+    fn written_is_what_a_truth_that_it_wrote_is() {
         assert_eq!(super::SETTLED_WROTE, 1);
         assert_eq!(super::SETTLED_NO_PLACE, 0);
     }

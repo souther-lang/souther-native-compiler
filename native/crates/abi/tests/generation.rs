@@ -64,6 +64,7 @@ fn constants() -> Vec<(&'static str, i128)> {
         ("SETTLED_WROTE", SETTLED_WROTE.into()),
         ("SETTLED_NO_PLACE", SETTLED_NO_PLACE.into()),
         ("SETTLED_NO_ROOM", SETTLED_NO_ROOM.into()),
+        ("SETTLED_MOST", SETTLED_MOST.into()),
         ("HASH_START", HASH_START.into()),
         ("HASH_PRESENT", HASH_PRESENT.into()),
         ("SURFACE_LENGTH", SURFACE_LENGTH as i128),

@@ -72,18 +72,19 @@ use souther_native_abi::{
     RATIONAL_DIVIDE, RATIONAL_EQUAL, RATIONAL_FROM_DECIMAL, RATIONAL_FROM_INT,
     RATIONAL_HAS_FINITE_DECIMAL, RATIONAL_IS_WHOLE, RATIONAL_IS_ZERO, RATIONAL_MULTIPLY,
     RATIONAL_NEGATE, RATIONAL_SUBTRACT, RATIONAL_TO_DECIMAL, RATIONAL_TO_FINITE_DECIMAL,
-    RATIONAL_TO_INT, RATIONAL_TO_WHOLE, RESERVED, RUN_NO_ROOM, SETTLED_NO_PLACE, SETTLED_NO_ROOM,
-    SLOT, STRING_CHARACTERS, STRING_CODE_POINT_VALUES, STRING_CODE_POINTS, STRING_COMPARE,
-    STRING_CONCAT, STRING_CONCAT_ALL, STRING_CONTAINS, STRING_ENDS_WITH, STRING_FROM_DECIMAL,
-    STRING_FROM_INT, STRING_JOIN, STRING_LINES, STRING_LOWERCASE, STRING_MATCHES, STRING_PAD_LEFT,
-    STRING_PAD_RIGHT, STRING_REPEAT, STRING_REPLACE, STRING_REVERSE, STRING_SLICE, STRING_SPLIT,
-    STRING_STARTS_WITH, STRING_TO_DECIMAL, STRING_TO_INT, STRING_TRIM, STRING_UPPERCASE,
-    STRING_WORDS, Status, TIME_COMPARE, TIME_FROM_PARTS, TIME_HOUR, TIME_LITERAL, TIME_MINUTE,
-    TIME_SECOND, TOKEN, WHICH, Word, behavior_symbol, boundary_symbol, built_in_case_symbol,
-    checked_constructor_symbol, constructor_symbol, ensures_symbol, example_symbol, field_at,
-    generated_call, held_symbol, home_symbol, list_at, member_at, requirement_at,
-    room_for_capability, room_for_carried, room_for_fields, room_for_list, room_for_members,
-    room_for_requirements, spells_a_module, spells_a_name, type_symbol, value_symbol,
+    RATIONAL_TO_INT, RATIONAL_TO_WHOLE, RESERVED, RUN_NO_ROOM, SETTLED_MOST, SETTLED_NO_PLACE,
+    SETTLED_NO_ROOM, SLOT, STRING_CHARACTERS, STRING_CODE_POINT_VALUES, STRING_CODE_POINTS,
+    STRING_COMPARE, STRING_CONCAT, STRING_CONCAT_ALL, STRING_CONTAINS, STRING_ENDS_WITH,
+    STRING_FROM_DECIMAL, STRING_FROM_INT, STRING_JOIN, STRING_LINES, STRING_LOWERCASE,
+    STRING_MATCHES, STRING_PAD_LEFT, STRING_PAD_RIGHT, STRING_REPEAT, STRING_REPLACE,
+    STRING_REVERSE, STRING_SLICE, STRING_SPLIT, STRING_STARTS_WITH, STRING_TO_DECIMAL,
+    STRING_TO_INT, STRING_TRIM, STRING_UPPERCASE, STRING_WORDS, Status, TIME_COMPARE,
+    TIME_FROM_PARTS, TIME_HOUR, TIME_LITERAL, TIME_MINUTE, TIME_SECOND, TOKEN, WHICH, Word,
+    behavior_symbol, boundary_symbol, built_in_case_symbol, checked_constructor_symbol,
+    constructor_symbol, ensures_symbol, example_symbol, field_at, generated_call, held_symbol,
+    home_symbol, list_at, member_at, requirement_at, room_for_capability, room_for_carried,
+    room_for_fields, room_for_list, room_for_members, room_for_requirements, spells_a_module,
+    spells_a_name, type_symbol, value_symbol,
 };
 use specialize::{Instance, InstanceId, Specializations};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -120,6 +121,12 @@ const A_WHOLE_CLAUSE_MET: u8 = 5;
 // 6 was a runtime function with no place to write an answer the language owes, which is the run
 // having no room and not this compiler's mistake, and is now answered as that (`RUN_NO_ROOM`); no
 // trap is for what a run runs short of.
+
+/// A runtime function answering a [`Word::Settled`] that is none of the three it may: the runtime
+/// and this compiler disagreeing about what the word says. A trap for the reason [`NO_ARM`] is
+/// one: it is no shortage of the run's and no reason the language gives, and room the function
+/// may not have written is not read as an answer.
+const A_SETTLED_UNSAID: u8 = 7;
 
 /// Every reason a Souther computation ends without a value, mapped to the wire number a generated
 /// function's status answers with. `souther_native_abi` reserves `ANSWERED`, the `HOST_STATUSES`
@@ -6410,9 +6417,12 @@ pub(crate) fn written_or_ended(
     builder.ins().load(width, TRUSTED, room, 0)
 }
 
-/// What a call of `name` answered, `wrote`, as whether nothing was written for want of a place: the
-/// run ended as [`RUN_NO_ROOM`] first where `name` answers a [`Word::Settled`] and it says there
-/// was no room. A function answering a truth says nothing of room, and is read as it is.
+/// What a call of `name` answered, `wrote`, as whether nothing was written for want of a place.
+///
+/// Where `name` answers a [`Word::Settled`], each of the three it may say is read as itself and
+/// nothing is read by elimination: no room ends the run as [`RUN_NO_ROOM`], any word that is none
+/// of the three traps ([`A_SETTLED_UNSAID`]), and what is left is no place or written. A function
+/// answering a truth says nothing of room, and is read as a truth is, any byte but nought true.
 fn settled_or_ended(
     builder: &mut FunctionBuilder,
     abort: ir::Block,
@@ -6420,6 +6430,14 @@ fn settled_or_ended(
     wrote: ir::Value,
 ) -> ir::Value {
     if generated_call(name).answers == Some(Word::Settled) {
+        let unsaid =
+            builder
+                .ins()
+                .icmp_imm_u(IntCC::UnsignedGreaterThan, wrote, i64::from(SETTLED_MOST));
+        builder.ins().trapnz(
+            unsaid,
+            TrapCode::user(A_SETTLED_UNSAID).expect("a trap code of its own"),
+        );
         let no_room = builder
             .ins()
             .icmp_imm_u(IntCC::Equal, wrote, i64::from(SETTLED_NO_ROOM));
