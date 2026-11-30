@@ -3,6 +3,7 @@ package souther.bindings.php;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
 import souther.nativecode.Documents;
 import souther.nativecode.Generated;
 import souther.nativecode.ManifestReader;
@@ -95,19 +96,11 @@ class APhpHostCallsAndHandsOverAFunctionValueTest {
             """;
 
     /** The library of {@link Documents#FUNCTIONS}, built once for the class: no test changes it. */
-    private static NativeCompiler.Library functions;
-
     /** The library of {@link Documents#FUNCTIONS}, built into {@code into} if it is not yet built. */
-    private static synchronized NativeCompiler.Library functions(Path into)
-            throws IOException, InterruptedException {
-        if (functions == null) {
-            functions = Documents.library(Documents.FUNCTIONS, into);
-        }
-        return functions;
-    }
+    private static final Shared<NativeCompiler.Library> FUNCTIONS_LIBRARY = Shared.of(into -> Documents.library(Documents.FUNCTIONS, into));
 
     private static final HostSuite.Scenario SCENARIO = PhpHost.HOSTS.scenario(HOST,
-            into -> HostSuite.bound(functions(into.resolve("functions")), "Acme\\Calling"));
+            into -> HostSuite.bound(FUNCTIONS_LIBRARY.get(), "Acme\\Calling"));
 
     @Test
     void aFunctionValueIsAClosureBothWays() throws Exception {
@@ -137,7 +130,7 @@ class APhpHostCallsAndHandsOverAFunctionValueTest {
     @Test
     void aFunctionValueIsTypedAsAClosureOfWhatItTakesAndAnswers(@TempDir Path into)
             throws Exception {
-        Generated binding = LibraryBinding.generated(functions(into.resolve("functions")),
+        Generated binding = LibraryBinding.generated(FUNCTIONS_LIBRARY.get(),
                 into.resolve("php"), "Acme\\Calling");
 
         assertThat(Files.readString(binding.root().resolve("M").resolve("Values.php")))

@@ -1,15 +1,14 @@
 package souther.bindings.php;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
 import souther.nativecode.Checked;
 import souther.nativecode.NativeCompiler;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -55,19 +54,11 @@ class APhpHostConstructsWhatAPublishedBehaviorRequiresTest {
             """;
 
     /** The library of {@link #DEMO}, built once for the class: no test changes it. */
-    private static NativeCompiler.Library demo;
-
     /** The library of {@link #DEMO}, built into {@code into} if it is not yet built. */
-    private static synchronized NativeCompiler.Library demo(Path into)
-            throws IOException, InterruptedException {
-        if (demo == null) {
-            demo = NativeCompiler.library(Checked.of(List.of(DEMO)), into);
-        }
-        return demo;
-    }
+    private static final Shared<NativeCompiler.Library> DEMO_LIBRARY = Shared.of(into -> NativeCompiler.library(Checked.of(List.of(DEMO)), into));
 
     private static final HostSuite.Scenario SCENARIO = PhpHost.HOSTS.scenario(HOST,
-            into -> HostSuite.bound(demo(into.resolve("demo")), "Acme"));
+            into -> HostSuite.bound(DEMO_LIBRARY.get(), "Acme"));
 
     @Test
     void aBehaviorTheModuleKeepsIsConstructedWhereAPublishedOneRequiresIt() throws Exception {
@@ -78,9 +69,9 @@ class APhpHostConstructsWhatAPublishedBehaviorRequiresTest {
     }
 
     @Test
-    void theManifestConstructsTheKeptOneAndCallsOnlyThePublishedOne(@TempDir Path into)
+    void theManifestConstructsTheKeptOneAndCallsOnlyThePublishedOne()
             throws Exception {
-        JsonNode module = JsonMapper.builder().build().readTree(demo(into).manifest().toFile())
+        JsonNode module = JsonMapper.builder().build().readTree(DEMO_LIBRARY.get().manifest().toFile())
                 .get("modules").get(0);
         assertThat(module.get("behaviors").findValuesAsString("name")).doesNotContain("adjusted");
         assertThat(module.get("constructions").findValuesAsString("name"))

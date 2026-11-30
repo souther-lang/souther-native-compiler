@@ -2,6 +2,7 @@ package souther.bindings.php;
 
 import org.junit.jupiter.api.Test;
 import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
 import souther.nativecode.Checked;
 import souther.nativecode.NativeCompiler;
 import tools.jackson.databind.JsonNode;
@@ -209,23 +210,15 @@ class APhpHostHoldsItsImplementationToABehaviorsRowsTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** The library of {@link #SHELF}, built once for the class: no host changes it. */
-    private static NativeCompiler.Library shelf;
-
     /** The library of {@link #SHELF}, built into {@code into} if it is not yet built. */
-    private static synchronized NativeCompiler.Library shelf(Path into)
-            throws IOException, InterruptedException {
-        if (shelf == null) {
-            shelf = NativeCompiler.library(Checked.of(List.of(SHELF)), into);
-        }
-        return shelf;
-    }
+    private static final Shared<NativeCompiler.Library> SHELF_LIBRARY = Shared.of(into -> NativeCompiler.library(Checked.of(List.of(SHELF)), into));
 
     private static final HostSuite.Scenario HELD_ROWS = PhpHost.HOSTS.scenario(HOST,
-            into -> HostSuite.bound(shelf(into.resolve("shelf")), "Acme\\Shelf"));
+            into -> HostSuite.bound(SHELF_LIBRARY.get(), "Acme\\Shelf"));
 
     /** The binding of the manifest changed so that two of its rows have nothing to run. */
     private static final HostSuite.Scenario UNRUN_ROWS = PhpHost.HOSTS.scenario(UNRUN, into -> {
-        NativeCompiler.Library library = shelf(into.resolve("shelf"));
+        NativeCompiler.Library library = SHELF_LIBRARY.get();
         ObjectNode manifest = (ObjectNode) JSON.readTree(library.manifest().toFile());
         for (JsonNode injection : manifest.get("modules").get(0).get("injections")) {
             if (injection.get("name").stringValue().equals("labelOf")) {

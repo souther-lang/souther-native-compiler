@@ -3,6 +3,7 @@ package souther.bindings.php;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Generated;
@@ -374,18 +375,11 @@ class APhpHostCallsALibraryThroughItsBindingTest {
     private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
 
     /** The library of {@link #SHOP}, built once for the class: no test changes it. */
-    private static TestLibrary shop;
-
     /** The library of {@link #SHOP}, built into {@code into} if it is not yet built. */
-    private static synchronized TestLibrary shop(Path into) throws IOException {
-        if (shop == null) {
-            shop = SoutherBindingTest.compile(into, SHOP);
-        }
-        return shop;
-    }
+    private static final Shared<TestLibrary> SHOP_LIBRARY = Shared.of(into -> SoutherBindingTest.compile(into, SHOP));
 
     private static final HostSuite.Scenario SCENARIO = PhpHost.HOSTS.scenario(HOST, into -> {
-        TestLibrary library = shop(into.resolve("shop"));
+        TestLibrary library = SHOP_LIBRARY.get();
         // A copy of the library's file, which is a second library to PHP: one loaded from
         // another file, with an arena of its own.
         Path again = into.resolve("again").resolve(library.library().getFileName());
@@ -414,7 +408,7 @@ class APhpHostCallsALibraryThroughItsBindingTest {
      */
     @Test
     void aPreloadedLibraryIsCalledAsALoadedOneIs(@TempDir Path into) throws Exception {
-        TestLibrary library = shop(into.resolve("shop"));
+        TestLibrary library = SHOP_LIBRARY.get();
         Generated binding = LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
         String requires = "require '" + RUNTIME.toAbsolutePath().resolve("vendor")
                 .resolve("autoload.php") + "';\nrequire '" + binding.root().resolve("autoload.php")

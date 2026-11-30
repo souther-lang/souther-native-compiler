@@ -3,6 +3,7 @@ package souther.bindings.php;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Generated;
@@ -65,18 +66,11 @@ class APhpHostReadsATupleAndAnOptionalAtAnyDepthTest {
             """;
 
     /** The library of {@link #SHAPE}, built once for the class: no test changes it. */
-    private static TestLibrary shape;
-
     /** The library of {@link #SHAPE}, built into {@code into} if it is not yet built. */
-    private static synchronized TestLibrary shape(Path into) throws IOException {
-        if (shape == null) {
-            shape = SoutherBindingTest.compile(into, SHAPE);
-        }
-        return shape;
-    }
+    private static final Shared<TestLibrary> SHAPE_LIBRARY = Shared.of(into -> SoutherBindingTest.compile(into, SHAPE));
 
     private static final HostSuite.Scenario SCENARIO = PhpHost.HOSTS.scenario(HOST,
-            into -> HostSuite.bound(shape(into.resolve("shape")), "Acme\\Shape"));
+            into -> HostSuite.bound(SHAPE_LIBRARY.get(), "Acme\\Shape"));
 
     @Test
     void aTupleAndAnOptionalAtAnyDepthAreReadAsPhpHoldsThem() throws Exception {
@@ -97,7 +91,7 @@ class APhpHostReadsATupleAndAnOptionalAtAnyDepthTest {
      */
     @Test
     void eachIsTypedAsWhatPhpHolds(@TempDir Path into) throws Exception {
-        Generated binding = LibraryBinding.generated(shape(into.resolve("shape")),
+        Generated binding = LibraryBinding.generated(SHAPE_LIBRARY.get(),
                 into.resolve("php"), "Acme\\Shape");
 
         assertThat(Files.readString(binding.root().resolve("Shape").resolve("Values.php")))

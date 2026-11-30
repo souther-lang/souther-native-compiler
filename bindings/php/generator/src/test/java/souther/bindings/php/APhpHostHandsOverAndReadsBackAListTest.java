@@ -3,6 +3,7 @@ package souther.bindings.php;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Generated;
@@ -204,18 +205,11 @@ class APhpHostHandsOverAndReadsBackAListTest {
             """;
 
     /** The library of {@link #CART}, built once for the class: no test changes it. */
-    private static TestLibrary cart;
-
     /** The library of {@link #CART}, built into {@code into} if it is not yet built. */
-    private static synchronized TestLibrary cart(Path into) throws IOException {
-        if (cart == null) {
-            cart = SoutherBindingTest.compile(into, CART);
-        }
-        return cart;
-    }
+    private static final Shared<TestLibrary> CART_LIBRARY = Shared.of(into -> SoutherBindingTest.compile(into, CART));
 
     private static final HostSuite.Scenario SCENARIO = PhpHost.HOSTS.scenario(HOST, into -> {
-        TestLibrary library = cart(into.resolve("cart"));
+        TestLibrary library = CART_LIBRARY.get();
         // Another library of the same build, which a list one made is foreign to.
         TestLibrary again = library.copiedTo(into.resolve("again"));
         return new HostSuite.Prepared(HostSuite.bound(library, "Acme\\Carts").bindings(),
@@ -235,7 +229,7 @@ class APhpHostHandsOverAndReadsBackAListTest {
      */
     @Test
     void aListIsTypedAsAListOfItsElementForPhpStan(@TempDir Path into) throws Exception {
-        Generated binding = LibraryBinding.generated(cart(into.resolve("cart")),
+        Generated binding = LibraryBinding.generated(CART_LIBRARY.get(),
                 into.resolve("php"), "Acme\\Carts");
         Path cart = binding.root().resolve("Cart");
 

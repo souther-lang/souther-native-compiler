@@ -3,6 +3,7 @@ package souther.bindings.rust;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Copied;
@@ -186,16 +187,8 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
     }
 
     /** The library of {@link Documents#FUNCTIONS}, built once for the class: no host changes it. */
-    private static NativeCompiler.Library functions;
-
     /** The library of {@link Documents#FUNCTIONS}, built into {@code into} if it is not yet built. */
-    private static synchronized NativeCompiler.Library functions(Path into)
-            throws IOException, InterruptedException {
-        if (functions == null) {
-            functions = Documents.library(Documents.FUNCTIONS, into);
-        }
-        return functions;
-    }
+    private static final Shared<NativeCompiler.Library> FUNCTIONS_LIBRARY = Shared.of(into -> Documents.library(Documents.FUNCTIONS, into));
 
     private static final HostSuite.Scenario VALUES = RustHost.HOSTS.scenario(HOST, into -> {
         TestLibrary a = SoutherBindingTest.compile(into.resolve("a"), SHOP);
@@ -207,7 +200,7 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
 
     private static final HostSuite.Scenario FUNCTION_VALUES = RustHost.HOSTS.scenario(CALLING,
             into -> {
-                NativeCompiler.Library a = functions(into.resolve("functions"));
+                NativeCompiler.Library a = FUNCTIONS_LIBRARY.get();
                 NativeCompiler.Library b = Copied.library(a, into.resolve("b"));
                 HostSuite.Prepared bound = HostSuite.bound(a, "foreign-calling");
                 return new HostSuite.Prepared(bound.bindings(),
@@ -220,7 +213,7 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
      */
     private static final HostSuite.Scenario READING_NAMES = RustHost.HOSTS.scenario(
             reading("reading").replace("let FnIntToInt(_held) = bump;", "let _ = &bump;"),
-            into -> HostSuite.bound(functions(into.resolve("functions")), "reading"));
+            into -> HostSuite.bound(FUNCTIONS_LIBRARY.get(), "reading"));
 
     /** The host of {@link #putting} without the reach into the value, which builds. */
     private static final HostSuite.Scenario PUTTING_NAMES = RustHost.HOSTS.scenario(
@@ -228,7 +221,7 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
                     .replace("use putting::m::{self, FnIntToInt, FnIntToFnIntToInt};",
                             "use putting::m::{self, FnIntToInt};")
                     .replace("let _ = FnIntToFnIntToInt(bump.0);", "let _ = &bump;"),
-            into -> HostSuite.bound(functions(into.resolve("functions")), "putting"));
+            into -> HostSuite.bound(FUNCTIONS_LIBRARY.get(), "putting"));
 
     @Test
     void aValueOrABindingAnotherLibraryMadeIsRefusedBeforeTheCall() throws Exception {
@@ -279,7 +272,7 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
         HostSuite.ran(READING_NAMES);
         HostSuite.ran(PUTTING_NAMES);
 
-        NativeCompiler.Library library = functions(into.resolve("functions"));
+        NativeCompiler.Library library = FUNCTIONS_LIBRARY.get();
         Generated binding = RustHost.generated(library, into.resolve("binding"), "calling");
         assertThat(RustHost.refused(into, binding, "calling", reading("calling")))
                 .contains("private fields");
