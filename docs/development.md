@@ -207,20 +207,36 @@ on its own, and the two scripts refuse the rest.
 
 The Rust runtime's version is the one its `Cargo.toml` says, and crates.io publishes a version
 once: a yanked one is still downloaded by a host that locked it. So
-`scripts/publish-rust-runtime.sh` holds a runtime at a
-version crates.io lists to the crate crates.io has under it, which is what Cargo packages of the
-runtime as the commit has it: the two are compared file by file, every file but
-`.cargo_vcs_info.json`, which names the commit packaged. Cargo writes the rest of a crate the same
-from the same runtime, under the toolchain `rust-toolchain.toml` pins; one whose Cargo writes the
-manifest or the lock otherwise is found as that change, and is not told apart from a change to the
-runtime. A runtime that is not what was published needs another version, and the script says which
-files differ. An index that could not be asked, or that answers with no version, the same version
-twice, or what is not JSON, and a crate that is not there or does not have the checksum the index
-lists, end it without a word about versions. `--check` publishes nothing and takes another index;
-without it the script asks crates.io and runs `cargo publish --locked` in the clone, at HEAD, where
-the version is not listed. Every build asks crates.io with `--check`, and
-[`scripts/verify-rust-runtime-release.sh`](../scripts/verify-rust-runtime-release.sh) holds the
-check to a registry served from a directory, through each of those answers.
+`scripts/publish-rust-runtime.sh` holds a runtime at a version crates.io lists to the crate crates.io
+has under it, which is what Cargo packages of the runtime as the commit has it: the two are compared
+file by file, every file but `.cargo_vcs_info.json`, which names the commit packaged. Cargo writes
+the rest of a crate the same from the same runtime, under the toolchain `rust-toolchain.toml` pins;
+one whose Cargo writes the manifest or the lock otherwise is found as that change, and is not told
+apart from a change to the runtime. A runtime that is not what was published needs another version,
+and the script says which files differ.
+
+Everything Cargo is asked is asked of one checkout of the commit, a repository of its own that reads
+this clone's objects (`checkout_commit` in [`scripts/rust-runtime.sh`](../scripts/rust-runtime.sh)):
+the runtime's name and version, the crate compared, and the crate published. Cargo selects the files
+of a crate by what Git tracks in a repository and by rules of its own elsewhere, which leave out a
+file whose name begins with a dot, so the runtime is never packaged out of `git archive`; and the
+clone's working tree is in none of it, so a publication is of the commit it is given, a tag's
+included, whatever the clone has checked out. A publication names crates.io to Cargo
+(`--registry crates-io`), whatever registry Cargo is configured to take by default.
+
+What a registry answers is read as an answer only where it is one. An index line is a version of
+the crate with a name, a version, a checksum and whether it is yanked, and every line has to be one
+before the version is looked for; an index that could not be asked, that answers nothing, what is
+not JSON, a line that is not a version of the crate, or the version twice, says nothing of the
+version, and ends the script without a word about versions. So does a config that names no place
+for crates, and a crate that is not there, does not have the checksum the index lists, or is not a
+crate. `scripts/rust-cart-example.sh` reads crates.io the same way (`crate_listing`), and
+`scripts/php-cart-example.sh` reads Packagist as a listing of the package before it looks for the
+version. `--check` publishes nothing and takes another index; without it the script asks crates.io
+and runs `cargo publish --locked` where the version is not listed. Every build asks crates.io with
+`--check`, and [`scripts/verify-rust-runtime-release.sh`](../scripts/verify-rust-runtime-release.sh)
+holds the check to a registry served from a directory, through each of those answers, and the
+publication with a `cargo` that records what it is asked.
 
 The checksums are a fact about builds that follow the commit, so the file is not committed, and a
 build of a release version that does not have every one of them fails

@@ -21,12 +21,22 @@ export SOUTHER="${SOUTHER:-$root/scripts/souther}"
 
 version="$(tr -d '[:space:]' < "$runtime/VERSION")"
 
-# Packagist answers 404 for a package it does not have, and lists each version of one it has.
+# Packagist answers 404 for a package it does not have, and lists each version of one it has. What it
+# answers is read as a listing only where it is one: the package, with a version named in each entry.
+# Anything else has said nothing of the version, and is not taken for a Packagist without it.
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 published=0
-if registry_lists https://repo.packagist.org/p2/souther-lang/php-runtime.json "$work/packagist.json"; then
-    published="$(grep -c "\"version\":\"v$version\"" "$work/packagist.json" || true)"
+packagist=https://repo.packagist.org/p2/souther-lang/php-runtime.json
+if registry_lists "$packagist" "$work/packagist.json"; then
+    if ! published="$(jq -e --arg n souther-lang/php-runtime --arg v "v$version" '
+        .packages[$n]
+        | if type == "array" and length > 0 and all(.[]; type == "object" and (.version | type) == "string")
+          then [.[] | select(.version == $v)] | length
+          else error("not a listing of \($n)") end' "$work/packagist.json" 2>&1)"; then
+        echo "$packagist answered what is not a listing of souther-lang/php-runtime: $published" >&2
+        exit 1
+    fi
 fi
 
 if [ "$published" -gt 0 ]; then

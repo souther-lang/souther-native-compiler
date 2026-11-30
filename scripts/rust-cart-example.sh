@@ -18,15 +18,16 @@ runtime="$root/bindings/rust/runtime"
 export SOUTHER="${SOUTHER:-$root/scripts/souther}"
 
 . "$root/scripts/asking.sh"
+. "$root/scripts/rust-runtime.sh"
 
 version="$(sed -nE 's/^version = "(.*)"$/\1/p' "$runtime/Cargo.toml" | head -1)"
 
-# The sparse index answers 404 for a crate it does not have, and a line per version for one it has.
+# Whether crates.io lists the version, read as scripts/publish-rust-runtime.sh reads it (crate_listing).
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 published=0
-if registry_lists https://index.crates.io/so/ut/souther-binding-runtime "$work/index"; then
-    published="$(grep -c "\"vers\":\"$version\"" "$work/index" || true)"
+if crate_listing https://index.crates.io souther-binding-runtime "$version" "$work/listed"; then
+    published=1
 fi
 
 if [ "$published" -gt 0 ]; then
