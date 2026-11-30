@@ -20,8 +20,8 @@
 #
 # What it is run for is said, as scripts/publish-go-runtime.sh has it said: a check pushes nothing, a
 # rehearsal pushes to a mirror that is a directory here and asks nothing of a release, and a
-# publication pushes to where Packagist reads and asks all of it. scripts/verify-php-runtime-release.sh
-# rehearses it in every build.
+# publication pushes to where Packagist reads and asks all of it. Every build asks it with --check,
+# and scripts/verify-php-runtime-release.sh rehearses it.
 #
 # usage: scripts/publish-php-runtime.sh [--check | --rehearse] [<mirror> [<commit>]]
 #   --check     asks all of it and pushes nothing

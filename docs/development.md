@@ -189,9 +189,10 @@ then its state until Central says it is published or has failed; interrupting it
 deployment going. It works on a copy of the directory, so a failed upload is run again on the same
 download. `--rehearse` does everything but the upload and leaves the bundle in the current directory.
 
-The rest is published from a clean clone at the tag: the Rust runtime with `cargo publish` in
-`bindings/rust/runtime`; the Go runtime's tag with `scripts/publish-go-runtime.sh`; and the PHP
-runtime with [`scripts/publish-php-runtime.sh`](../scripts/publish-php-runtime.sh). Packagist reads
+The rest is published from a clean clone at the tag: the Rust runtime with
+[`scripts/publish-rust-runtime.sh`](../scripts/publish-rust-runtime.sh); the Go runtime's tag with
+`scripts/publish-go-runtime.sh`; and the PHP runtime with
+[`scripts/publish-php-runtime.sh`](../scripts/publish-php-runtime.sh). Packagist reads
 a package from the root of a repository, so the PHP runtime is published to a mirror,
 `souther-lang/php-runtime`, which holds the runtime and nothing else: each version is one commit whose
 tree is `bindings/php/runtime` at the commit published, tagged `v<version>`, the version being the
@@ -200,9 +201,26 @@ does: a version that is not a semantic version, a tag already standing at anothe
 Composer does not validate, and, when it publishes, a runtime requiring a development version.
 [`scripts/verify-php-runtime-release.sh`](../scripts/verify-php-runtime-release.sh) rehearses it in
 every build: a host requires the package by its name and version from a mirror that is a directory,
-and each refusal is exercised. Each runtime
-requires only released versions of Raoh when it is published; Cargo refuses a git dependency on its
-own, and the two scripts refuse the rest.
+and each refusal is exercised; and every build asks it with `--check`, as it asks the Go one. Each
+runtime requires only released versions of Raoh when it is published; Cargo refuses a git dependency
+on its own, and the two scripts refuse the rest.
+
+The Rust runtime's version is the one its `Cargo.toml` says, and crates.io publishes a version
+once: a yanked one is still downloaded by a host that locked it. So
+`scripts/publish-rust-runtime.sh` holds a runtime at a
+version crates.io lists to the crate crates.io has under it, which is what Cargo packages of the
+runtime as the commit has it: the two are compared file by file, every file but
+`.cargo_vcs_info.json`, which names the commit packaged. Cargo writes the rest of a crate the same
+from the same runtime, under the toolchain `rust-toolchain.toml` pins; one whose Cargo writes the
+manifest or the lock otherwise is found as that change, and is not told apart from a change to the
+runtime. A runtime that is not what was published needs another version, and the script says which
+files differ. An index that could not be asked, or that answers with no version, the same version
+twice, or what is not JSON, and a crate that is not there or does not have the checksum the index
+lists, end it without a word about versions. `--check` publishes nothing and takes another index;
+without it the script asks crates.io and runs `cargo publish --locked` in the clone, at HEAD, where
+the version is not listed. Every build asks crates.io with `--check`, and
+[`scripts/verify-rust-runtime-release.sh`](../scripts/verify-rust-runtime-release.sh) holds the
+check to a registry served from a directory, through each of those answers.
 
 The checksums are a fact about builds that follow the commit, so the file is not committed, and a
 build of a release version that does not have every one of them fails
