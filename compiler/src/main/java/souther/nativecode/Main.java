@@ -6,6 +6,7 @@ import souther.bindings.Declarations;
 import souther.bindings.NotBindable;
 import souther.compiler.CompilationSources;
 import souther.compiler.CompilationSources.SourceFile;
+import souther.compiler.CompileTerms;
 import souther.compiler.command.Environment;
 import souther.compiler.command.TargetCommand;
 import souther.compiler.command.Why;
@@ -201,9 +202,11 @@ public final class Main implements TargetCommand {
      */
     record Command(Output output, List<Path> sources, List<Path> classPath, boolean offline) {
 
-        CheckedProgram checked(CompilationSources read) {
+        /** The program {@code read} is, checked on {@code terms}: the day and the policy of the run
+         *  asking for it, and not of the JVM running it. */
+        CheckedProgram checked(CompilationSources read, CompileTerms terms) {
             return CheckedProgram.of(read, classPath.isEmpty() ? ModulePath.EMPTY
-                    : ModulePath.ofClassPath(classPath));
+                    : ModulePath.ofClassPath(classPath), terms);
         }
     }
 
@@ -302,7 +305,8 @@ public final class Main implements TargetCommand {
                 case Output.ObjectFile object -> {
                     byte[] written;
                     try (Holding held = Holding.saying(problems)) {
-                        written = NativeCompiler.compile(command.checked(read),
+                        written = NativeCompiler.compile(
+                                command.checked(read, environment.compileTerms()),
                                 driver(held, fetching, environment), environment);
                     }
                     put(object.into(), written);
@@ -374,7 +378,8 @@ public final class Main implements TargetCommand {
             StagedDirectory libraryStaged = StagedDirectory.beside(library.into().place());
             held.hold(libraryStaged, libraryStaged::abandon);
             NativeCompiler.Library built = NativeCompiler.library(
-                    command.checked(read), alongside, libraryStaged.staging(), driver, environment);
+                    command.checked(read, environment.compileTerms()), alongside,
+                    libraryStaged.staging(), driver, environment);
             replaceableBy(libraryStaged.target(), built);
             BindingInput input = new BindingInput(ManifestReader.read(built.manifest()),
                     Declarations.at(built.declarations()));

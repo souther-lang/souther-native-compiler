@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -201,15 +202,53 @@ class ARefusedProgramIsReportedWhereItIsWrongTest {
         assertThat(into).doesNotExist();
     }
 
+    /**
+     * A row is held to the step limit among the properties of the run, and not to the JVM's. The
+     * JVM running this names none, so a check that read it in place of the run's would let the row
+     * come back in both runs below.
+     */
+    @Test
+    void aRowIsHeldToTheStepLimitItsRunNames(@TempDir Path room) throws Exception {
+        Path source = Files.writeString(room.resolve("limits.sou"), """
+                module limits
+
+                data N = Int
+                data Out = Int
+
+                partial let spin (n: Int): Int = if n == 0 then 0 else spin(n - 1)
+
+                behavior run : (n: N) -> Out constructs Out
+
+                let run (n) = Out(spin(n.value))
+
+                example run
+                  | "counts down": (N(200)) -> Out(0)
+                """);
+
+        Ran spare = run(Map.of(), "-o", room.resolve("spare.o").toString(), source.toString());
+        assertThat(spare.ended()).as("the control: with steps to spare\n" + spare.said()).isZero();
+
+        Ran held = run(Map.of("souther.example.step.limit", "100"),
+                "-o", room.resolve("held.o").toString(), source.toString());
+        assertThat(held.ended()).isEqualTo(1);
+        assertThat(held.said()).contains("E1910");
+        assertThat(room.resolve("held.o")).doesNotExist();
+    }
+
     private record Ran(int ended, String printed, String said) {
     }
 
     private static Ran run(String... args) {
+        return run(Map.of(), args);
+    }
+
+    /** As above, in a run whose properties also hold {@code properties}. */
+    private static Ran run(Map<String, String> properties, String... args) {
         ByteArrayOutputStream printed = new ByteArrayOutputStream();
         ByteArrayOutputStream said = new ByteArrayOutputStream();
         int ended = new Main().run(List.of(args), ThisProcess.writing(
                 new PrintStream(printed, true, StandardCharsets.UTF_8),
-                new PrintStream(said, true, StandardCharsets.UTF_8)));
+                new PrintStream(said, true, StandardCharsets.UTF_8), properties));
         return new Ran(ended, printed.toString(StandardCharsets.UTF_8),
                 said.toString(StandardCharsets.UTF_8));
     }
