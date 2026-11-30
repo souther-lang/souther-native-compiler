@@ -234,7 +234,9 @@ the runtime's name and version, the crate compared, and the crate published. Car
 of a crate by what Git tracks in a repository and by rules of its own elsewhere, which leave out a
 file whose name begins with a dot, so the runtime is never packaged out of `git archive`; and the
 clone's working tree is in none of it, so a publication is of the commit it is given, a tag's
-included, whatever the clone has checked out. A publication names crates.io to Cargo
+included, whatever the clone has checked out. Git makes and fills the checkout with no
+configuration but its own, so no hook, filter, line ending or template of whoever runs it makes
+the files checked out other than the commit's. A publication names crates.io to Cargo
 (`--registry crates-io`), whatever registry Cargo is configured to take by default.
 
 What a registry answers is read as an answer only where it is one. An index line is a version of
@@ -243,11 +245,13 @@ before the version is looked for; an index that could not be asked, that answers
 not JSON, a line that is not a version of the crate, or the version twice, says nothing of the
 version, and ends the script without a word about versions. So does a config that names no place
 for crates, and a crate that is not there, does not have the checksum the index lists, or is not a
-crate: a gzipped tar of regular files under its root, each once, with no link and no path climbing
-out of it. Whether the index lists the version is answered in a variable, and not by how the
+crate. What a crate may hold is said of what it is: regular files, and directories a file is under,
+named, as UTF-8, by its root and then parts that are none of empty, `.` or `..` and hold no control
+character, each file once and none where another is under it. Whether the index lists the version is answered in a variable, and not by how the
 function that reads it ends, which a condition would take for "not listed" whatever failed. `scripts/rust-cart-example.sh` reads crates.io the same way (`crate_listing`), and
-`scripts/php-cart-example.sh` reads Packagist as a listing of the package before it looks for the
-version. `--check` publishes nothing and takes another index; without it the script asks crates.io
+`scripts/php-cart-example.sh` reads Packagist with `packagist_listing` in
+[`scripts/php-runtime.sh`](../scripts/php-runtime.sh): one JSON document listing the package, or
+the script ends. `--check` publishes nothing and takes another index; without it the script asks crates.io
 and runs `cargo publish --locked` where the version is not listed. Every build asks crates.io with
 `--check`, and [`scripts/verify-rust-runtime-release.sh`](../scripts/verify-rust-runtime-release.sh)
 holds each of those answers at the function that reads it, of a few lines and a crate of a few files
@@ -257,7 +261,13 @@ runtimes' verifications run Git with no configuration but the clone's own, told 
 makes a commit, and make every commit through
 [`scripts/verifying.sh`](../scripts/verifying.sh), which says who makes it; and
 `EveryCommitAScriptMakesSaysWhoMakesItTest` holds every `git commit` and `git commit-tree` in a
-script to naming its author and its committer itself.
+script to naming its author and its committer itself. Their Git ignores no file but what the clone's
+`.gitignore` does, and each reads the clone before and after under that Git and says what changed.
+`EveryToolAScriptRunsIsToldWhatItWouldReadOfTheMachineTest` holds every `python3` a script runs to
+`-I -B`, reading nothing of the environment and writing no bytecode into the clone, and every `curl`
+to `-q`, reading no `.curlrc`: an Apple Python writes no bytecode where the runners' does, and a
+script that left it to Python passed here and failed in CI. Each verification's header lists each
+way its publisher ends and where it is held.
 
 The checksums are a fact about builds that follow the commit, so the file is not committed, and a
 build of a release version that does not have every one of them fails

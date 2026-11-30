@@ -2,12 +2,25 @@
 # after asking.sh and once they have made their directory, `work`, whose trap deletes it: Git as
 # those scripts run it, and the commits they make of what they are to hold.
 
-# Runs Git, for the rest of the script, with no configuration but the clone's own, and tells it not
-# to guess who makes a commit: what a script commits says who makes it, and does not pass on one
-# machine and fail on another for what that machine's Git is set up with.
+# Runs Git, for the rest of the script, with no configuration but the clone's own: it is told not to
+# guess who makes a commit, so what a script commits says who makes it, and it ignores no file but
+# what the clone's .gitignore does, so a file a script leaves in the clone is seen wherever it runs.
+# Neither passes on one machine and fails on another for what that machine's Git is set up with.
+# Called before anything is read of the clone, so all of it is read the same way.
 git_of_the_clone_alone() {
-    printf '[user]\n\tuseConfigOnly = true\n' > "$work/gitconfig"
+    printf '[user]\n\tuseConfigOnly = true\n[core]\n\texcludesFile = /dev/null\n' > "$work/gitconfig"
     export GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_NOSYSTEM=1
+}
+
+# Ends the script, saying <why> and what changed, where `clone`, the script's own account of the
+# clone, is not <before> any more.
+clone_as_it_was() {
+    local before="$1" why="$2" after
+    after="$(clone)"
+    [ "$after" != "$before" ] || return 0
+    echo "$why:" >&2
+    diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") >&2 || true
+    exit 1
 }
 
 # Prints a commit of the tree <tree> with the message <message>, made by a name of its own and

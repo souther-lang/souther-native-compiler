@@ -1,6 +1,7 @@
 # Sourced by the scripts that publish the PHP runtime and hold how it is published: what is refused
-# of a version and of what the runtime requires, read of strings and files, and the commit a mirror
-# is given, so each is held without a mirror, PHP or Composer (scripts/verify-php-runtime-release.sh).
+# of a version and of what the runtime requires, read of strings and files, the commit a mirror is
+# given, and what Packagist lists, so each is held without a mirror, Packagist, PHP or Composer
+# (scripts/verify-php-runtime-release.sh).
 
 # Prints why <version> is not one the runtime can be published at, and nothing where it is: a
 # version is a semantic version.
@@ -42,4 +43,33 @@ php_mirror_commit() {
         git commit-tree --no-gpg-sign "$tree" ${parent:+-p "$parent"} \
         -m "souther-lang/php-runtime $version" \
         -m "bindings/php/runtime of souther-lang/souther-native-compiler at $sha"
+}
+
+# Sets `packagist_listed` to whether <file>, what <source> answered for the package <name>, lists
+# <version>. It is read as an answer only where it is one: one JSON document, listing the package,
+# with a version named in each entry, and the version once at most. Anything else has said nothing of
+# the version, and ends the script. One jq reads it all and says which of the two it is, or why it is
+# neither. It answers in `packagist_listed`, and is run as a command of its own, never as a
+# condition, where set -e would end nothing.
+# shellcheck disable=SC2034
+packagist_listing() {
+    local file="$1" name="$2" version="$3" source="$4" answer
+    if ! answer="$(jq -r -s --arg n "$name" --arg v "$version" '
+        if length != 1 then "\(length) JSON documents"
+        else .[0].packages[$n]
+            | if type == "array" and length > 0 and all(.[]; type == "object" and (.version | type) == "string")
+              then [.[] | select(.version == $v)]
+                  | if length == 0 then "unlisted" elif length == 1 then "listed" else "\($v) \(length) times" end
+              else "no listing of \($n)" end
+        end' "$file" 2>&1)"; then
+        answer="what is not JSON: $answer"
+    fi
+    case "$answer" in
+        listed) packagist_listed=true ;;
+        unlisted) packagist_listed=false ;;
+        *)
+            echo "$source answered $answer, and that is not a listing of $name" >&2
+            exit 1
+            ;;
+    esac
 }

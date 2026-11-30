@@ -39,7 +39,8 @@ registry_lists() {
     local url="$1"
     local into="$2"
     local said
-    if ! said="$(curl --silent --show-error --location -o "$into" -w '%{http_code}' "$url" 2>&1)"; then
+    # -q, first: no .curlrc of whoever runs this says how the registry is asked.
+    if ! said="$(curl -q --silent --show-error --location -o "$into" -w '%{http_code}' "$url" 2>&1)"; then
         echo "could not ask $url:" >&2
         printf '%s\n' "$said" >&2
         exit 1

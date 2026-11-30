@@ -27,6 +27,22 @@
 # holds whatever it requires between releases, a development version of raoh-php too, which a
 # publication would refuse; what a publication refuses is held with a runtime of its own. Needs PHP,
 # Composer and jq, and reaches raoh-php on Packagist.
+#
+# Each way scripts/publish-php-runtime.sh ends, and where it is held. A test added or taken out is
+# held to this, so that no way it ends is left without one:
+#
+#   version refused, before anything ............................... php_version_refusal, and
+#                                                                   "a version that is not one"
+#   package Composer does not take: refused ........................ "a runtime Composer does not
+#                                                                   take"
+#   tag standing at this runtime: passes, pushes nothing ........... "publishing it again"
+#   tag standing at another runtime: refused ....................... "a runtime that changed"
+#   no tag, checked: passes ........................................ build.yml's own --check
+#   no tag, rehearsed: pushed to a directory, as php_mirror_commit . "published as a publication"
+#   no tag, published, requiring a development version: refused ... php_unreleased, and "a
+#                                                                   publication ... development"
+#   no tag, published, requiring releases: pushed .................. "requiring releases only"
+#   rehearsed to what is not a directory: refused .................. "a rehearsal reaches nothing"
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,11 +58,11 @@ clone() {
     git for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags
     git status --porcelain
 }
-before="$(clone)"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 git_of_the_clone_alone
+before="$(clone)"
 
 directory="bindings/php/runtime"
 version="$(tr -d '[:space:]' < "$directory/VERSION")"
@@ -79,6 +95,24 @@ printf 'not json' > "$work/garbled.json"
 case "$( (php_unreleased "$work/garbled.json"; echo read) 2>&1)" in
     *read) fail "a composer.json that is not JSON was read" ;;
 esac
+
+# What Packagist lists: read of one document, and anything else ends what reads it.
+listing_said() {
+    printf '%s' "$1" > "$work/packagist.json"
+    ( packagist_listed=""; packagist_listing "$work/packagist.json" example/runtime v1.0.0 packagist || exit
+      printf '%s' "$packagist_listed" ) 2>&1
+}
+listing='{"packages":{"example/runtime":[{"version":"v1.0.0"},{"version":"v0.9.0"}]}}'
+[ "$(listing_said "$listing")" = true ] || fail "a listing of v1.0.0 did not list it: $(listing_said "$listing")"
+[ "$(listing_said '{"packages":{"example/runtime":[{"version":"v0.9.0"}]}}')" = false ] \
+    || fail "a listing of other versions listed v1.0.0"
+for answer in "$listing$listing" $'  \n' 'not json' '{}' '{"packages":{"example/runtime":[]}}' \
+    '{"packages":{"example/runtime":[{"version":"v1.0.0"},{"version":"v1.0.0"}]}}'; do
+    if said="$(listing_said "$answer")"; then
+        fail "Packagist answering '$answer' was read as a listing: $said"
+    fi
+    case "$said" in *"that is not a listing of example/runtime"*) ;; *) fail "Packagist answering '$answer' said: $said" ;; esac
+done
 
 headed="$(runtime_commit "$directory" "the runtime as HEAD has it")"
 
@@ -161,6 +195,9 @@ refused() {
 printf '1.0\n' > "$work/VERSION"
 refused "a version that is not one" "is not a semantic version" \
     --check "$work/none.git" "$(runtime_commit "$directory" "no version" VERSION "$work/VERSION")"
+printf '{\n' > "$work/broken.json"
+refused "a runtime Composer does not take for a package" "Composer does not take" \
+    --check "$work/none.git" "$(runtime_commit "$directory" "not a package" composer.json "$work/broken.json")"
 cp "$directory/src/Binding.php" "$work/Binding.php"
 printf '\n// changed\n' >> "$work/Binding.php"
 refused "a runtime that changed and kept its version" "give it another version" \
@@ -187,4 +224,4 @@ if said="$("$publish" --rehearse https://github.com/souther-lang/php-runtime.git
 fi
 echo "refused: a rehearsal to a mirror that is not a directory"
 
-[ "$(clone)" = "$before" ] || fail "publishing changed this clone's refs or its working tree"
+clone_as_it_was "$before" "publishing changed this clone's refs or its working tree"

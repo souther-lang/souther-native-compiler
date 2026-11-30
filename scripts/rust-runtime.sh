@@ -17,7 +17,9 @@
 # begins with a dot; so what is packaged is out of a checkout, as `cargo publish` packages it, and
 # never out of `git archive`. The checkout is clean, so Cargo is not told to take a dirty one. It
 # reads the objects where they are, so a commit no ref reaches is checked out too, and so is one of a
-# shallow clone.
+# shallow clone. Git makes and fills it with no configuration but its own: a hook, a filter, a line
+# ending or a template of whoever runs this would make the files checked out other than the commit's,
+# and the crate packaged of them other than the one published.
 checkout_commit() {
     local commit="$1"
     local into="$2"
@@ -28,12 +30,37 @@ checkout_commit() {
         exit 1
     }
     objects="$(cd "$(git rev-parse --git-common-dir)" && pwd)/objects"
-    git init --quiet "$into"
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git init --quiet "$into"
     printf '%s\n' "$objects" > "$into/.git/objects/info/alternates"
-    if ! said_if_it_fails git -C "$into" -c advice.detachedHead=false checkout --quiet --detach "$sha"; then
+    if ! GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+        said_if_it_fails git -C "$into" -c advice.detachedHead=false checkout --quiet --detach "$sha"; then
         echo "could not check out $commit" >&2
         exit 1
     fi
+}
+
+# Sets `runtime_name` and `runtime_version` to what Cargo reads of the manifest <manifest>, run where
+# <dir> is: the package at that manifest, which there is exactly one of. Anything else Cargo says
+# ends the script.
+# shellcheck disable=SC2034
+runtime_identity() {
+    local dir="$1"
+    local manifest="$2"
+    local said
+    if ! said="$(cd "$dir" && cargo metadata --no-deps --format-version 1 --manifest-path "$manifest" 2>&1)"; then
+        echo "cargo could not read $manifest:" >&2
+        printf '%s\n' "$said" >&2
+        exit 1
+    fi
+    if ! said="$(printf '%s' "$said" | jq -r --arg m "$manifest" '
+        [.packages[] | select(.manifest_path == $m)]
+        | if length == 1 and (.[0].name | type) == "string" and (.[0].version | type) == "string"
+          then "\(.[0].name)\t\(.[0].version)" else error("\(length) packages at \($m)") end' 2>&1)"; then
+        echo "cargo metadata does not name one package at $manifest: $said" >&2
+        exit 1
+    fi
+    runtime_name="${said%%$'\t'*}"
+    runtime_version="${said#*$'\t'}"
 }
 
 # Prints the directories a sparse index keeps <name> under, by the length of the name and its first
@@ -177,7 +204,7 @@ held_crate() {
         echo "$url is not the crate listed for $name $version: its checksum is $fetched, and $cksum is listed" >&2
         exit 1
     fi
-    if ! said_if_it_fails python3 -I "$(dirname "${BASH_SOURCE[0]}")/crates.py" check "$file" "$name-$version"; then
+    if ! said_if_it_fails python3 -I -B "$(dirname "${BASH_SOURCE[0]}")/crates.py" check "$file" "$name-$version"; then
         echo "$url is not $name $version as a crate holds it" >&2
         exit 1
     fi
@@ -210,7 +237,7 @@ fetch_listed_crate() {
 # order a file was packed is not. Either that is not a crate ends the script.
 crate_differences() {
     local said
-    if ! said="$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/crates.py" compare "$1" "$2" "$3")"; then
+    if ! said="$(python3 -I -B "$(dirname "${BASH_SOURCE[0]}")/crates.py" compare "$1" "$2" "$3")"; then
         echo "$1 and $2 could not be compared as crates under $3/" >&2
         exit 1
     fi

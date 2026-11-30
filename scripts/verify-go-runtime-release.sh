@@ -30,6 +30,23 @@
 #
 # Needs Go and a C compiler. The module is fetched from the tag and nothing else; what it requires is
 # fetched from Go's module cache where it is there, and from the module proxy where it is not.
+#
+# Each way scripts/publish-go-runtime.sh ends, and where it is held. A test added or taken out is
+# held to this, so that no way it ends is left without one:
+#
+#   version or path refused, before anything ....................... go_version_refusal, and
+#                                                                   "a version that is not one"
+#   tag standing at this runtime, checked: passes .................. "publishing it again"
+#   tag standing at this runtime, published: fetched, not pushed ... "a publication of what is
+#                                                                   published"
+#   tag standing at another runtime: refused ....................... "a runtime that changed"
+#   no tag, checked: rehearsed, passes ............................. build.yml's own --check, and
+#                                                                   the rehearsal below
+#   no tag, rehearsed: pushed to a directory, fetched .............. "published as a release"
+#   no tag, published, requiring a pseudo-version: refused ......... go_unreleased, and "a
+#                                                                   publication ... pseudo-version"
+#   no tag, published, requiring releases: pushed, fetched ......... "requiring releases only"
+#   rehearsed to what is not a directory: refused .................. "a rehearsal reaches nothing"
 set -euo pipefail
 
 . "$(dirname "$0")/require-go.sh"
@@ -49,11 +66,11 @@ clone() {
     git for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags
     git status --porcelain
 }
-before="$(clone)"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 git_of_the_clone_alone
+before="$(clone)"
 
 directory="bindings/go/runtime"
 repository="https://github.com/souther-lang/souther-native-compiler"
@@ -108,6 +125,17 @@ case "$said" in
     *"is published, and is this runtime"*) ;;
     *) fail "asked again, it said: $said" ;;
 esac
+
+# And a publication of what is published pushes nothing, and holds that it can be fetched from where
+# it is.
+tags="$(git -C "$work/remote.git" for-each-ref --format='%(refname) %(objectname)')"
+said="$("$publish" "$work/remote.git" "$headed" 2>&1)" || fail "a publication of what is published failed: $said"
+case "$said" in
+    *"v$version can be fetched"*) ;;
+    *) fail "a publication of what is published said: $said" ;;
+esac
+[ "$(git -C "$work/remote.git" for-each-ref --format='%(refname) %(objectname)')" = "$tags" ] \
+    || fail "a publication of what is published pushed"
 
 # What a host has: the module by its path and its version, from the tag and nothing else, and what
 # it requires as the runtime requires it. The version is asked of Go, which reads go.mod however it
@@ -183,4 +211,4 @@ if said="$("$publish" --rehearse "$repository" HEAD 2>&1)"; then
 fi
 echo "refused: a rehearsal to a remote that is not a directory"
 
-[ "$(clone)" = "$before" ] || fail "publishing changed this clone: its shallow commits, its refs or its working tree are not what they were"
+clone_as_it_was "$before" "publishing changed this clone: its shallow commits, its refs or its working tree"

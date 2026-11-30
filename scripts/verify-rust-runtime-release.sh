@@ -30,10 +30,25 @@
 # runtime whose name is longer than crates.io takes, so that crates.io has no such crate, is
 # published out of a checkout of its commit, to crates.io named to Cargo. A runtime whose version
 # has build metadata, and a publication asked of another index, are refused before any index is
-# asked.
+# asked. And a runtime that a registry served here lists, as the crate packaged of a checkout of its
+# commit, passes a check.
 #
 # Git runs with no configuration but the clone's own, and every commit made here says who makes it
 # (scripts/verifying.sh). Needs Cargo, jq, Python 3, and crates.io.
+#
+# Each way scripts/publish-rust-runtime.sh ends, and where it is held. A test added or taken out is
+# held to this, so that no way it ends is left without one:
+#
+#   version with build metadata, refused before any index ........ the run "metadata"
+#   publication asked of another index, refused ................... the run "elsewhere"
+#   index not asked, or not a listing, ending it .................. listing_of, crate_listing
+#   not listed, checked: passes ................................... listing_of, and build.yml's
+#                                                                   own --check of crates.io
+#   not listed, published: cargo publish of the checkout ........... the run "fresh"
+#   listed, crate not there, not the one listed, not a crate ....... download_url, held_crate,
+#                                                                   and the Python of crates.py
+#   listed, and what Cargo packages: passes ........................ the run "listed"
+#   listed, and not: refused, and Cargo not asked to publish ....... the run "republished"
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -48,11 +63,11 @@ clone() {
     git for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags
     git status --porcelain
 }
-before="$(clone)"
 
 work="$(mktemp -d)"
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
 git_of_the_clone_alone
+before="$(clone)"
 
 fail() {
     echo "$*" >&2
@@ -141,6 +156,37 @@ publication metadata --check http://127.0.0.1:1 "$metadata"
 publication republished https://index.crates.io "$republished"
 publication fresh https://index.crates.io "$fresh"
 
+# And a check of a runtime a registry lists as Cargo packages it, which passes: a registry served here
+# for the length of it, from a directory, listing the crate packaged of a checkout of its commit.
+listed="$(runtime listed-runtime 1.0.0)"
+{
+    status=0
+    (
+        set -e
+        checkout_commit "$listed" "$work/listed.checkout"
+        (cd "$work/listed.checkout" && cargo package --quiet --locked --no-verify --registry crates-io \
+            --manifest-path "$directory/Cargo.toml" --target-dir "$work/listed.target")
+        served="$work/registry/crates/listed-runtime/1.0.0"
+        mkdir -p "$served" "$work/registry/$(index_prefix listed-runtime)"
+        cp "$work/listed.target/package/listed-runtime-1.0.0.crate" "$served/download"
+        line listed-runtime 1.0.0 false "$(shasum -a 256 "$served/download" | cut -d ' ' -f 1)" \
+            > "$work/registry/$(index_prefix listed-runtime)/listed-runtime"
+        python3 -I -B -u -m http.server 0 --bind 127.0.0.1 --directory "$work/registry" > "$work/server.log" 2>&1 &
+        server=$!
+        trap 'kill "$server" 2>/dev/null || true' EXIT
+        port=""
+        for _ in $(seq 200); do
+            port="$(sed -nE 's/.* port ([0-9]+) .*/\1/p' "$work/server.log" | head -1)"
+            [ -z "$port" ] || break
+            sleep 0.02
+        done
+        [ -n "$port" ] || { echo "the registry did not start: $(cat "$work/server.log")"; exit 1; }
+        printf '{"dl":"http://127.0.0.1:%s/crates"}' "$port" > "$work/registry/config.json"
+        "$publish" --check "http://127.0.0.1:$port" "$listed"
+    ) || status=$?
+    echo "$status" > "$work/listed.status"
+} > "$work/listed.said" 2>&1 &
+
 # What an index lists.
 { line "$name" 1.0.0 true; line "$name" 0.9.0; } > "$work/index"
 answers true "an index listing $name 1.0.0, yanked," listing_of "$work/index" "$name" 1.0.0 "$work/listed" index
@@ -220,7 +266,7 @@ $said"
 # What scripts/crates.py takes a crate to be, held in one Python, of archives it writes itself: what
 # tar would not write, and what Cargo writes, a file packed as 0755 or 0644 by whether its owner may
 # run it.
-python3 -I - "$root/scripts/crates.py" "$work" <<'PYTHON'
+python3 -I -B - "$root/scripts/crates.py" "$work" <<'PYTHON'
 import importlib.util, io, sys, tarfile
 
 spec = importlib.util.spec_from_file_location("crates", sys.argv[1])
@@ -270,14 +316,19 @@ differ("the same files packed again, later, in another order and of another comm
 differ("a file that came to be executable", [base[0], ("src/lib.rs", base[1][1], 0o755)] + base[2:],
        ["Changed:", "  src/lib.rs (executable)"])
 refused("a link", base + [("LINK.md", b"", 0o777, tarfile.SYMTYPE, "README.md")], "is not a regular file")
-refused("a path climbing out", base + [("../climbed", b"x")], "is not under")
-refused("an absolute path", base + [("/etc/climbed", b"x")], "is not under")
+refused("a path climbing out", base + [("../climbed", b"x")], "is not a name under")
+refused("a path through .", base + [("./Cargo.toml", b"x")], "is not a name under")
+refused("an absolute path", base + [("/etc/climbed", b"x")], "is not a name under")
 refused("a file twice", base + [base[0]], "twice")
-refused("a crate under another root", base, "is not under", top="other-1.0.0")
+refused("a crate under another root", base, "is not a name under", top="other-1.0.0")
 refused("a file beside the root", [(f"{root}/{n}", d) for n, d in base] + [("beside/file", b"x")],
-        "is not under", top=None)
+        "is not a name under", top=None)
 refused("a crate without its manifest", base[1:], "holds no")
-refused("a name with a control character", base + [("bad\nname", b"x")], "control character")
+refused("a name with a control character", base + [("bad\nname", b"x")], "is not a name under")
+refused("a file a file is under", base + [("src", b"x")], "as a file and as a directory")
+refused("a directory no file is under", base + [("empty", b"", 0o755, tarfile.DIRTYPE)], "no file is under")
+differ("the same files, with the directories they are in",
+       [("src", b"", 0o755, tarfile.DIRTYPE)] + base, [])
 with open(f"{work}/model.plain", "wb") as plain:
     plain.write(b"not a crate\n")
 try:
@@ -304,28 +355,54 @@ d/file" ] || fail "the checkout of $dotted tracks $(git -C "$work/checkout" ls-f
 
 # The publications.
 wait
+# How the run <label> ended: 0, another number, or nothing where it left no account of it, which
+# ends this.
+ended_with() {
+    local status
+    status="$(cat "$work/$1.status" 2>/dev/null)" || fail "$1 left no account of how it ended:
+$(cat "$work/$1.said" 2>/dev/null)"
+    case "$status" in
+        '' | *[!0-9]*) fail "$1 ended as '$status':
+$(cat "$work/$1.said")" ;;
+    esac
+    printf '%s' "$status"
+}
+# Holds the run <label> to having passed, as <why>, and said each of the rest of the arguments.
+passed() {
+    local label="$1" why="$2" said words
+    shift 2
+    said="$(cat "$work/$label.said")"
+    [ "$(ended_with "$label")" = 0 ] || fail "$why failed:
+$said"
+    for words in "$@"; do
+        case "$said" in
+            *"$words"*) ;;
+            *) fail "$why passed, and did not say '$words':
+$said" ;;
+        esac
+    done
+}
 # Holds the publication <label> to having failed and said <words>.
 refused() {
     local said
     said="$(cat "$work/$1.said")"
-    if [ "$(cat "$work/$1.status")" -eq 0 ]; then
-        fail "a publication $2 passed:
+    [ "$(ended_with "$1")" != 0 ] || fail "a publication $2 passed:
 $said"
-    fi
     case "$said" in
         *"$3"*) ;;
         *) fail "a publication $2 failed, and did not say '$3':
 $said" ;;
     esac
 }
+passed listed "a check of a runtime a registry lists as Cargo packages it" \
+    "listed-runtime 1.0.0 is published on" ", and is this runtime"
 refused elsewhere "asked of another index" "a publication goes to crates.io"
 refused metadata "checked, of a runtime whose version has build metadata" "has build metadata"
 refused republished "of a runtime at 0.2.0 that is not what 0.2.0 is" "is not what was published at that version"
 refused republished "of a runtime at 0.2.0 with a file whose name begins with a dot" "Added:
   .tracked-data"
 [ ! -e "$work/republished.cargo" ] || fail "a publication of a runtime at 0.2.0 that is not what 0.2.0 is asked Cargo to publish"
-[ "$(cat "$work/fresh.status")" -eq 0 ] || fail "a publication of a crate crates.io has not failed:
-$(cat "$work/fresh.said")"
+passed fresh "a publication of a crate crates.io has not"
 case "$(cat "$work/fresh.cargo")" in
     "$fresh
 publish --locked --registry crates-io --manifest-path "*"/$directory/Cargo.toml") ;;
@@ -334,5 +411,5 @@ $(cat "$work/fresh.cargo")
 and should have asked it out of a checkout of $fresh: publish --locked --registry crates-io --manifest-path .../$directory/Cargo.toml" ;;
 esac
 
-[ "$(clone)" = "$before" ] || fail "checking and publishing the runtime changed this clone"
+clone_as_it_was "$before" "checking and publishing the runtime changed this clone"
 echo "what a registry answers, what a crate holds, and what a publication is asked are held"

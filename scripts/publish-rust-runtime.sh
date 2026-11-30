@@ -68,11 +68,9 @@ fi
 checkout="$scratch/checkout"
 checkout_commit "$sha" "$checkout"
 manifest="$checkout/$directory/Cargo.toml"
-identity="$(cd "$checkout" && cargo metadata --no-deps --format-version 1 --manifest-path "$manifest")" \
-    || refuse "cargo could not read $directory/Cargo.toml as $commit has it"
-name="$(printf '%s' "$identity" | jq -r --arg m "$manifest" '.packages[] | select(.manifest_path == $m) | .name')"
-version="$(printf '%s' "$identity" | jq -r --arg m "$manifest" '.packages[] | select(.manifest_path == $m) | .version')"
-[ -n "$name" ] && [ -n "$version" ] || refuse "cargo metadata names no package at $directory/Cargo.toml"
+runtime_identity "$checkout" "$manifest"
+name="$runtime_name"
+version="$runtime_version"
 refusal="$(crate_version_refusal "$version")"
 [ -z "$refusal" ] || refuse "$refusal"
 

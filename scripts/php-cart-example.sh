@@ -18,28 +18,21 @@ runtime="$root/bindings/php/runtime"
 export SOUTHER="${SOUTHER:-$root/scripts/souther}"
 
 . "$root/scripts/asking.sh"
+. "$root/scripts/php-runtime.sh"
 
 version="$(tr -d '[:space:]' < "$runtime/VERSION")"
 
-# Packagist answers 404 for a package it does not have, and lists each version of one it has. What it
-# answers is read as a listing only where it is one: the package, with a version named in each entry.
-# Anything else has said nothing of the version, and is not taken for a Packagist without it.
+# Packagist answers 404 for a package it does not have, and lists each version of one it has, read
+# as scripts/php-runtime.sh reads it (packagist_listing).
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-published=0
 packagist=https://repo.packagist.org/p2/souther-lang/php-runtime.json
+packagist_listed=false
 if registry_lists "$packagist" "$work/packagist.json"; then
-    if ! published="$(jq -e --arg n souther-lang/php-runtime --arg v "v$version" '
-        .packages[$n]
-        | if type == "array" and length > 0 and all(.[]; type == "object" and (.version | type) == "string")
-          then [.[] | select(.version == $v)] | length
-          else error("not a listing of \($n)") end' "$work/packagist.json" 2>&1)"; then
-        echo "$packagist answered what is not a listing of souther-lang/php-runtime: $published" >&2
-        exit 1
-    fi
+    packagist_listing "$work/packagist.json" souther-lang/php-runtime "v$version" "$packagist"
 fi
 
-if [ "$published" -gt 0 ]; then
+if $packagist_listed; then
     "$example/bin/build"
     said_if_it_fails composer install --working-dir="$example" --no-interaction --no-progress
     cd "$example"

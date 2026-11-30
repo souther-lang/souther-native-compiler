@@ -21,9 +21,8 @@ export SOUTHER="${SOUTHER:-$root/scripts/souther}"
 . "$root/scripts/rust-runtime.sh"
 
 # The version the runtime says it is, read by Cargo, as scripts/publish-rust-runtime.sh reads it.
-version="$(cargo metadata --no-deps --format-version 1 --manifest-path "$runtime/Cargo.toml" \
-    | jq -r --arg m "$runtime/Cargo.toml" '.packages[] | select(.manifest_path == $m) | .version')"
-[ -n "$version" ] || { echo "cargo metadata names no package at $runtime/Cargo.toml" >&2; exit 1; }
+runtime_identity "$runtime" "$runtime/Cargo.toml"
+version="$runtime_version"
 
 # Whether crates.io lists the version, read as scripts/publish-rust-runtime.sh reads it (crate_listing).
 work="$(mktemp -d)"
