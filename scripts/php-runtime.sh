@@ -36,8 +36,9 @@ php_unreleased() {
 php_mirror_commit() {
     local repository="$1" sha="$2" tree="$3" version="$4" parent="${5:-}"
     local said an ae ad cn ce cd
-    said="$(git_alone -- -C "$repository" show -s --format='%an%x1f%ae%x1f%ad%x1f%cn%x1f%ce%x1f%cd' --date=raw "$sha")"
-    IFS=$'\x1f' read -r an ae ad cn ce cd <<< "$said"
+    said="$(git_alone -- -C "$repository" show -s --format='%an%x1f%ae%x1f%ad%x1f%cn%x1f%ce%x1f%cd' --date=raw "$sha")" \
+        || stop_because "could not read who made $sha"
+    IFS=$'\x1f' read -r an ae ad cn ce cd <<< "$said" || stop_because "could not read who made $sha out of '$said'"
     git_alone GIT_AUTHOR_NAME="$an" GIT_AUTHOR_EMAIL="$ae" GIT_AUTHOR_DATE="$ad" \
         GIT_COMMITTER_NAME="$cn" GIT_COMMITTER_EMAIL="$ce" GIT_COMMITTER_DATE="$cd" -- \
         -C "$repository" commit-tree --no-gpg-sign "$tree" ${parent:+-p "$parent"} \

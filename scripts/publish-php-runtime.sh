@@ -51,6 +51,12 @@ if [ "$mode" = rehearse ] && [ ! -d "$mirror" ]; then
     echo "a rehearsal pushes to a mirror that is a directory here, and $mirror is not one" >&2
     exit 2
 fi
+# A mirror that is a directory here is named in full before anything is run elsewhere: the mirror is
+# fetched from and pushed to from a repository of its own, where a path relative to here names
+# nothing.
+if [ -d "$mirror" ]; then
+    mirror="$(cd "$mirror" && pwd -P)" || stop_because "could not name $mirror in full"
+fi
 
 directory="bindings/php/runtime"
 sha="$(git rev-parse "$commit^{commit}")"
@@ -84,8 +90,8 @@ git_alone -- -C "$own" archive "$tree" | tar -x -C "$package"
 published=false
 standing="$(ref_at "$mirror" "refs/tags/$tag")"
 if [ -n "$standing" ]; then
-    git -C "$own" fetch --quiet --depth=1 "$mirror" "refs/tags/$tag"
-    standing_tree="$(git -C "$own" rev-parse "FETCH_HEAD^{tree}")"
+    git_in "$own" fetch --quiet --depth=1 "$mirror" "refs/tags/$tag"
+    standing_tree="$(git_in "$own" rev-parse "FETCH_HEAD^{tree}")"
     if [ "$standing_tree" != "$tree" ]; then
         refuse "the runtime is not what it was when $tag was published, and a published tag is not moved: give it another version in $directory/VERSION"
     fi
@@ -115,12 +121,12 @@ fi
 parents=()
 main="$(ref_at "$mirror" refs/heads/main)"
 if [ -n "$main" ]; then
-    git -C "$own" fetch --quiet "$mirror" refs/heads/main
-    parent="$(git -C "$own" rev-parse FETCH_HEAD)"
+    git_in "$own" fetch --quiet "$mirror" refs/heads/main
+    parent="$(git_in "$own" rev-parse FETCH_HEAD)"
     parents=("$parent")
 fi
 published_commit="$(php_mirror_commit "$own" "$sha" "$tree" "$version" ${parents[@]+"${parents[@]}"})"
-git -C "$own" push "$mirror" "$published_commit:refs/heads/main" "$published_commit:refs/tags/$tag"
+git_in "$own" push "$mirror" "$published_commit:refs/heads/main" "$published_commit:refs/tags/$tag"
 if [ "$mode" = publish ]; then
     echo "$tag is published on $mirror: Packagist reads it from there"
 else

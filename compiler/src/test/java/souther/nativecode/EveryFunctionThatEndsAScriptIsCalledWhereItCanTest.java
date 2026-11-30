@@ -85,7 +85,7 @@ class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
     private static boolean wholeOfAnAssignment(String text, String name) {
         return Pattern.compile("^\\s*(?:if\\s+(?:!\\s+)?)?[A-Za-z_][A-Za-z0-9_]*=\"\\$\\("
                         + "(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*" + Pattern.quote(name) + "\\b.*\\)\"\\s*"
-                        + "(?:;\\s*then\\s*|(?:\\|\\||&&)\\s*.*)?$")
+                        + "(?:;\\s*then\\s*|(?:\\|\\||&&)\\s*.*)?$", Pattern.DOTALL)
                 .matcher(text).matches();
     }
 }

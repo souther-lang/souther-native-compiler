@@ -241,8 +241,14 @@ nothing of theirs makes the files checked out other than the commit's. What a pu
 objects, the PHP mirror's commit and the archive Composer reads among it, is made the same way, in
 a repository of its own that reads the clone's objects, and the clone is not written to; what
 asks a remote, a push, a fetch, a listing of refs, runs as whoever runs the script, with their
-credentials. `EveryCommandThatMakesOfObjectsRunsGitAloneTest` holds every command that makes
-something of objects to `git_alone`. A publication names crates.io to Cargo
+credentials, and where it runs on one of the publisher's own repositories it runs there (`git_in`),
+with none of the variables Git itself leaves out when it runs in another repository: run from a
+hook, which exports `GIT_DIR`, `git -C` would fetch into this clone instead, shallow, and cut its
+history. A place a publisher is given, a mirror or a remote that is a directory, is named in full
+where it is read, before anything runs in another directory. `EveryCommandThatMakesOfObjectsRunsGitAloneTest`
+holds every command that makes something of objects to `git_alone`, and
+`EveryCommandOnARepositoryOfItsOwnRunsThereTest` every command on one of the publisher's own
+repositories to `git_in`. A publication names crates.io to Cargo
 (`--registry crates-io`), whatever registry Cargo is configured to take by default.
 
 What a registry answers is read as an answer only where it is one, and is what the command that
@@ -259,7 +265,11 @@ named, as UTF-8, by its root and then parts that are none of empty, `.` or `..` 
 character, each file once and none where another is under it. Whether the index lists the version is answered in a variable, and not by how the
 function that reads it ends, which a condition would take for "not listed" whatever failed; and a
 function that ends the script is substituted only as the whole of an assignment, where its ending
-is read (`EveryFunctionThatEndsAScriptIsCalledWhereItCanTest`). `scripts/rust-cart-example.sh` reads crates.io the same way (`crate_listing`), and
+is read (`EveryFunctionThatEndsAScriptIsCalledWhereItCanTest`). Bash keeps `set -e` in force only
+where nothing reads how a command ends, and these functions are run in command substitutions and
+conditions, where it stops nothing; so no step of a function of what publishes relies on it, each
+step whose failure matters stopping where it fails (`stop_because` in
+[`scripts/asking.sh`](../scripts/asking.sh), `NoFunctionReliesOnSetETest`). `scripts/rust-cart-example.sh` reads crates.io the same way (`crate_listing`), and
 `scripts/php-cart-example.sh` reads Packagist with `packagist_listing` in
 [`scripts/php-runtime.sh`](../scripts/php-runtime.sh): one JSON document listing the package, or
 the script ends. `--check` publishes nothing and takes another index; without it the script asks crates.io

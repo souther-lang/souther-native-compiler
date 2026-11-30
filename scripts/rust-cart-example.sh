@@ -16,6 +16,11 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 example="$root/examples/rust-cart"
 runtime="$root/bindings/rust/runtime"
 export SOUTHER="${SOUTHER:-$root/scripts/souther}"
+# A CLI named by a path is named in full, since what runs it runs elsewhere; one named by its name
+# is the one on the PATH.
+case "$SOUTHER" in
+    */*) SOUTHER="$(cd "$(dirname "$SOUTHER")" && pwd)/$(basename "$SOUTHER")" || { echo "no $SOUTHER" >&2; exit 1; } ;;
+esac
 
 . "$root/scripts/asking.sh"
 . "$root/scripts/rust-runtime.sh"

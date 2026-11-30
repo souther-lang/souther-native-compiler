@@ -13,6 +13,16 @@
 # as an assignment of its own (`standing="$(ref_at ...)"`, which set -e ends the script with), or as
 # the condition of an `if`.
 
+# Says <message> and ends the script, or the subshell it runs in, which whoever ran that reads by how
+# it ended. Each step of these functions whose failure matters ends with `|| stop_because ...`, so
+# that it is stopped where it fails whatever the function is run in: set -e stops nothing in a
+# command substitution, a condition or a list, and everything run there
+# (NoFunctionReliesOnSetETest).
+stop_because() {
+    echo "$*" >&2
+    exit 1
+}
+
 # Prints the object each ref of <remote> matching <ref> stands at, one per line, and nothing where the
 # remote has no such ref; without <ref>, every ref the remote has. git ls-remote --exit-code answers 2
 # for a remote it reached that has no ref matching, and something else for one it could not ask.
@@ -30,7 +40,7 @@ ref_at() {
                 printf '%s\n' "$said" >&2
                 exit 1
             fi
-            printf '%s\n' "$said" | cut -f 1
+            printf '%s\n' "$said" | cut -f 1 || stop_because "could not print the refs $remote answered"
             ;;
         2) ;;
         *)
@@ -57,7 +67,7 @@ registry_lists() {
         404 | 410) return 1 ;;
         *)
             echo "$url answered $said:" >&2
-            head -c 4000 "$into" >&2
+            head -c 4000 "$into" >&2 || true
             echo >&2
             exit 1
             ;;

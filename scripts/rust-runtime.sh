@@ -9,6 +9,10 @@
 #
 . "$(dirname "${BASH_SOURCE[0]}")/git-alone.sh"
 
+# Where scripts/crates.py is, said once and in full when this is sourced: a function run after a cd
+# does not read a path relative to wherever the script was started from.
+crates_py="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/crates.py"
+
 # Each ends the script with `exit` where it could not do what it says, as asking.sh's do: call one
 # where the script itself runs, as a command of its own or an assignment of its own
 # (`url="$(download_url ...)"`, which set -e ends the script with). None answers by how it ends.
@@ -31,7 +35,7 @@ checkout_commit() {
         echo "$commit is not a commit of this clone" >&2
         exit 1
     }
-    repository_of_its_own "$into"
+    repository_of_its_own "$into" || stop_because "could not make a repository to check $commit out into"
     if ! said_if_it_fails git_alone -- -C "$into" -c advice.detachedHead=false checkout --quiet --detach "$sha"; then
         echo "could not check out $commit" >&2
         exit 1
@@ -88,11 +92,12 @@ crate_listing() {
     local name="$2"
     local version="$3"
     local into="$4"
-    local lower url
-    lower="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
-    url="$index/$(index_prefix "$lower")/$lower"
+    local lower prefix url
+    lower="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')" || stop_because "could not write $name in lower case"
+    prefix="$(index_prefix "$lower")" || stop_because "could not say where an index keeps $name"
+    url="$index/$prefix/$lower"
     if registry_lists "$url" "$into"; then
-        listing_of "$into" "$name" "$version" "$into" "$url"
+        listing_of "$into" "$name" "$version" "$into" "$url" || stop_because "could not read what $url lists"
     else
         crate_listed=false
     fi
@@ -165,8 +170,9 @@ download_url() {
     local config="$1"
     local index="$2"
     local listed="$3"
-    local name version cksum dl url lower
-    IFS=$'\t' read -r name version cksum < <(jq -r '[.name, .vers, .cksum] | @tsv' "$listed")
+    local name version cksum dl url lower line prefix
+    line="$(jq -r '[.name, .vers, .cksum] | @tsv' "$listed")" || stop_because "could not read the line $listed"
+    IFS=$'\t' read -r name version cksum <<< "$line" || stop_because "could not read the line '$line'"
     if ! dl="$(jq -r '.dl | strings' "$config")"; then
         echo "$index/config.json is not JSON" >&2
         exit 1
@@ -177,11 +183,13 @@ download_url() {
     fi
     case "$dl" in
         *'{crate}'* | *'{version}'* | *'{prefix}'* | *'{lowerprefix}'* | *'{sha256-checksum}'*)
-            lower="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
+            lower="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')" || stop_because "could not write $name in lower case"
             url="${dl//\{crate\}/$name}"
             url="${url//\{version\}/$version}"
-            url="${url//\{prefix\}/$(index_prefix "$name")}"
-            url="${url//\{lowerprefix\}/$(index_prefix "$lower")}"
+            prefix="$(index_prefix "$name")" || stop_because "could not say where an index keeps $name"
+            url="${url//\{prefix\}/$prefix}"
+            prefix="$(index_prefix "$lower")" || stop_because "could not say where an index keeps $lower"
+            url="${url//\{lowerprefix\}/$prefix}"
             url="${url//\{sha256-checksum\}/$cksum}"
             ;;
         *) url="${dl%/}/$name/$version/download" ;;
@@ -196,14 +204,15 @@ held_crate() {
     local file="$1"
     local listed="$2"
     local url="$3"
-    local name version cksum fetched
-    IFS=$'\t' read -r name version cksum < <(jq -r '[.name, .vers, .cksum] | @tsv' "$listed")
-    fetched="$(shasum -a 256 "$file" | cut -d ' ' -f 1)"
+    local name version cksum fetched line
+    line="$(jq -r '[.name, .vers, .cksum] | @tsv' "$listed")" || stop_because "could not read the line $listed"
+    IFS=$'\t' read -r name version cksum <<< "$line" || stop_because "could not read the line '$line'"
+    fetched="$(shasum -a 256 "$file" | cut -d ' ' -f 1)" || stop_because "could not take the checksum of $file"
     if [ "$fetched" != "$cksum" ]; then
         echo "$url is not the crate listed for $name $version: its checksum is $fetched, and $cksum is listed" >&2
         exit 1
     fi
-    if ! said_if_it_fails python3 -I -B "$(dirname "${BASH_SOURCE[0]}")/crates.py" check "$file" "$name-$version"; then
+    if ! said_if_it_fails python3 -I -B "$crates_py" check "$file" "$name-$version"; then
         echo "$url is not $name $version as a crate holds it" >&2
         exit 1
     fi
@@ -220,7 +229,7 @@ fetch_listed_crate() {
         echo "$index has no config.json" >&2
         exit 1
     }
-    url="$(download_url "$into" "$index" "$listed")"
+    url="$(download_url "$into" "$index" "$listed")" || stop_because "could not say where $index serves what $listed lists"
     registry_lists "$url" "$into" || {
         echo "$index lists $(jq -r '"\(.name) \(.vers)"' "$listed"), and $url has no such crate" >&2
         exit 1
@@ -236,7 +245,7 @@ fetch_listed_crate() {
 # order a file was packed is not. Either that is not a crate ends the script.
 crate_differences() {
     local said
-    if ! said="$(python3 -I -B "$(dirname "${BASH_SOURCE[0]}")/crates.py" compare "$1" "$2" "$3")"; then
+    if ! said="$(python3 -I -B "$crates_py" compare "$1" "$2" "$3")"; then
         echo "$1 and $2 could not be compared as crates under $3/" >&2
         exit 1
     fi

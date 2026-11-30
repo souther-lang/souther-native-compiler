@@ -61,6 +61,13 @@ if [ "$mode" = rehearse ] && [ ! -d "$remote" ]; then
     echo "a rehearsal pushes to a repository that is a directory here, and $remote is not one" >&2
     exit 2
 fi
+# Where the remote is, named in full before anything is run elsewhere: its tag is fetched into a
+# repository of its own, where a path relative to here names nothing. A remote's name stands for its
+# URL, and a path for itself; either that is a directory here is named from here.
+remote_url="$(git remote get-url "$remote" 2>/dev/null)" || remote_url="$remote"
+if [ -d "$remote_url" ]; then
+    remote_url="$(cd "$remote_url" && pwd -P)" || stop_because "could not name $remote_url in full"
+fi
 
 directory="bindings/go/runtime"
 repository="https://github.com/souther-lang/souther-native-compiler"
@@ -88,9 +95,9 @@ if [ -n "$standing" ]; then
     # tag's commit shallow in this clone, and cut its history there for everything that runs after.
     looked="$(mktemp -d "$scratch/looked.XXXXXX")"
     git_alone -- init --quiet --bare "$looked"
-    git -C "$looked" fetch --quiet --depth=1 "$(git remote get-url "$remote" 2>/dev/null || printf '%s' "$remote")" \
+    git_in "$looked" fetch --quiet --depth=1 "$remote_url" \
         "refs/tags/$tag"
-    published_tree="$(git -C "$looked" rev-parse "FETCH_HEAD:$directory")"
+    published_tree="$(git_in "$looked" rev-parse "FETCH_HEAD:$directory")"
     if [ "$published_tree" != "$now" ]; then
         refuse "the runtime is not what it was when $tag was published, and a published tag is not moved: give it another version in $directory/VERSION"
     fi
@@ -109,8 +116,8 @@ fi
 # Whether the module can be fetched by its path and version: from nothing local.
 fetches() {
     local asked
-    asked="$(mktemp -d "$scratch/asked.XXXXXX")"
-    printf 'module asked\n\ngo %s\n' "$go_version" > "$asked/go.mod"
+    asked="$(mktemp -d "$scratch/asked.XXXXXX")" || stop_because "could not make a module to ask Go from"
+    printf 'module asked\n\ngo %s\n' "$go_version" > "$asked/go.mod" || stop_because "could not write $asked/go.mod"
     # What Go answers is its standard output, a JSON object with an Error where it could not fetch the
     # module, and how it ends; what it says beside goes to this script's standard error, and is not
     # read as the answer.
@@ -135,7 +142,7 @@ if ! $published; then
     rehearsal="$(mktemp -d "$scratch/rehearsal.XXXXXX")"
     git_alone -- init --quiet --bare "$rehearsal/remote.git"
     # A clone that is shallow has no history to send, and sends what it has.
-    git -C "$rehearsal/remote.git" config receive.shallowUpdate true
+    git_in "$rehearsal/remote.git" config receive.shallowUpdate true
     git push --quiet "$rehearsal/remote.git" "$sha:refs/tags/$tag"
     if ! GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$rehearsal/remote.git.insteadOf" \
         GIT_CONFIG_VALUE_0="$repository" GIT_TERMINAL_PROMPT=0 fetches; then

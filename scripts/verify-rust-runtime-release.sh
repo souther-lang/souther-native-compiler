@@ -58,11 +58,6 @@ cd "$root"
 . "$root/scripts/rust-runtime.sh"
 . "$root/scripts/verifying.sh"
 
-# What this clone is, which a check and a publication read and do not change.
-clone() {
-    git for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags
-    git status --porcelain
-}
 
 work="$(mktemp -d)"
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$work"' EXIT
@@ -138,12 +133,8 @@ chmod +x "$work/bin/cargo"
 publication() {
     local label="$1"
     shift
-    (
-        status=0
-        PATH="$work/bin:$PATH" CARGO_REGISTRY_DEFAULT=elsewhere PUBLISHED_INTO="$work/$label.cargo" \
-            "$publish" "$@" > "$work/$label.said" 2>&1 || status=$?
-        echo "$status" > "$work/$label.status"
-    ) &
+    in_background "$label" env PATH="$work/bin:$PATH" CARGO_REGISTRY_DEFAULT=elsewhere \
+        PUBLISHED_INTO="$work/$label.cargo" "$publish" "$@"
 }
 git show HEAD:rust-toolchain.toml > "$work/rust-toolchain.toml"
 # crates.io takes names of 64 characters at most, so it has no crate of this one.
@@ -159,33 +150,35 @@ publication fresh https://index.crates.io "$fresh"
 # And a check of a runtime a registry lists as Cargo packages it, which passes: a registry served here
 # for the length of it, from a directory, listing the crate packaged of a checkout of its commit.
 listed="$(runtime listed-runtime 1.0.0)"
-{
-    status=0
-    (
-        set -e
-        checkout_commit "$listed" "$work/listed.checkout"
-        (cd "$work/listed.checkout" && cargo package --quiet --locked --no-verify --registry crates-io \
-            --manifest-path "$directory/Cargo.toml" --target-dir "$work/listed.target")
-        served="$work/registry/crates/listed-runtime/1.0.0"
-        mkdir -p "$served" "$work/registry/$(index_prefix listed-runtime)"
-        cp "$work/listed.target/package/listed-runtime-1.0.0.crate" "$served/download"
-        line listed-runtime 1.0.0 false "$(shasum -a 256 "$served/download" | cut -d ' ' -f 1)" \
-            > "$work/registry/$(index_prefix listed-runtime)/listed-runtime"
-        python3 -I -B -u -m http.server 0 --bind 127.0.0.1 --directory "$work/registry" > "$work/server.log" 2>&1 &
-        server=$!
-        trap 'kill "$server" 2>/dev/null || true' EXIT
-        port=""
-        for _ in $(seq 200); do
-            port="$(sed -nE 's/.* port ([0-9]+) .*/\1/p' "$work/server.log" | head -1)"
-            [ -z "$port" ] || break
-            sleep 0.02
-        done
-        [ -n "$port" ] || { echo "the registry did not start: $(cat "$work/server.log")"; exit 1; }
-        printf '{"dl":"http://127.0.0.1:%s/crates"}' "$port" > "$work/registry/config.json"
-        "$publish" --check "http://127.0.0.1:$port" "$listed"
-    ) || status=$?
-    echo "$status" > "$work/listed.status"
-} > "$work/listed.said" 2>&1 &
+# The registry's process is the subshell's, not the function's: the trap that stops it runs as the
+# subshell ends, after the function has.
+server=""
+listed_runtime_checked() {
+    local served port
+    checkout_commit "$listed" "$work/listed.checkout"
+    (cd "$work/listed.checkout" && cargo package --quiet --locked --no-verify --registry crates-io \
+        --manifest-path "$directory/Cargo.toml" --target-dir "$work/listed.target")
+    served="$work/registry/crates/listed-runtime/1.0.0"
+    mkdir -p "$served" "$work/registry/$(index_prefix listed-runtime)"
+    cp "$work/listed.target/package/listed-runtime-1.0.0.crate" "$served/download"
+    line listed-runtime 1.0.0 false "$(shasum -a 256 "$served/download" | cut -d ' ' -f 1)" \
+        > "$work/registry/$(index_prefix listed-runtime)/listed-runtime"
+    python3 -I -B -u -m http.server 0 --bind 127.0.0.1 --directory "$work/registry" > "$work/server.log" 2>&1 &
+    server=$!
+    # This trap takes the place of in_background's, and does what it did: says how this ended, after
+    # stopping the registry, which is not left serving however this ends.
+    trap 'ended=$?; [ -z "${server:-}" ] || kill "$server" 2>/dev/null || true; printf "%s" "$ended" > "$work/listed.status"' EXIT
+    port=""
+    for _ in $(seq 200); do
+        port="$(sed -nE 's/.* port ([0-9]+) .*/\1/p' "$work/server.log" | head -1)"
+        [ -z "$port" ] || break
+        sleep 0.02
+    done
+    [ -n "$port" ] || stop_because "the registry did not start: $(cat "$work/server.log")"
+    printf '{"dl":"http://127.0.0.1:%s/crates"}' "$port" > "$work/registry/config.json"
+    "$publish" --check "http://127.0.0.1:$port" "$listed"
+}
+in_background listed listed_runtime_checked
 
 # What an index lists.
 { line "$name" 1.0.0 true; line "$name" 0.9.0; } > "$work/index"

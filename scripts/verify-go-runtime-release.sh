@@ -57,15 +57,6 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-# What this clone is, which publishing reads and never changes: what it fetches goes to a
-# repository of its own. A shallow fetch into this one once marked the tag's commit shallow here and
-# cut the branch's history at it, so that a push of the next commit was refused.
-clone() {
-    git rev-parse --is-shallow-repository
-    cat "$(git rev-parse --git-common-dir)/shallow" 2>/dev/null || true
-    git for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags
-    git status --porcelain
-}
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -119,8 +110,9 @@ export GIT_TERMINAL_PROMPT=0
 standing="$(ref_at "$work/remote.git" "refs/tags/$directory/v$version")"
 [ -n "$standing" ] || fail "the tag $directory/v$version was not published"
 
-# Publishing what is published is publishing nothing.
-said="$("$publish" --check "$work/remote.git" "$headed")"
+# Publishing what is published is publishing nothing; asked of the repository by a path relative to
+# where it is asked from, as whoever runs it would name one (in_work).
+said="$(in_work "$publish" --check remote.git "$headed")"
 case "$said" in
     *"is published, and is this runtime"*) ;;
     *) fail "asked again, it said: $said" ;;

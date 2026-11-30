@@ -52,12 +52,6 @@ cd "$root"
 . "$root/scripts/php-runtime.sh"
 . "$root/scripts/verifying.sh"
 
-# What this clone is, which publishing reads and does not change.
-clone() {
-    git rev-parse --is-shallow-repository
-    git for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags
-    git status --porcelain
-}
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -145,7 +139,9 @@ elsewhere="$(GIT_CONFIG_GLOBAL="$work/elsewhere.gitconfig" GIT_CONFIG_COUNT=1 GI
 
 # Publishing what is published is publishing nothing.
 main="$(git -C "$work/mirror.git" rev-parse refs/heads/main)"
-said="$("$publish" --rehearse "$work/mirror.git" "$headed")"
+# Asked of the mirror by a path relative to where it is asked from, as whoever runs it would name one
+# (in_work).
+said="$(in_work "$publish" --rehearse mirror.git "$headed")"
 case "$said" in
     *"is published on"*"and is this runtime"*) ;;
     *) fail "published again, it said: $said" ;;

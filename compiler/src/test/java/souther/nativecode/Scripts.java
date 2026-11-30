@@ -13,8 +13,9 @@ import java.util.stream.Stream;
 
 /**
  * The shell scripts of {@code scripts}, read as the tests that hold how they are written read them:
- * as commands, each across the lines a trailing backslash joins, with no comment line among them,
- * and each with the function it is in, where it is in one. This is a reading of the way these
+ * as commands, each across the lines a trailing backslash joins, a quote left open joins, or a here
+ * document a command opens holds, with no comment line among them, and each with the function it is
+ * in, where it is in one, and whether it is the last of it. This is a reading of the way these
  * scripts are written, a function opening with its name, a pair of parentheses and a brace on a line
  * of its own and closing with a brace at the start of one, and not a parser of the shell.
  */
@@ -22,11 +23,22 @@ final class Scripts {
 
     private static final Pattern OPENS = Pattern.compile("^([A-Za-z_][A-Za-z0-9_]*)\\(\\) \\{\\s*$");
 
-    /** A command: the script it is in, the line it starts on, what it says, and its function, or "". */
-    record Command(Path script, int line, String text, String function) {
+    private static final Pattern HERE = Pattern.compile("<<-?\\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\\1");
+
+    /**
+     * A command: the script it is in, the line it starts on, what it says (a here document's lines
+     * after its first line), its function, or "", and whether it is the last command of that function.
+     */
+    record Command(Path script, int line, String text, String function, boolean last) {
 
         String where() {
             return script.getFileName() + ":" + line + ": " + text.strip();
+        }
+
+        /** What it says up to the first line break: a here document's command, without the document. */
+        String head() {
+            int end = text.indexOf('\n');
+            return end < 0 ? text : text.substring(0, end);
         }
     }
 
@@ -64,31 +76,83 @@ final class Scripts {
         StringBuilder command = new StringBuilder();
         String function = "";
         int from = 0;
-        for (int at = 0; at < lines.size(); at++) {
+        int at = 0;
+        while (at < lines.size()) {
             String line = lines.get(at);
             if (command.isEmpty()) {
                 from = at;
-                if (line.strip().startsWith("#")) {
+                if (line.strip().startsWith("#") || line.isBlank()) {
+                    at++;
                     continue;
                 }
                 Matcher opens = OPENS.matcher(line);
                 if (opens.matches()) {
                     function = opens.group(1);
+                    at++;
                     continue;
                 }
                 if (line.startsWith("}")) {
+                    markLast(commands, function);
                     function = "";
+                    at++;
                     continue;
                 }
             }
-            if (line.endsWith("\\")) {
+            if (line.endsWith("\\") && !open(command + line)) {
                 command.append(line, 0, line.length() - 1).append(' ');
+                at++;
                 continue;
             }
             command.append(line);
-            commands.add(new Command(script, from + 1, command.toString(), function));
+            at++;
+            if (open(command.toString())) {
+                command.append('\n');
+                continue;
+            }
+            Matcher here = HERE.matcher(command);
+            if (here.find()) {
+                String end = here.group(2);
+                while (at < lines.size() && !lines.get(at).strip().equals(end)) {
+                    command.append('\n').append(lines.get(at));
+                    at++;
+                }
+                at++;
+            }
+            commands.add(new Command(script, from + 1, command.toString(), function, false));
             command.setLength(0);
         }
         return commands;
+    }
+
+    /** Marks the last command read of <function> as its last. */
+    private static void markLast(List<Command> commands, String function) {
+        for (int at = commands.size() - 1; at >= 0; at--) {
+            Command command = commands.get(at);
+            if (command.function().equals(function)) {
+                commands.set(at, new Command(command.script(), command.line(), command.text(), function, true));
+                return;
+            }
+        }
+    }
+
+    /** Whether <text> leaves a single or a double quote open, a backslash escaping in a double one. */
+    static boolean open(String text) {
+        boolean single = false;
+        boolean dbl = false;
+        for (int at = 0; at < text.length(); at++) {
+            char c = text.charAt(at);
+            if (single) {
+                single = c != '\'';
+            } else if (c == '\\') {
+                at++;
+            } else if (c == '\'' && !dbl) {
+                single = true;
+            } else if (c == '"') {
+                dbl = !dbl;
+            } else if (c == '#' && !dbl && (at == 0 || Character.isWhitespace(text.charAt(at - 1)))) {
+                return false;
+            }
+        }
+        return single || dbl;
     }
 }
