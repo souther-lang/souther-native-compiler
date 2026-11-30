@@ -57,17 +57,27 @@ git_in() {
     )
 }
 
-# Makes <dir> a repository of its own that reads this clone's objects and has none of its refs, its
-# configuration, its hooks or its working tree; bare with --bare. What is written in it is its own,
-# and this clone is not written to.
+# Makes <dir> a repository of its own that reads this clone's objects as this clone reads them, and
+# has none of its refs, its configuration, its hooks or its working tree; bare with --bare. What is
+# written in it is its own, and this clone is not written to.
+#
+# Objects are not all a clone knows of them: a shallow clone, as CI checks one out, holds commits
+# whose parents it does not have, and says so in its shallow file. A repository given the objects
+# and not that walks into parents nobody has, and a fetch or a push from it fails; so it is given
+# both.
 repository_of_its_own() {
-    local into="$1" objects
-    objects="$(cd "$(git rev-parse --git-common-dir)" && pwd)/objects" \
-        || stop_because "could not find this clone's objects"
+    local into="$1" common git_dir
+    common="$(git rev-parse --git-common-dir)" || stop_because "could not find this clone's Git"
+    common="$(cd "$common" && pwd -P)" || stop_because "could not name this clone's Git in full"
     git_alone -- init --quiet ${2:+"$2"} "$into" || stop_because "could not make a repository at $into"
     if [ "${2:-}" = --bare ]; then
-        printf '%s\n' "$objects" > "$into/objects/info/alternates" || stop_because "could not give $into this clone's objects"
+        git_dir="$into"
     else
-        printf '%s\n' "$objects" > "$into/.git/objects/info/alternates" || stop_because "could not give $into this clone's objects"
+        git_dir="$into/.git"
+    fi
+    printf '%s\n' "$common/objects" > "$git_dir/objects/info/alternates" \
+        || stop_because "could not give $into this clone's objects"
+    if [ -f "$common/shallow" ]; then
+        cp "$common/shallow" "$git_dir/shallow" || stop_because "could not give $into where this clone is shallow"
     fi
 }

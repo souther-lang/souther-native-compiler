@@ -239,7 +239,9 @@ included, whatever the clone has checked out. Git makes and fills the checkout a
 none of their configuration, the system's or the clone's, no attributes and no templates, so
 nothing of theirs makes the files checked out other than the commit's. What a publisher makes of
 objects, the PHP mirror's commit and the archive Composer reads among it, is made the same way, in
-a repository of its own that reads the clone's objects, and the clone is not written to; what
+a repository of its own that reads the clone's objects as the clone reads them, its shallow file
+among what it is given, since a shallow clone, as CI checks one out, holds commits whose parents it
+does not have; and the clone is not written to; what
 asks a remote, a push, a fetch, a listing of refs, runs as whoever runs the script, with their
 credentials, and where it runs on one of the publisher's own repositories it runs there (`git_in`),
 with none of the variables Git itself leaves out when it runs in another repository: run from a

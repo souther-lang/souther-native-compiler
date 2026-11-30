@@ -180,6 +180,14 @@ listed_runtime_checked() {
 }
 in_background listed listed_runtime_checked
 
+# And in_background itself: a function given it that fails on a step is stopped there, and is said
+# to have failed, though a step after it would pass.
+stopped_midway() {
+    false
+    echo "went on"
+}
+in_background midway stopped_midway
+
 # What an index lists.
 { line "$name" 1.0.0 true; line "$name" 0.9.0; } > "$work/index"
 answers true "an index listing $name 1.0.0, yanked," listing_of "$work/index" "$name" 1.0.0 "$work/listed" index
@@ -399,6 +407,11 @@ $said" ;;
 }
 passed listed "a check of a runtime a registry lists as Cargo packages it" \
     "listed-runtime 1.0.0 is published on" ", and is this runtime"
+midway_ended="$(ended_with midway)"
+[ "$midway_ended" != 0 ] || fail "a function run in the background that failed on a step was said to pass"
+case "$(cat "$work/midway.said")" in
+    *"went on"*) fail "a function run in the background went on past a step that failed" ;;
+esac
 refused elsewhere "asked of another index" "a publication goes to crates.io"
 refused metadata "checked, of a runtime whose version has build metadata" "has build metadata"
 refused republished "of a runtime at 0.2.0 that is not what 0.2.0 is" "is not what was published at that version"

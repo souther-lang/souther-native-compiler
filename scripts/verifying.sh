@@ -50,17 +50,21 @@ in_work() {
 }
 
 # Runs the rest of the arguments beside the script, leaving what they said in `work`/<label>.said
-# and how they ended in <label>.status, whichever way they end. They run as a command of their own in
-# a subshell under set -e, where it stops at the first step that fails, and the subshell is never
-# the left of a list, where set -e would stop nothing in it.
+# and how they ended in <label>.status, whichever way they end. They are a command of their own, the
+# last of a function run under set -e in a subshell of its own: nothing reads how they end but the
+# trap, so set -e is in force in them, a function among them, and stops it at the first step that
+# fails. A `|| ...` after them would read how they end, and stop nothing in a function they are.
 in_background() {
     local label="$1"
     shift
-    (
-        set -e
-        trap 'printf "%s" "$?" > "$work/$label.status"' EXIT
-        "$@" || exit
-    ) > "$work/$label.said" 2>&1 &
+    (under_set_e "$label" "$@") > "$work/$label.said" 2>&1 &
+}
+under_set_e() {
+    local label="$1"
+    shift
+    set -e
+    trap 'printf "%s" "$?" > "$work/$label.status"' EXIT
+    "$@"
 }
 
 # Prints a commit of the tree <tree> with the message <message>, made by a name of its own and

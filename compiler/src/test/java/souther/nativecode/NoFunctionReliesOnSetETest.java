@@ -17,7 +17,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the next: a commit made of an index that was not read, a check that took a fixture that was not
  * made. So each step of each such function but its last is one that cannot fail, a condition, or a
  * command whose failure is read where it is ({@code || ...}); and where it fails, the function says
- * so and ends, whatever it was run in.
+ * so and ends, whatever it was run in. A command this cannot see into, an expansion such as
+ * {@code "$@"}, is never followed by {@code || ...}, which would stop set -e in it where it is a
+ * function: it is run last, under set -e, where nothing but a trap reads how it ends. That a function
+ * run so does stop where a step fails is held by running one (verify-rust-runtime-release.sh).
  */
 class NoFunctionReliesOnSetETest {
 
@@ -41,14 +44,27 @@ class NoFunctionReliesOnSetETest {
     void everyStepOfAFunctionButItsLastIsOneWhoseFailureIsRead() {
         List<String> unread = Scripts.commands().stream()
                 .filter(it -> HELD.matcher(it.script().getFileName().toString()).matches())
-                .filter(it -> !it.function().isEmpty() && !it.last())
-                .filter(it -> !read(it.head().strip()))
+                .filter(it -> !it.function().isEmpty())
+                .filter(it -> it.last() ? unseenAndRead(it.head().strip()) : !read(it.head().strip()))
                 .map(Scripts.Command::where)
                 .toList();
         assertThat(unread).as("steps of a function whose failure set -e would be left to stop").isEmpty();
     }
 
+    /** A command whose name is an expansion, which may be a function that relies on set -e. */
+    private static final Pattern UNSEEN = Pattern.compile("^\"?\\$[{@0-9A-Za-z_]");
+
+    /** An expansion whose ending is read, last or not: that stops set -e in it where it is a function. */
+    private static boolean unseenAndRead(String step) {
+        return UNSEEN.matcher(step).find() && (step.contains("||") || step.contains("&&"));
+    }
+
     private static boolean read(String step) {
+        if (UNSEEN.matcher(step).find()) {
+            // `"$@" || exit` reads how the command ended, and where it is a function, that is what
+            // stops set -e in it: an expansion is run last under set -e, or it is not read at all.
+            return false;
+        }
         if (step.contains("||")) {
             return true;
         }
