@@ -26,6 +26,7 @@ func statuses(t *testing.T) statusTable {
 		"INJECTION_PROTOCOL_VIOLATION": 0x7ffffffe,
 		"HOST_EXCEPTION":               hostException,
 		"RUN_NO_ROOM":                  runNoRoom,
+		"REQUIRED_FORM_HAS_NO_PLACE":   5,
 	})
 	if err != nil {
 		t.Fatal(err)

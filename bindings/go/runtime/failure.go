@@ -15,6 +15,7 @@ type statusTable struct {
 	protocolViolation Status
 	hostException     Status
 	runNoRoom         Status
+	noPlace           Status
 	named             map[string]Status
 	names             map[Status]string
 }
@@ -36,7 +37,8 @@ func (e *UnnamedStatus) Error() string {
 
 // newStatuses reads the statuses a manifest names.
 //
-// It returns an [*UnnamedStatus] where one a host has to tell apart is not among them.
+// It returns an [*UnnamedStatus] where one a host has to tell apart is not among them: each is
+// asked for here, when the library is loaded, and none where it is first used.
 func newStatuses(named map[string]Status) (statusTable, error) {
 	of := func(name string) (Status, error) {
 		status, ok := named[name]
@@ -60,6 +62,7 @@ func newStatuses(named map[string]Status) (statusTable, error) {
 		{"INJECTION_PROTOCOL_VIOLATION", &s.protocolViolation},
 		{"HOST_EXCEPTION", &s.hostException},
 		{"RUN_NO_ROOM", &s.runNoRoom},
+		{"REQUIRED_FORM_HAS_NO_PLACE", &s.noPlace},
 	} {
 		if *one.into, err = of(one.name); err != nil {
 			return statusTable{}, err
@@ -83,12 +86,6 @@ type StatusRenumbered struct {
 func (e *StatusRenumbered) Error() string {
 	return fmt.Sprintf("the library numbers %s %d, where the ABI this package answers to numbers it %d",
 		e.Name, e.Numbered, e.Fixed)
-}
-
-// status is the status a manifest gives a name, and whether it does.
-func (s statusTable) status(name string) (Status, bool) {
-	status, ok := s.named[name]
-	return status, ok
 }
 
 // Abort is a computation that ended without an answer, for the reason the library numbers.

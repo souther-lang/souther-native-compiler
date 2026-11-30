@@ -108,14 +108,7 @@ func String[B any](r *Run[B], text string) (unsafe.Pointer, error) {
 	if admitted != 0 {
 		return word, nil
 	}
-	// The manifest names every language abort, so one that does not name this is the library
-	// breaking its contract, as a status it does not name is.
-	const name = "REQUIRED_FORM_HAS_NO_PLACE"
-	status, ok := r.lib.rt.statuses.status(name)
-	if !ok {
-		panic("souther: the library has no room for a String and its manifest does not name " + name)
-	}
-	return nil, &Abort{Status: status, Name: name}
+	return nil, &Abort{Status: r.lib.rt.statuses.noPlace, Name: "REQUIRED_FORM_HAS_NO_PLACE"}
 }
 
 // Addr is where the elements of s are, to hand to the library for the length of a call: an address

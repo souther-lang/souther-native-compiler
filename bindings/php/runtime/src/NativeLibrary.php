@@ -26,6 +26,16 @@ final class NativeLibrary
      */
     public const ABI_GENERATION = 16;
 
+    /** The statuses this runtime tells apart, which a binding that numbers none of one is refused for. */
+    private const TOLD_APART = [
+        'ANSWERED',
+        'HOST_EXCEPTION',
+        'INJECTION_UNBOUND',
+        'INJECTION_PROTOCOL_VIOLATION',
+        'RUN_NO_ROOM',
+        'REQUIRED_FORM_HAS_NO_PLACE',
+    ];
+
     /** @var array<int, self> by the address of the library's `souther_scope_open` */
     private static array $loaded = [];
 
@@ -103,11 +113,13 @@ final class NativeLibrary
             }
         }
         $this->named = array_flip($statuses);
-        // What a callback answers, read here so that answering it is a number and nothing that can
-        // throw: an exception out of a callback has no PHP frame to go to.
-        foreach (['ANSWERED', 'HOST_EXCEPTION'] as $name) {
+        // Every status this runtime tells apart, asked for here, when the library is loaded, and
+        // none where it is first used: what a callback answers among them, so that answering it is
+        // a number and nothing that can throw, as an exception out of a callback has no PHP frame
+        // to go to.
+        foreach (self::TOLD_APART as $name) {
             if (!isset($statuses[$name])) {
-                throw new \LogicException("the binding numbers no status {$name}, which a callback answers");
+                throw new \LogicException("the binding numbers no status {$name}, which this runtime tells apart");
             }
         }
         $this->answered = $statuses['ANSWERED'];
