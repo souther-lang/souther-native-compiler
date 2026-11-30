@@ -157,9 +157,10 @@ final class NativeLibrary
      * for a binding generated from `$surface`.
      *
      * Declaring a library resolves every function the declarations name, so a library of another
-     * generation, which lacks some, would fail there and say nothing of its generation. So the
-     * library is asked its generation and its surface first, each through the one declaration of
-     * its query, and declared whole only once it is the library the binding was generated for.
+     * generation, which lacks some, fails there and says nothing of its generation. Where it does,
+     * the library is asked its generation and its surface each through the one declaration of its
+     * query, and refused as what it is. A library that declares whole is asked the same by what it
+     * was declared as, before anything else of it is called, so loading one costs one declaration.
      *
      * @param array<string, int> $statuses
      * @param array<string, int> $outcomes
@@ -171,6 +172,26 @@ final class NativeLibrary
         if (isset(self::$loaded[$key])) {
             return self::$loaded[$key]->held($library, $surface, $statuses, $outcomes);
         }
+        $declared = file_get_contents($declarations);
+        if ($declared === false) {
+            throw new \InvalidArgumentException("no declarations at {$declarations}");
+        }
+        try {
+            $ffi = FFI::cdef($declared, $library);
+        } catch (\FFI\Exception $unresolved) {
+            self::refusing($library, $surface);
+            throw $unresolved;
+        }
+        return self::$loaded[$key] = new self($ffi, $library, $surface, $statuses, $outcomes);
+    }
+
+    /**
+     * Refuses the library at `$library` as what it is, where its declarations could not be
+     * declared: of another generation, or of this one and another surface than `$surface`. Answers
+     * where it is neither, and the failure to declare it is something else.
+     */
+    private static function refusing(string $library, string $surface): void
+    {
         try {
             $asked = FFI::cdef(self::GENERATION_QUERY, $library);
         } catch (\FFI\Exception) {
@@ -183,12 +204,6 @@ final class NativeLibrary
             $said = null;
         }
         self::surface($said, $library, $surface);
-        $declared = file_get_contents($declarations);
-        if ($declared === false) {
-            throw new \InvalidArgumentException("no declarations at {$declarations}");
-        }
-        return self::$loaded[$key] = new self(FFI::cdef($declared, $library), $library, $surface,
-            $statuses, $outcomes);
     }
 
     /**
