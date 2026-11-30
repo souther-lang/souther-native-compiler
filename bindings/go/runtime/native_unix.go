@@ -225,8 +225,8 @@ func Load[B any](path string, spec Spec) (*Library[B], error) {
 	if err != nil {
 		return nil, err
 	}
-	// What a reading came to is told by these two, and any other is that the text was not JSON.
-	for _, name := range []string{"VALUE", "ISSUES"} {
+	// What a reading came to is one of these three, each read as itself.
+	for _, name := range []string{"VALUE", "ISSUES", "MALFORMED"} {
 		if _, ok := spec.Outcomes[name]; !ok {
 			return nil, &UnnamedOutcome{name}
 		}

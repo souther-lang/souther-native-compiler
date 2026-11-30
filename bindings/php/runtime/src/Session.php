@@ -507,15 +507,19 @@ final class Session
     {
         $this->answered($status);
         $ffi = $this->ffi();
+        // Each of the three a reading comes to is read as itself and nothing by elimination: a
+        // number that is none of them is the library answering what its binding does not say a
+        // reading comes to, which no reading of the text was.
         $outcome = $ffi->souther_decoded_outcome($reading);
-        if ($outcome === $this->library->outcome('VALUE')) {
-            return Result::ok($made($ffi->souther_decoded_value($reading)));
-        }
-        if ($outcome === $this->library->outcome('ISSUES')) {
-            return Result::err($this->issues($reading));
-        }
-        $at = $ffi->souther_decoded_malformed_at($reading);
-        return Result::fail(Path::root(), 'invalid_format', "the text stops being JSON at byte {$at}");
+        return match ($outcome) {
+            $this->library->outcome('VALUE') =>
+                Result::ok($made($ffi->souther_decoded_value($reading))),
+            $this->library->outcome('ISSUES') => Result::err($this->issues($reading)),
+            $this->library->outcome('MALFORMED') => Result::fail(Path::root(), 'invalid_format',
+                "the text stops being JSON at byte {$ffi->souther_decoded_malformed_at($reading)}"),
+            default => throw new \LogicException(
+                "the library answered a reading outcome {$outcome} its binding does not name"),
+        };
     }
 
     /**

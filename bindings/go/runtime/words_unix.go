@@ -262,14 +262,14 @@ func Reading[B any](r *Run[B], decoded unsafe.Pointer) (unsafe.Pointer, error) {
 	r.checkReading()
 	lib := r.lib
 	outcome := int32(C.call_decoded_outcome(lib.Symbol("souther_decoded_outcome"), decoded))
-	switch outcome {
-	case lib.outcomes["VALUE"]:
+	switch readingOutcome(lib.outcomes, outcome) {
+	case readValue:
 		value := C.call_decoded_value(lib.Symbol("souther_decoded_value"), decoded)
 		if value == nil {
 			panic("souther: a reading that read a value answers it")
 		}
 		return value, nil
-	case lib.outcomes["ISSUES"]:
+	case readIssues:
 		count := int64(C.call_decoded_issue_count(lib.Symbol("souther_decoded_issue_count"), decoded))
 		issues := make([]raoh.Issue, 0, count)
 		for at := range count {
@@ -277,10 +277,12 @@ func Reading[B any](r *Run[B], decoded unsafe.Pointer) (unsafe.Pointer, error) {
 			issues = append(issues, issueOf(r, issue))
 		}
 		return nil, raoh.Invalid(issues...)
+	case readMalformed:
+		at := int64(C.call_decoded_malformed_at(lib.Symbol("souther_decoded_malformed_at"), decoded))
+		return nil, raoh.Invalid(raoh.NewIssue("invalid_format").
+			WithMessage(fmt.Sprintf("the text stops being JSON at byte %d", at)))
 	}
-	at := int64(C.call_decoded_malformed_at(lib.Symbol("souther_decoded_malformed_at"), decoded))
-	return nil, raoh.Invalid(raoh.NewIssue("invalid_format").
-		WithMessage(fmt.Sprintf("the text stops being JSON at byte %d", at)))
+	panic("souther: readingOutcome answers one of the three a reading comes to")
 }
 
 // issueOf is one issue a reading found, as Raoh holds one. The code, the message key and the

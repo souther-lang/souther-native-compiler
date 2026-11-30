@@ -396,8 +396,40 @@ runtime_functions! {
 /// reading's outcomes are numbered.
 pub struct Words {
     f: Functions,
+    outcomes: Outcomes,
+}
+
+/// What a reading's outcomes are numbered, as the manifest numbers each of the three.
+#[derive(Debug, Clone, Copy)]
+struct Outcomes {
     value: i32,
     issues: i32,
+    malformed: i32,
+}
+
+/// What a reading came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    Value,
+    Issues,
+    Malformed,
+}
+
+impl Outcomes {
+    /// What `outcome` is, read as each of the three numbers it may be and nothing by elimination.
+    ///
+    /// # Panics
+    ///
+    /// Where it is none of them: the library answering what its manifest does not say a reading
+    /// comes to, which no reading of the text was.
+    fn of(&self, outcome: i32) -> Outcome {
+        match outcome {
+            it if it == self.value => Outcome::Value,
+            it if it == self.issues => Outcome::Issues,
+            it if it == self.malformed => Outcome::Malformed,
+            it => panic!("the library answered a reading outcome {it} its manifest does not name"),
+        }
+    }
 }
 
 impl Words {
@@ -425,8 +457,11 @@ impl Words {
         Ok(Words {
             // SAFETY: what the caller says.
             f: unsafe { Functions::load(library) }?,
-            value: outcome("VALUE")?,
-            issues: outcome("ISSUES")?,
+            outcomes: Outcomes {
+                value: outcome("VALUE")?,
+                issues: outcome("ISSUES")?,
+                malformed: outcome("MALFORMED")?,
+            },
         })
     }
 
@@ -683,23 +718,25 @@ impl Words {
     ) -> Reading<T> {
         // SAFETY: what the caller says; the library answers each of these of a reading.
         unsafe {
-            let outcome = (self.f.decoded_outcome)(decoded);
-            if outcome == self.value {
-                let value = NonNull::new((self.f.decoded_value)(decoded).cast_mut())
-                    .expect("a reading that read a value answers it");
-                return Reading::Value(made(value));
-            }
             let mut issues = raoh::Issues::new();
-            if outcome == self.issues {
-                for at in 0..(self.f.decoded_issue_count)(decoded) {
-                    issues.push(self.issue((self.f.decoded_issue)(decoded, at)));
+            match self.outcomes.of((self.f.decoded_outcome)(decoded)) {
+                Outcome::Value => {
+                    let value = NonNull::new((self.f.decoded_value)(decoded).cast_mut())
+                        .expect("a reading that read a value answers it");
+                    return Reading::Value(made(value));
                 }
-            } else {
-                let at = (self.f.decoded_malformed_at)(decoded);
-                issues.push(
-                    raoh::Issue::new(raoh::codes::INVALID_FORMAT)
-                        .with_message(format!("the text stops being JSON at byte {at}")),
-                );
+                Outcome::Issues => {
+                    for at in 0..(self.f.decoded_issue_count)(decoded) {
+                        issues.push(self.issue((self.f.decoded_issue)(decoded, at)));
+                    }
+                }
+                Outcome::Malformed => {
+                    let at = (self.f.decoded_malformed_at)(decoded);
+                    issues.push(
+                        raoh::Issue::new(raoh::codes::INVALID_FORMAT)
+                            .with_message(format!("the text stops being JSON at byte {at}")),
+                    );
+                }
             }
             Reading::Issues(issues)
         }
@@ -960,6 +997,21 @@ pub(crate) mod machine {
 
 #[cfg(test)]
 mod tests {
+    /// Each of the three a reading comes to is read as itself, and a number that is none of them is
+    /// the library breaking its manifest, which is not read as text that was not JSON.
+    #[test]
+    fn a_reading_outcome_is_one_of_the_three_or_a_broken_manifest() {
+        let outcomes = super::Outcomes {
+            value: 0,
+            issues: 1,
+            malformed: 2,
+        };
+        assert_eq!(outcomes.of(0), super::Outcome::Value);
+        assert_eq!(outcomes.of(1), super::Outcome::Issues);
+        assert_eq!(outcomes.of(2), super::Outcome::Malformed);
+        assert!(std::panic::catch_unwind(|| outcomes.of(3)).is_err());
+    }
+
     use super::ReleaseFn;
     use super::machine::{Shape, Taken, of, recorded};
     use super::{ABI_GENERATION, Functions, GENERATION_QUERY, GenerationQuery};
