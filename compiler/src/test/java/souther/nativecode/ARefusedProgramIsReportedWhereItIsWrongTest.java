@@ -205,6 +205,29 @@ class ARefusedProgramIsReportedWhereItIsWrongTest {
         assertThat(into).doesNotExist();
     }
 
+    private static final String LIMITS = """
+            module limits
+
+            data N = Int
+            data Out = Int
+
+            partial let spin (n: Int): Int = if n == 0 then 0 else spin(n - 1)
+
+            behavior run : (n: N) -> Out constructs Out
+
+            let run (n) = Out(spin(n.value))
+
+            example run
+              | "counts down": (N(200)) -> Out(0)
+            """;
+
+    /**
+     * What the control below is built by for each output: the check is the question, and what the
+     * driver makes of a program that passed it is not, so the driver stands in.
+     */
+    private static final Fixture<Path> AN_OBJECT = StandInDriver.forAnObject();
+    private static final Fixture<Path> A_LIBRARY = StandInDriver.forLibraryOf("limits.sou", LIMITS);
+
     /**
      * A row is held to the step limit among the properties of the run, and not to the JVM's, for an
      * object file and for a library alike. The JVM running this names none, so a check that read it
@@ -213,30 +236,19 @@ class ARefusedProgramIsReportedWhereItIsWrongTest {
     @ParameterizedTest
     @ValueSource(strings = {"-o", "--library"})
     void aRowIsHeldToTheStepLimitItsRunNames(String writing, @TempDir Path room) throws Exception {
-        Path source = Files.writeString(room.resolve("limits.sou"), """
-                module limits
-
-                data N = Int
-                data Out = Int
-
-                partial let spin (n: Int): Int = if n == 0 then 0 else spin(n - 1)
-
-                behavior run : (n: N) -> Out constructs Out
-
-                let run (n) = Out(spin(n.value))
-
-                example run
-                  | "counts down": (N(200)) -> Out(0)
-                """);
+        Path source = Files.writeString(room.resolve("limits.sou"), LIMITS);
+        String driver = (writing.equals("-o") ? AN_OBJECT : A_LIBRARY).get().toString();
 
         Path spareInto = room.resolve("spare");
-        Ran spare = run(Map.of(), writing, spareInto.toString(), source.toString());
+        Ran spare = run(Map.of(NativeCompiler.DRIVER_PROPERTY, driver), writing,
+                spareInto.toString(), source.toString());
         assertThat(spare.ended()).as("the control: with steps to spare\n" + spare.said()).isZero();
         assertThat(spareInto).exists();
 
         Path heldInto = room.resolve("held");
-        Ran held = run(Map.of("souther.example.step.limit", "100"),
-                writing, heldInto.toString(), source.toString());
+        Ran held = run(Map.of("souther.example.step.limit", "100",
+                NativeCompiler.DRIVER_PROPERTY, driver), writing, heldInto.toString(),
+                source.toString());
         assertThat(held.ended()).isEqualTo(1);
         assertThat(held.said()).contains("E1910");
         assertThat(heldInto).doesNotExist();

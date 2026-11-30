@@ -43,12 +43,9 @@ import static souther.nativecode.TheCommandFetchesWhatItNeedsOnFirstUseTest.run;
 class AReleaseRunsTheDriverItFetchedWhateverTheJvmNamesTest {
 
     /**
-     * What the server here hands out that is built: the driver this build made, bundled, and the
-     * generator's jar. Declared here as well, so that they are built where this class runs alone.
+     * The generator's jar the server here hands out, declared here as well so that it is built
+     * where this class runs alone.
      */
-    private static final Fixture<?> DRIVER_THIS_BUILD_MADE =
-            TheCommandFetchesWhatItNeedsOnFirstUseTest.BUILT;
-
     private static final Fixture<?> GENERATOR_JAR = TheCommandFetchesWhatItNeedsOnFirstUseTest.JAR_BYTES;
 
     /**
@@ -146,6 +143,9 @@ class AReleaseRunsTheDriverItFetchedWhateverTheJvmNamesTest {
      * A release runs the driver of its own release and reads no property naming another, as it runs
      * only the generators its checksums name: a program built by a release with a driver named beside
      * it is built by the one it fetched and checked, and the one named never runs.
+     *
+     * <p>Which driver ran is the question, and not what a driver makes of the program, so the one
+     * fetched answers words of its own for the object: the object holding them is the one it wrote.
      */
     @Test
     void aReleaseRunsItsOwnDriverWhateverIsNamed(@TempDir Path into) throws Exception {
@@ -155,8 +155,11 @@ class AReleaseRunsTheDriverItFetchedWhateverTheJvmNamesTest {
         Files.writeString(decoy, "#!/bin/sh\ntouch '" + ran + "'\nexit 1\n");
         assertThat(decoy.toFile().setExecutable(true)).isTrue();
         try (Served served = new Served()) {
-            Map<String, String> checksums = served.serveTheDriverThisBuildMade();
-            Fetching fetching = fetching(served, into.resolve("cache"), VERSION, checksums);
+            byte[] bundle = bundle(Map.of(NativeBundle.DRIVER,
+                    "#!/bin/sh\ncat > /dev/null\nprintf 'written by the fetched driver'\n",
+                    NativeBundle.ARCHIVE, "archive", NativeBundle.REQUIREMENTS, "-lm\n"));
+            Fetching fetching = releasedWith(served, into, bundle);
+            served.files.put(bundleAt(), bundle);
             Path model = Files.createDirectories(into.resolve("model"));
             Files.writeString(model.resolve("money.sou"), MONEY, StandardCharsets.UTF_8);
             System.setProperty(NativeCompiler.DRIVER_PROPERTY, decoy.toString());
@@ -164,7 +167,7 @@ class AReleaseRunsTheDriverItFetchedWhateverTheJvmNamesTest {
             Ran object = run(fetching, "-o", into.resolve("money.o").toString(), model.toString());
 
             assertThat(object.ended()).as(object.said()).isZero();
-            assertThat(into.resolve("money.o")).isNotEmptyFile();
+            assertThat(into.resolve("money.o")).hasContent("written by the fetched driver");
             assertThat(ran).as("the driver named beside a release").doesNotExist();
             assertThat(served.asked).containsEntry(bundleAt(), 1);
         } finally {

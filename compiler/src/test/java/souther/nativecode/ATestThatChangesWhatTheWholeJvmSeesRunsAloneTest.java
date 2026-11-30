@@ -34,6 +34,9 @@ class ATestThatChangesWhatTheWholeJvmSeesRunsAloneTest {
 
     private static final Pattern ISOLATED = Pattern.compile("^@Isolated\\s*$", Pattern.MULTILINE);
 
+    /** A name as Java writes one, which is what a class is reached by. */
+    private static final Pattern NAME = Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*");
+
     @Test
     void everyClassThatChangesWhatTheJvmSeesIsIsolated() {
         Map<String, String> sources = sources();
@@ -44,12 +47,18 @@ class ATestThatChangesWhatTheWholeJvmSeesRunsAloneTest {
             }
         });
         // What reaches a class that changes it changes it too, through as many helpers as it takes.
+        // Each source is read for the names in it once, and a name is looked up rather than
+        // searched for: a pattern compiled for every pair of a source and a class was most of
+        // what this cost.
+        Map<String, Set<String>> named = new java.util.HashMap<>();
+        sources.forEach((name, text) -> named.put(name, NAME.matcher(text).results()
+                .map(java.util.regex.MatchResult::group).collect(java.util.stream.Collectors.toSet())));
         boolean grew = true;
         while (grew) {
             grew = false;
-            for (Map.Entry<String, String> source : sources.entrySet()) {
-                if (!changing.contains(source.getKey()) && changing.stream()
-                        .anyMatch(it -> Pattern.compile("\\b" + it + "\\b").matcher(source.getValue()).find())) {
+            for (Map.Entry<String, Set<String>> source : named.entrySet()) {
+                if (!changing.contains(source.getKey())
+                        && changing.stream().anyMatch(source.getValue()::contains)) {
                     changing.add(source.getKey());
                     grew = true;
                 }

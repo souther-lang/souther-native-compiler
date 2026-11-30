@@ -88,8 +88,7 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
         /**
          * Serves the generator's jar and a bundle for this platform, and answers the checksums the
          * release carries for them. The bundle holds a driver that drives nothing: what is asked
-         * with it is which files are fetched and kept, and a test that runs the driver a release
-         * fetched serves the one this build made ({@link #serveTheDriverThisBuildMade}).
+         * with it is which files are fetched and kept.
          */
         Map<String, String> serveGenerator() throws Exception {
             byte[] jar = JAR_BYTES.get();
@@ -99,17 +98,6 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
             files.put(bundleAt(), bundle);
             return Map.of(ReleaseChecksums.generator("php"), Fetching.sha256(jar),
                     ReleaseChecksums.bundle(NativeBundle.platform()), Fetching.sha256(bundle));
-        }
-
-        /**
-         * Serves the driver this build made as the release's bundle, and answers the checksum the
-         * release carries for it: a release runs its own driver and no other, so a release a test
-         * compiles with is one whose driver it fetches.
-         */
-        Map<String, String> serveTheDriverThisBuildMade() throws Exception {
-            Bundled built = BUILT.get();
-            files.put(bundleAt(), built.bundle());
-            return Map.of(ReleaseChecksums.bundle(NativeBundle.platform()), built.sha256());
         }
 
         /**
@@ -418,16 +406,19 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
         missing.remove(NativeBundle.REQUIREMENTS);
         refused.put("a file missing", missing);
 
+        // What the bundle holds is the question, and not how it crossed: each is handed over as
+        // its bytes, with no server and no client to start and stop for it.
         for (Map.Entry<String, Map<String, byte[]>> each : refused.entrySet()) {
-            try (Served served = new Served()) {
-                byte[] bundle = zip(each.getValue());
-                Fetching fetching = releasedWith(served, into, bundle);
-                served.files.put(bundleAt(), bundle);
+            byte[] bundle = zip(each.getValue());
+            Fetching fetching = new Fetching(into.resolve("cache"), false,
+                    URI.create("http://127.0.0.1:9/maven"), URI.create("http://127.0.0.1:9/releases"),
+                    VERSION, VERSION,
+                    Map.of(ReleaseChecksums.bundle(NativeBundle.platform()), Fetching.sha256(bundle)),
+                    address -> bundle);
 
-                assertThatThrownBy(() -> unpacked(fetching)).as(each.getKey())
-                        .isInstanceOf(NotFetched.class);
-                assertThat(nothingKept(into)).as(each.getKey()).isTrue();
-            }
+            assertThatThrownBy(() -> unpacked(fetching)).as(each.getKey())
+                    .isInstanceOf(NotFetched.class);
+            assertThat(nothingKept(into)).as(each.getKey()).isTrue();
         }
     }
 
@@ -683,28 +674,21 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
     }
 
     /**
-     * The driver this build made, bundled as a release bundles it, for the test that runs it. The
-     * runtime archive beside it stands in for the one a release holds: a driver writing an object
-     * links nothing, and the archive is most of a bundle's bytes, hashed and unpacked each time.
+     * The driver this build made with the runtime this build made beside it, bundled as a release
+     * bundles it, for the one test that takes a release from nothing kept to a finished library.
      */
-    static final Fixture<Bundled> BUILT = Fixture.of(() -> Bundled.of(false));
-
-    /** The same driver with the runtime this build made beside it, which linking a library reads. */
-    private static final Fixture<Bundled> RELEASED = Fixture.of(() -> Bundled.of(true));
+    private static final Fixture<Bundled> RELEASED = Fixture.of(Bundled::released);
 
     /** A bundle, zipped, and the checksum a release would carry for it. */
     private record Bundled(byte[] bundle, String sha256) {
 
-        static Bundled of(boolean withTheRuntime) throws IOException {
+        static Bundled released() throws IOException {
             Path built = Repository.file("native", "target", "debug");
             Map<String, byte[]> files = new LinkedHashMap<>();
-            files.put(NativeBundle.DRIVER, Files.readAllBytes(built.resolve(NativeBundle.DRIVER)));
-            files.put(NativeBundle.ARCHIVE, withTheRuntime
-                    ? Files.readAllBytes(built.resolve(NativeBundle.ARCHIVE))
-                    : bytes("archive"));
-            files.put(NativeBundle.REQUIREMENTS, withTheRuntime
-                    ? Files.readAllBytes(built.resolve(NativeBundle.REQUIREMENTS))
-                    : bytes("-lm\n"));
+            for (String name : List.of(NativeBundle.DRIVER, NativeBundle.ARCHIVE,
+                    NativeBundle.REQUIREMENTS)) {
+                files.put(name, Files.readAllBytes(built.resolve(name)));
+            }
             byte[] bundle = zip(files);
             return new Bundled(bundle, Fetching.sha256(bundle));
         }

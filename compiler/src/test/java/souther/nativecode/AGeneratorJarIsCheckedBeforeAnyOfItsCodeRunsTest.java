@@ -242,7 +242,7 @@ class AGeneratorJarIsCheckedBeforeAnyOfItsCodeRunsTest {
     }
 
     private static Bindings.Generator load(Path into, Path jar) throws Exception {
-        return Bindings.load(TheCommandFindsABindingThroughItsGeneratorTest.unreleased(
+        return Bindings.load(ThisProcess.unreleased(
                 into.resolve("cache")), new GeneratorSpec(new GeneratorRef.Local(jar),
                 new IdRule.External(), "the generator " + jar));
     }

@@ -9,7 +9,6 @@ import org.junit.jupiter.api.parallel.Isolated;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,6 +40,12 @@ class TheCommandFindsABindingThroughItsGeneratorTest {
             data Money = Int
                 invariant notNegative = value >= 0
             """;
+
+    /**
+     * The driver every command here runs: what a generator is asked and what it owns are the
+     * questions, and the library is the same one each time, linked once before the tests.
+     */
+    private static final Fixture<Path> DRIVER = StandInDriver.forLibraryOf("money.sou", MONEY);
 
     private record Ran(int ended, String printed, String said) {
     }
@@ -405,26 +410,21 @@ class TheCommandFindsABindingThroughItsGeneratorTest {
         return model;
     }
 
-    /** As a build from a clone runs, with nothing to fetch. */
-    static Fetching unreleased(Path cache) {
-        return new Fetching(cache, false, URI.create("http://127.0.0.1:9/maven"),
-                URI.create("http://127.0.0.1:9/releases"), null, null, Map.of(), address -> {
-                    throw new IOException("a build that is not a release fetches nothing: " + address);
-                });
-    }
-
     private static Ran run(String... args) {
         ByteArrayOutputStream printed = new ByteArrayOutputStream();
         ByteArrayOutputStream said = new ByteArrayOutputStream();
         Path cache;
+        Path driver;
         try {
             cache = Files.createTempDirectory("souther-cache");
-        } catch (IOException e) {
-            throw new java.io.UncheckedIOException(e);
+            driver = DRIVER.get();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
         }
         int ended = Main.run(List.of(args), ThisProcess.writing(
                 new PrintStream(printed, true, StandardCharsets.UTF_8),
-                new PrintStream(said, true, StandardCharsets.UTF_8)), unreleased(cache));
+                new PrintStream(said, true, StandardCharsets.UTF_8),
+                Map.of(NativeCompiler.DRIVER_PROPERTY, driver.toString())), ThisProcess.unreleased(cache));
         return new Ran(ended, printed.toString(StandardCharsets.UTF_8),
                 said.toString(StandardCharsets.UTF_8));
     }

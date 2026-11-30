@@ -2,7 +2,10 @@ package souther.nativecode;
 
 import souther.compiler.command.Environment;
 
+import java.io.IOException;
 import java.io.PrintStream;
+import java.net.URI;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -35,5 +38,13 @@ final class ThisProcess {
         given.putAll(properties);
         return new Environment(process.variables(), given,
                 process.workingDirectory(), process.in(), out, err, false, process.today());
+    }
+
+    /** What a build from a clone fetches, which is nothing, keeping what it has in {@code cache}. */
+    static Fetching unreleased(Path cache) {
+        return new Fetching(cache, false, URI.create("http://127.0.0.1:9/maven"),
+                URI.create("http://127.0.0.1:9/releases"), null, null, Map.of(), address -> {
+                    throw new IOException("a build that is not a release fetches nothing: " + address);
+                });
     }
 }
