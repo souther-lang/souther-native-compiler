@@ -43,6 +43,8 @@ trap 'rm -rf "$scratch"' EXIT
 
 . "$(dirname "$0")/require-go.sh"
 . "$(dirname "$0")/asking.sh"
+. "$(dirname "$0")/go-runtime.sh"
+. "$(dirname "$0")/git-alone.sh"
 
 mode=publish
 case "${1:-}" in
@@ -59,6 +61,13 @@ if [ "$mode" = rehearse ] && [ ! -d "$remote" ]; then
     echo "a rehearsal pushes to a repository that is a directory here, and $remote is not one" >&2
     exit 2
 fi
+# Where the remote is, named in full before anything is run elsewhere: its tag is fetched into a
+# repository of its own, where a path relative to here names nothing. A remote's name stands for its
+# URL, and a path for itself; either that is a directory here is named from here.
+remote_url="$(git remote get-url "$remote" 2>/dev/null)" || remote_url="$remote"
+if [ -d "$remote_url" ]; then
+    remote_url="$(cd "$remote_url" && pwd -P)" || stop_because "could not name $remote_url in full"
+fi
 
 directory="bindings/go/runtime"
 repository="https://github.com/souther-lang/souther-native-compiler"
@@ -74,20 +83,8 @@ refuse() {
 }
 
 # What the version and the path say of one another.
-if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-    refuse "the version '$version' of the runtime is not a semantic version"
-fi
-major="${version%%.*}"
-if [ "$major" -ge 2 ]; then
-    case "$module" in
-        */v"$major") ;;
-        *) refuse "the runtime is at version $version, so its path has to end in /v$major, and is $module" ;;
-    esac
-else
-    case "$module" in
-        */v[0-9]*) refuse "the runtime is at version $version, so its path has no major version, and is $module" ;;
-    esac
-fi
+refusal="$(go_version_refusal "$version" "$module")"
+[ -z "$refusal" ] || refuse "$refusal"
 
 # Where the tag stands already, it stands at this runtime. A remote that could not be asked ends this
 # (ref_at), and is not taken for one that has no such tag.
@@ -97,10 +94,10 @@ if [ -n "$standing" ]; then
     # Read in a repository of its own and never in this one: a shallow fetch here would mark the
     # tag's commit shallow in this clone, and cut its history there for everything that runs after.
     looked="$(mktemp -d "$scratch/looked.XXXXXX")"
-    git init --quiet --bare "$looked"
-    git -C "$looked" fetch --quiet --depth=1 "$(git remote get-url "$remote" 2>/dev/null || printf '%s' "$remote")" \
+    git_alone -- init --quiet --bare "$looked"
+    git_in "$looked" fetch --quiet --depth=1 "$remote_url" \
         "refs/tags/$tag"
-    published_tree="$(git -C "$looked" rev-parse "FETCH_HEAD:$directory")"
+    published_tree="$(git_in "$looked" rev-parse "FETCH_HEAD:$directory")"
     if [ "$published_tree" != "$now" ]; then
         refuse "the runtime is not what it was when $tag was published, and a published tag is not moved: give it another version in $directory/VERSION"
     fi
@@ -109,8 +106,7 @@ fi
 
 # What a publication is held to: the runtime requires releases only.
 if [ "$mode" = publish ] && ! $published; then
-    unreleased="$(git show "$sha:$directory/go.mod" \
-        | grep -E '[[:space:]]v[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z.-]*\.)?[0-9]{14}-[0-9a-f]{12}([[:space:]]|$)' || true)"
+    unreleased="$(git show "$sha:$directory/go.mod" | go_unreleased)"
     if [ -n "$unreleased" ]; then
         refuse "the runtime requires what is not released, and is published requiring releases only:
 $unreleased"
@@ -120,24 +116,33 @@ fi
 # Whether the module can be fetched by its path and version: from nothing local.
 fetches() {
     local asked
-    asked="$(mktemp -d "$scratch/asked.XXXXXX")"
-    printf 'module asked\n\ngo %s\n' "$go_version" > "$asked/go.mod"
+    asked="$(mktemp -d "$scratch/asked.XXXXXX")" || stop_because "could not make a module to ask Go from"
+    printf 'module asked\n\ngo %s\n' "$go_version" > "$asked/go.mod" || stop_because "could not write $asked/go.mod"
+    # What Go answers is its standard output, a JSON object with an Error where it could not fetch the
+    # module, and how it ends; what it says beside goes to this script's standard error, and is not
+    # read as the answer.
     local fetched
-    fetched="$(cd "$asked" && GOMODCACHE="$asked/mod" GOFLAGS=-modcacherw GOPROXY=direct GOSUMDB=off \
-        go mod download -json "$module@v$version" 2>&1 || true)"
-    if printf '%s' "$fetched" | grep -q '"Error"\|^go: '; then
+    if ! fetched="$(cd "$asked" && GOMODCACHE="$asked/mod" GOFLAGS=-modcacherw GOPROXY=direct GOSUMDB=off \
+        go mod download -json "$module@v$version")"; then
         echo "$module@v$version cannot be fetched:" >&2
         printf '%s\n' "$fetched" >&2
         return 1
     fi
+    case "$fetched" in
+        *'"Error"'*)
+            echo "$module@v$version cannot be fetched:" >&2
+            printf '%s\n' "$fetched" >&2
+            return 1
+            ;;
+    esac
 }
 
 # A rehearsal, in a repository that is only a directory, which Git is told stands where GitHub does.
 if ! $published; then
     rehearsal="$(mktemp -d "$scratch/rehearsal.XXXXXX")"
-    git init --quiet --bare "$rehearsal/remote.git"
+    git_alone -- init --quiet --bare "$rehearsal/remote.git"
     # A clone that is shallow has no history to send, and sends what it has.
-    git -C "$rehearsal/remote.git" config receive.shallowUpdate true
+    git_in "$rehearsal/remote.git" config receive.shallowUpdate true
     git push --quiet "$rehearsal/remote.git" "$sha:refs/tags/$tag"
     if ! GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$rehearsal/remote.git.insteadOf" \
         GIT_CONFIG_VALUE_0="$repository" GIT_TERMINAL_PROMPT=0 fetches; then

@@ -20,8 +20,8 @@
 #
 # What it is run for is said, as scripts/publish-go-runtime.sh has it said: a check pushes nothing, a
 # rehearsal pushes to a mirror that is a directory here and asks nothing of a release, and a
-# publication pushes to where Packagist reads and asks all of it. scripts/verify-php-runtime-release.sh
-# rehearses it in every build.
+# publication pushes to where Packagist reads and asks all of it. Every build asks it with --check,
+# and scripts/verify-php-runtime-release.sh rehearses it.
 #
 # usage: scripts/publish-php-runtime.sh [--check | --rehearse] [<mirror> [<commit>]]
 #   --check     asks all of it and pushes nothing
@@ -34,6 +34,7 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
 . "$(dirname "$0")/asking.sh"
+. "$(dirname "$0")/php-runtime.sh"
 
 mode=publish
 case "${1:-}" in
@@ -50,6 +51,12 @@ if [ "$mode" = rehearse ] && [ ! -d "$mirror" ]; then
     echo "a rehearsal pushes to a mirror that is a directory here, and $mirror is not one" >&2
     exit 2
 fi
+# A mirror that is a directory here is named in full before anything is run elsewhere: the mirror is
+# fetched from and pushed to from a repository of its own, where a path relative to here names
+# nothing.
+if [ -d "$mirror" ]; then
+    mirror="$(cd "$mirror" && pwd -P)" || stop_because "could not name $mirror in full"
+fi
 
 directory="bindings/php/runtime"
 sha="$(git rev-parse "$commit^{commit}")"
@@ -62,26 +69,30 @@ refuse() {
     exit 1
 }
 
-if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-    refuse "the version '$version' of the runtime is not a semantic version"
-fi
+refusal="$(php_version_refusal "$version")"
+[ -z "$refusal" ] || refuse "$refusal"
+
+# What is read of the mirror and made for it is read and made in a repository of its own, which reads
+# this clone's objects: the clone is not written to, and nothing of its configuration or of whoever
+# runs this is in what is made (git_alone).
+own="$scratch/own"
+repository_of_its_own "$own" --bare
 
 # The package as it would be published, which Composer takes as a library it would read from Packagist.
 package="$scratch/package"
 mkdir "$package"
-git archive "$tree" | tar -x -C "$package"
+git_alone -- -C "$own" archive "$tree" | tar -x -C "$package"
 (cd "$package" && said_if_it_fails composer validate --no-check-lock --strict) \
     || refuse "Composer does not take $directory as a package: composer validate --strict"
 
 # Where the tag stands already, it stands at this runtime. A mirror that could not be asked ends this
 # (ref_at), and is not taken for one that has no such tag.
-looked="$scratch/looked"
-git init --quiet --bare "$looked"
 published=false
 standing="$(ref_at "$mirror" "refs/tags/$tag")"
 if [ -n "$standing" ]; then
-    git -C "$looked" fetch --quiet --depth=1 "$mirror" "refs/tags/$tag"
-    if [ "$(git -C "$looked" rev-parse "FETCH_HEAD^{tree}")" != "$tree" ]; then
+    git_in "$own" fetch --quiet --depth=1 "$mirror" "refs/tags/$tag"
+    standing_tree="$(git_in "$own" rev-parse "FETCH_HEAD^{tree}")"
+    if [ "$standing_tree" != "$tree" ]; then
         refuse "the runtime is not what it was when $tag was published, and a published tag is not moved: give it another version in $directory/VERSION"
     fi
     published=true
@@ -92,16 +103,9 @@ if $published; then
     exit 0
 fi
 
-# What a publication is held to: the runtime requires releases only. PHP writes what goes wrong to
-# its standard output unless told otherwise, which the substitution would keep and say nothing of.
+# What a publication is held to: the runtime requires releases only.
 if [ "$mode" = publish ]; then
-    unreleased="$(cd "$package" && php -d display_errors=stderr -r '
-        $require = json_decode(file_get_contents("composer.json"), true)["require"] ?? [];
-        foreach ($require as $name => $constraint) {
-            if (preg_match("/(^dev-|-dev$|@dev|@alpha|@beta|@RC)/i", $constraint)) {
-                echo "$name $constraint\n";
-            }
-        }')" || refuse "what $directory requires could not be read out of its composer.json"
+    unreleased="$(php_unreleased "$package/composer.json")"
     if [ -n "$unreleased" ]; then
         refuse "the runtime requires what is not released, and is published requiring releases only:
 $unreleased"
@@ -117,26 +121,12 @@ fi
 parents=()
 main="$(ref_at "$mirror" refs/heads/main)"
 if [ -n "$main" ]; then
-    git -C "$looked" fetch --quiet "$mirror" refs/heads/main
-    parents=(-p "$(git -C "$looked" rev-parse FETCH_HEAD)")
-    git fetch --quiet "$mirror" refs/heads/main
+    git_in "$own" fetch --quiet "$mirror" refs/heads/main
+    parent="$(git_in "$own" rev-parse FETCH_HEAD)"
+    parents=("$parent")
 fi
-# The commit is this script's to make, so everything it is made of is said here and nothing is left to
-# whoever runs it: its author and committer, and when, are those of the commit it publishes, and it
-# is not signed. A clean environment with no identity of its own makes it, and the same commit on the
-# same mirror makes the same one wherever it is published from.
-published_commit="$(
-    GIT_AUTHOR_NAME="$(git show -s --format=%an "$sha")" \
-    GIT_AUTHOR_EMAIL="$(git show -s --format=%ae "$sha")" \
-    GIT_AUTHOR_DATE="$(git show -s --format=%ad --date=raw "$sha")" \
-    GIT_COMMITTER_NAME="$(git show -s --format=%cn "$sha")" \
-    GIT_COMMITTER_EMAIL="$(git show -s --format=%ce "$sha")" \
-    GIT_COMMITTER_DATE="$(git show -s --format=%cd --date=raw "$sha")" \
-    git commit-tree --no-gpg-sign "$tree" ${parents[@]+"${parents[@]}"} \
-        -m "souther-lang/php-runtime $version" \
-        -m "bindings/php/runtime of souther-lang/souther-native-compiler at $sha"
-)"
-git push "$mirror" "$published_commit:refs/heads/main" "$published_commit:refs/tags/$tag"
+published_commit="$(php_mirror_commit "$own" "$sha" "$tree" "$version" ${parents[@]+"${parents[@]}"})"
+git_in "$own" push "$mirror" "$published_commit:refs/heads/main" "$published_commit:refs/tags/$tag"
 if [ "$mode" = publish ]; then
     echo "$tag is published on $mirror: Packagist reads it from there"
 else

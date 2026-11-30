@@ -177,7 +177,7 @@ unset username password
 
 # curl reads the header from its standard input (-K -), so the token is on no command line.
 central() {
-    printf 'header = "Authorization: Bearer %s"\n' "$token" | curl --silent --show-error --fail-with-body -K - "$@"
+    printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -q --silent --show-error --fail-with-body -K - "$@"
 }
 
 echo "uploading $(basename "$bundle")"

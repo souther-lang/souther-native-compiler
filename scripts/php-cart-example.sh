@@ -16,20 +16,28 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 example="$root/examples/php-cart"
 runtime="$root/bindings/php/runtime"
 export SOUTHER="${SOUTHER:-$root/scripts/souther}"
+# A CLI named by a path is named in full, since what runs it runs elsewhere; one named by its name
+# is the one on the PATH.
+case "$SOUTHER" in
+    */*) SOUTHER="$(cd "$(dirname "$SOUTHER")" && pwd)/$(basename "$SOUTHER")" || { echo "no $SOUTHER" >&2; exit 1; } ;;
+esac
 
 . "$root/scripts/asking.sh"
+. "$root/scripts/php-runtime.sh"
 
 version="$(tr -d '[:space:]' < "$runtime/VERSION")"
 
-# Packagist answers 404 for a package it does not have, and lists each version of one it has.
+# Packagist answers 404 for a package it does not have, and lists each version of one it has, read
+# as scripts/php-runtime.sh reads it (packagist_listing).
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-published=0
-if registry_lists https://repo.packagist.org/p2/souther-lang/php-runtime.json "$work/packagist.json"; then
-    published="$(grep -c "\"version\":\"v$version\"" "$work/packagist.json" || true)"
+packagist=https://repo.packagist.org/p2/souther-lang/php-runtime.json
+packagist_listed=false
+if registry_lists "$packagist" "$work/packagist.json"; then
+    packagist_listing "$work/packagist.json" souther-lang/php-runtime "v$version" "$packagist"
 fi
 
-if [ "$published" -gt 0 ]; then
+if $packagist_listed; then
     "$example/bin/build"
     said_if_it_fails composer install --working-dir="$example" --no-interaction --no-progress
     cd "$example"

@@ -5,12 +5,23 @@
 # answers it does not have. A party that could not be asked, because the network, the credentials or
 # the party failed, has said nothing, and is never read as having said "not there": a script that
 # took it so would publish what is published, or build over a runtime the registry does hold. So each
-# of these tells the two apart, and where nothing was answered it ends the script and says why, with
-# everything the party said.
+# of these tells the two apart, and where nothing was answered it ends the script and says why. What
+# a party answers is its standard output, held to the form an answer has; what it says beside goes to
+# this script's standard error, where it is read as a message and never as part of the answer.
 #
 # Each ends the script with `exit`, which ends a subshell only: call one where the script itself runs,
 # as an assignment of its own (`standing="$(ref_at ...)"`, which set -e ends the script with), or as
 # the condition of an `if`.
+
+# Says <message> and ends the script, or the subshell it runs in, which whoever ran that reads by how
+# it ended. Each step of these functions whose failure matters ends with `|| stop_because ...`, so
+# that it is stopped where it fails whatever the function is run in: set -e stops nothing in a
+# command substitution, a condition or a list, and everything run there
+# (NoFunctionReliesOnSetETest).
+stop_because() {
+    echo "$*" >&2
+    exit 1
+}
 
 # Prints the object each ref of <remote> matching <ref> stands at, one per line, and nothing where the
 # remote has no such ref; without <ref>, every ref the remote has. git ls-remote --exit-code answers 2
@@ -20,13 +31,20 @@ ref_at() {
     local ref="${2:-}"
     local said
     local status=0
-    said="$(git ls-remote --exit-code "$remote" ${ref:+"$ref"} 2>&1)" || status=$?
+    said="$(git ls-remote --exit-code "$remote" ${ref:+"$ref"})" || status=$?
     case "$status" in
-        0) printf '%s\n' "$said" | awk -F '\t' 'NF == 2 && $1 ~ /^[0-9a-f]+$/ { print $1 }' ;;
+        0)
+            # Every line an object and a ref, and nothing else: an answer of another form is none.
+            if ! printf '%s\n' "$said" | awk -F '\t' 'NF != 2 || $1 !~ /^[0-9a-f]+$/ || $2 == "" { bad = 1 } END { exit bad }'; then
+                echo "$remote answered for ${ref:-its refs} what is not a list of refs:" >&2
+                printf '%s\n' "$said" >&2
+                exit 1
+            fi
+            printf '%s\n' "$said" | cut -f 1 || stop_because "could not print the refs $remote answered"
+            ;;
         2) ;;
         *)
             echo "could not ask $remote for ${ref:-its refs}: git ls-remote ended with $status" >&2
-            printf '%s\n' "$said" >&2
             exit 1
             ;;
     esac
@@ -39,9 +57,9 @@ registry_lists() {
     local url="$1"
     local into="$2"
     local said
-    if ! said="$(curl --silent --show-error --location -o "$into" -w '%{http_code}' "$url" 2>&1)"; then
-        echo "could not ask $url:" >&2
-        printf '%s\n' "$said" >&2
+    # -q, first: no .curlrc of whoever runs this says how the registry is asked.
+    if ! said="$(curl -q --silent --show-error --location -o "$into" -w '%{http_code}' "$url")"; then
+        echo "could not ask $url" >&2
         exit 1
     fi
     case "$said" in
@@ -49,7 +67,7 @@ registry_lists() {
         404 | 410) return 1 ;;
         *)
             echo "$url answered $said:" >&2
-            head -c 4000 "$into" >&2
+            head -c 4000 "$into" >&2 || true
             echo >&2
             exit 1
             ;;

@@ -16,20 +16,25 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 example="$root/examples/rust-cart"
 runtime="$root/bindings/rust/runtime"
 export SOUTHER="${SOUTHER:-$root/scripts/souther}"
+# A CLI named by a path is named in full, since what runs it runs elsewhere; one named by its name
+# is the one on the PATH.
+case "$SOUTHER" in
+    */*) SOUTHER="$(cd "$(dirname "$SOUTHER")" && pwd)/$(basename "$SOUTHER")" || { echo "no $SOUTHER" >&2; exit 1; } ;;
+esac
 
 . "$root/scripts/asking.sh"
+. "$root/scripts/rust-runtime.sh"
 
-version="$(sed -nE 's/^version = "(.*)"$/\1/p' "$runtime/Cargo.toml" | head -1)"
+# The version the runtime says it is, read by Cargo, as scripts/publish-rust-runtime.sh reads it.
+runtime_identity "$runtime" "$runtime/Cargo.toml"
+version="$runtime_version"
 
-# The sparse index answers 404 for a crate it does not have, and a line per version for one it has.
+# Whether crates.io lists the version, read as scripts/publish-rust-runtime.sh reads it (crate_listing).
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-published=0
-if registry_lists https://index.crates.io/so/ut/souther-binding-runtime "$work/index"; then
-    published="$(grep -c "\"vers\":\"$version\"" "$work/index" || true)"
-fi
+crate_listing https://index.crates.io souther-binding-runtime "$version" "$work/listed"
 
-if [ "$published" -gt 0 ]; then
+if $crate_listed; then
     "$example/bin/build"
     cd "$example"
     cargo test --locked
