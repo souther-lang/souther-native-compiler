@@ -109,7 +109,9 @@ class APhpHostConstructsWhatAPublishedBehaviorRequiresTest {
     /**
      * What a published behavior requires is reached through a capability and never named as a
      * symbol, so a library linked without the build that constructs it would link all the same, and
-     * a host would find out when it built one. It is refused where the library is put together.
+     * a host would find out when it built one. It is refused where the library is put together:
+     * the caller's object was built against the module the requirement is declared in, and no
+     * object linked holds it.
      */
     @Test
     void aLibraryWithoutWhatConstructsARequirementIsRefused(@TempDir Path into) {
@@ -117,7 +119,7 @@ class APhpHostConstructsWhatAPublishedBehaviorRequiresTest {
                 ModulePath.of(Compiler.compile(PORT)));
 
         assertThatThrownBy(() -> NativeCompiler.library(caller, into))
-                .hasMessageContaining("app.caller.twice requires lib.port.looked, which no object"
-                        + " linked constructs");
+                .hasMessageContaining("was built against the behavior lib.port.looked, and no"
+                        + " object linked holds the module lib.port");
     }
 }
