@@ -34,6 +34,7 @@ scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
 . "$(dirname "$0")/asking.sh"
+. "$(dirname "$0")/php-runtime.sh"
 
 mode=publish
 case "${1:-}" in
@@ -62,9 +63,8 @@ refuse() {
     exit 1
 }
 
-if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-    refuse "the version '$version' of the runtime is not a semantic version"
-fi
+refusal="$(php_version_refusal "$version")"
+[ -z "$refusal" ] || refuse "$refusal"
 
 # The package as it would be published, which Composer takes as a library it would read from Packagist.
 package="$scratch/package"
@@ -92,16 +92,9 @@ if $published; then
     exit 0
 fi
 
-# What a publication is held to: the runtime requires releases only. PHP writes what goes wrong to
-# its standard output unless told otherwise, which the substitution would keep and say nothing of.
+# What a publication is held to: the runtime requires releases only.
 if [ "$mode" = publish ]; then
-    unreleased="$(cd "$package" && php -d display_errors=stderr -r '
-        $require = json_decode(file_get_contents("composer.json"), true)["require"] ?? [];
-        foreach ($require as $name => $constraint) {
-            if (preg_match("/(^dev-|-dev$|@dev|@alpha|@beta|@RC)/i", $constraint)) {
-                echo "$name $constraint\n";
-            }
-        }')" || refuse "what $directory requires could not be read out of its composer.json"
+    unreleased="$(php_unreleased "$package/composer.json")"
     if [ -n "$unreleased" ]; then
         refuse "the runtime requires what is not released, and is published requiring releases only:
 $unreleased"
@@ -118,24 +111,10 @@ parents=()
 main="$(ref_at "$mirror" refs/heads/main)"
 if [ -n "$main" ]; then
     git -C "$looked" fetch --quiet "$mirror" refs/heads/main
-    parents=(-p "$(git -C "$looked" rev-parse FETCH_HEAD)")
+    parents=("$(git -C "$looked" rev-parse FETCH_HEAD)")
     git fetch --quiet "$mirror" refs/heads/main
 fi
-# The commit is this script's to make, so everything it is made of is said here and nothing is left to
-# whoever runs it: its author and committer, and when, are those of the commit it publishes, and it
-# is not signed. A clean environment with no identity of its own makes it, and the same commit on the
-# same mirror makes the same one wherever it is published from.
-published_commit="$(
-    GIT_AUTHOR_NAME="$(git show -s --format=%an "$sha")" \
-    GIT_AUTHOR_EMAIL="$(git show -s --format=%ae "$sha")" \
-    GIT_AUTHOR_DATE="$(git show -s --format=%ad --date=raw "$sha")" \
-    GIT_COMMITTER_NAME="$(git show -s --format=%cn "$sha")" \
-    GIT_COMMITTER_EMAIL="$(git show -s --format=%ce "$sha")" \
-    GIT_COMMITTER_DATE="$(git show -s --format=%cd --date=raw "$sha")" \
-    git commit-tree --no-gpg-sign "$tree" ${parents[@]+"${parents[@]}"} \
-        -m "souther-lang/php-runtime $version" \
-        -m "bindings/php/runtime of souther-lang/souther-native-compiler at $sha"
-)"
+published_commit="$(php_mirror_commit "$sha" "$tree" "$version" ${parents[@]+"${parents[@]}"})"
 git push "$mirror" "$published_commit:refs/heads/main" "$published_commit:refs/tags/$tag"
 if [ "$mode" = publish ]; then
     echo "$tag is published on $mirror: Packagist reads it from there"

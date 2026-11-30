@@ -142,8 +142,11 @@ and a rehearsal hold between releases too, while the runtime may require a commi
 a publication refuses. Every build asks the same with `--check`, which pushes nothing, so a change to
 the runtime that leaves its version alone is found in the pull request, and
 [`scripts/verify-go-runtime-release.sh`](../scripts/verify-go-runtime-release.sh) holds the whole of
-it, without a release: a host with no `replace` requires the module at a tag rehearsed that way and
-is built, and each refusal is exercised, a publication's of a pseudo-version with a runtime of its own. The tests that build a host do use a `replace`, since they run
+it, without a release: what a version and a requirement are refused for is held at the functions of
+[`scripts/go-runtime.sh`](../scripts/go-runtime.sh) that read them, and the script runs once on each
+of its paths, of a commit holding the runtime alone: a host with no `replace` requires the module at
+a tag rehearsed that way and is built, and each way it refuses is run, a publication's of a
+pseudo-version with a runtime of its own. The tests that build a host do use a `replace`, since they run
 in a clone, so that is what holds the resolution.
 
 Nothing is published from CI. The release workflow keeps the publication and creates the GitHub
@@ -200,8 +203,10 @@ runtime's own, in `bindings/php/runtime/VERSION`. The script has the Go one's th
 does: a version that is not a semantic version, a tag already standing at another runtime, a package
 Composer does not validate, and, when it publishes, a runtime requiring a development version.
 [`scripts/verify-php-runtime-release.sh`](../scripts/verify-php-runtime-release.sh) rehearses it in
-every build: a host requires the package by its name and version from a mirror that is a directory,
-and each refusal is exercised; and every build asks it with `--check`, as it asks the Go one. Each
+every build: what a version and a requirement are refused for, and the commit a mirror is given, are
+held at the functions of [`scripts/php-runtime.sh`](../scripts/php-runtime.sh), and the script runs
+once on each of its paths: a host requires the package by its name and version from a mirror that is
+a directory, and each way it refuses is run; and every build asks it with `--check`, as it asks the Go one. Each
 runtime requires only released versions of Raoh when it is published; Cargo refuses a git dependency
 on its own, and the two scripts refuse the rest.
 

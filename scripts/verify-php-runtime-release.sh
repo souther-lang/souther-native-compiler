@@ -1,35 +1,45 @@
 #!/usr/bin/env bash
-# Holds what publishing the PHP runtime does to what a host needs of it, without publishing it.
+# Holds what publishing the PHP runtime does to what a host needs of it, without publishing it, each
+# at the least that shows it.
+#
+# What is refused of a version and of what the runtime requires is read by the functions of
+# scripts/php-runtime.sh, of strings and files: a version that is not one, and a development
+# version among releases.
 #
 # The tests and the example reach the runtime as a Composer path repository, which only a clone has.
 # What anybody else has is the package Packagist reads from the mirror, so whether a host can require
 # it by its name and version from a mirror the script made is asked here, of a mirror that is only a
-# directory:
+# directory, once on each path of scripts/publish-php-runtime.sh:
 #
-#   - HEAD is published to it as a publication would be, rehearsed (--rehearse), and a host that has
-#     only the mirror as a repository requires the package at its version and loads its classes;
-#   - publishing it again is publishing nothing, and the same commit is not a reason to refuse;
+#   - the runtime as HEAD has it is published to it as a publication would be, rehearsed
+#     (--rehearse), as the commit php_mirror_commit makes of it, which is the same under another
+#     Git configuration, and a host that has only the mirror as a repository requires the package
+#     at its version and loads its classes;
+#   - publishing it again is publishing nothing, and the same runtime is not a reason to refuse;
 #   - a runtime that changed and kept its version is refused, and so is a version that is not one,
 #     each before anything is pushed;
 #   - a publication, which a rehearsal is not, refuses a runtime requiring a development version,
 #     before anything is pushed, and publishes one requiring releases only; and a rehearsal pushes to
 #     nothing but a directory.
 #
-# HEAD is rehearsed and not published, so this holds whatever the runtime requires between releases,
-# a development version of raoh-php too, which a publication would refuse; what a publication refuses
-# is held with a runtime of its own below. Needs PHP and Composer, and reaches raoh-php on Packagist. What is
-# published is HEAD, so what is not committed is not in it.
+# Each runtime published is a commit of its own holding the runtime's directory and nothing else,
+# made here and reached by no ref. The runtime as HEAD has it is rehearsed and not published, so this
+# holds whatever it requires between releases, a development version of raoh-php too, which a
+# publication would refuse; what a publication refuses is held with a runtime of its own. Needs PHP,
+# Composer and jq, and reaches raoh-php on Packagist.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
 . "$root/scripts/asking.sh"
+. "$root/scripts/php-runtime.sh"
 
 # What this clone is, which publishing reads and does not change.
 clone() {
     git rev-parse --is-shallow-repository
     git for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags
+    git status --porcelain
 }
 before="$(clone)"
 
@@ -57,25 +67,59 @@ publish() {
 mkdir "$work/home"
 publish="publish"
 
+# What a version and a requirement are refused for.
+[ -n "$(php_version_refusal 1.0)" ] || fail "1.0 was taken for a semantic version"
+[ -z "$(php_version_refusal 1.2.3-rc.1)" ] || fail "1.2.3-rc.1 was not taken for a semantic version"
+printf '{"require":{"example/unreleased":"^1.0@dev","example/released":"^1.2"}}' > "$work/requires.json"
+[ "$(php_unreleased "$work/requires.json")" = "example/unreleased ^1.0@dev" ] \
+    || fail "a development version among releases was said as: $(php_unreleased "$work/requires.json")"
+printf 'not json' > "$work/garbled.json"
+case "$( (php_unreleased "$work/garbled.json"; echo read) 2>&1)" in
+    *read) fail "a composer.json that is not JSON was read" ;;
+esac
+
+# A commit of the runtime's directory as HEAD has it, and nothing else, with each <path> <file> of
+# the rest of the arguments put in place of the runtime's file at <path>; reached by no ref.
+runtime_commit() {
+    local message="$1"
+    shift
+    local index blob
+    index="$(mktemp -u "$work/index.XXXXXX")"
+    GIT_INDEX_FILE="$index" git read-tree --prefix="$directory/" "HEAD:$directory"
+    while [ "$#" -gt 0 ]; do
+        blob="$(git hash-object -w "$2")"
+        GIT_INDEX_FILE="$index" git update-index --add --cacheinfo 100644 "$blob" "$directory/$1"
+        shift 2
+    done
+    GIT_AUTHOR_NAME=check GIT_AUTHOR_EMAIL=check@example.com GIT_COMMITTER_NAME=check \
+        GIT_COMMITTER_EMAIL=check@example.com \
+        git commit-tree "$(GIT_INDEX_FILE="$index" git write-tree)" -m "$message"
+}
+headed="$(runtime_commit "the runtime as HEAD has it")"
+
 # Published as a publication publishes it, rehearsed.
 git init --quiet --bare "$work/mirror.git"
-"$publish" --rehearse "$work/mirror.git" HEAD
+"$publish" --rehearse "$work/mirror.git" "$headed"
 [ "$(git -C "$work/mirror.git" rev-parse "refs/tags/v$version^{tree}")" = "$(git rev-parse "HEAD:$directory")" ] \
     || fail "the mirror's v$version is not $directory as HEAD has it"
 
-# The commit is made of the commit it publishes, and of nothing of where it was published from: on
-# another mirror, it is the same commit.
-[ "$(git -C "$work/mirror.git" show -s --format='%an <%ae> %ad %cn <%ce> %cd' --date=raw "v$version")" \
-    = "$(git show -s --format='%an <%ae> %ad %cn <%ce> %cd' --date=raw HEAD)" ] \
-    || fail "the mirror's commit is not authored and committed as HEAD is"
-git init --quiet --bare "$work/again.git"
-"$publish" --rehearse "$work/again.git" HEAD > /dev/null
-[ "$(git -C "$work/again.git" rev-parse "v$version")" = "$(git -C "$work/mirror.git" rev-parse "v$version")" ] \
-    || fail "HEAD published to two mirrors made two commits"
+# The commit is made of the commit it publishes, and of nothing of where it was published from: the
+# mirror's is php_mirror_commit's, which is authored and committed as the commit is, and is the same
+# commit under a Git configured to say another name, and in another time zone.
+mirrored="$(php_mirror_commit "$headed" "$(git rev-parse "$headed:$directory")" "$version")"
+[ "$(git -C "$work/mirror.git" rev-parse "v$version")" = "$mirrored" ] \
+    || fail "the mirror's v$version is not the commit php_mirror_commit makes of $headed"
+[ "$(git show -s --format='%an <%ae> %ad %cn <%ce> %cd' --date=raw "$mirrored")" \
+    = "$(git show -s --format='%an <%ae> %ad %cn <%ce> %cd' --date=raw "$headed")" ] \
+    || fail "the mirror's commit is not authored and committed as $headed is"
+printf '[user]\n\tname = elsewhere\n\temail = elsewhere@example.com\n' > "$work/elsewhere.gitconfig"
+[ "$(GIT_CONFIG_GLOBAL="$work/elsewhere.gitconfig" TZ=Pacific/Kiritimati \
+    php_mirror_commit "$headed" "$(git rev-parse "$headed:$directory")" "$version")" = "$mirrored" ] \
+    || fail "$headed made another commit under another Git configuration"
 
 # Publishing what is published is publishing nothing.
 main="$(git -C "$work/mirror.git" rev-parse refs/heads/main)"
-said="$("$publish" --rehearse "$work/mirror.git" HEAD)"
+said="$("$publish" --rehearse "$work/mirror.git" "$headed")"
 case "$said" in
     *"is published on"*"and is this runtime"*) ;;
     *) fail "published again, it said: $said" ;;
@@ -100,68 +144,44 @@ said="$(cd "$work/host" && php -d display_errors=stderr -r 'require "vendor/auto
 [ "$said" = "$protocol" ] || fail "the host printed '$said', not the protocol '$protocol' of the runtime it required"
 echo "a host that requires souther-lang/php-runtime $version from the mirror loads it"
 
-# What is refused, of a repository that has only the runtime in it: changed in a commit each.
-git_in() {
-    git -C "$work/synthetic" -c user.name=check -c user.email=check@example.com -c commit.gpgSign=false "$@"
-}
-mkdir -p "$work/synthetic/$(dirname "$directory")"
-git archive "HEAD:$directory" | (mkdir "$work/synthetic/$directory" && tar -x -C "$work/synthetic/$directory")
-git init --quiet "$work/synthetic"
-git_in add -A
-git_in commit --quiet -m "the runtime"
+# What is refused, before anything is pushed.
 git init --quiet --bare "$work/none.git"
-
 refused() {
     local why="$1"
     local wanted="$2"
     shift 2
     local said
-    if said="$(cd "$work/synthetic" && "$publish" "$@" 2>&1)"; then
+    if said="$("$publish" "$@" 2>&1)"; then
         fail "$why was not refused: $said"
     fi
     case "$said" in
         *"$wanted"*) ;;
         *) fail "$why was refused for another reason than '$wanted': $said" ;;
     esac
-    local pushed
-    pushed="$(ref_at "$work/none.git")"
-    [ -z "$pushed" ] || fail "$why was refused after something was pushed"
+    [ -z "$(ref_at "$work/none.git")" ] || fail "$why was refused after something was pushed"
     echo "refused: $why"
 }
-
-printf '1.0\n' > "$work/synthetic/$directory/VERSION"
-git_in commit --quiet -am "no version"
-refused "a version that is not one" "is not a semantic version" --check "$work/none.git" HEAD
-git_in reset --quiet --hard HEAD~1
-
-# A published runtime that changed and kept its version.
-git init --quiet --bare "$work/second.git"
-(cd "$work/synthetic" && "$publish" --rehearse "$work/second.git" HEAD > /dev/null)
-printf '\n// changed\n' >> "$work/synthetic/$directory/src/Binding.php"
-git_in commit --quiet -am "changed, and not given another version"
-refused "a runtime that changed and kept its version" "give it another version" --check "$work/second.git" HEAD
-git_in reset --quiet --hard HEAD~1
-
-# A publication requires releases only, whatever raoh-php the runtime requires today.
-php -r '$p = "'"$work/synthetic/$directory"'/composer.json"; $j = json_decode(file_get_contents($p), true);
-    $j["require"]["example/unreleased"] = "^1.0@dev";
-    file_put_contents($p, json_encode($j, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");'
-git_in commit --quiet -am "requires a development version"
+printf '1.0\n' > "$work/VERSION"
+refused "a version that is not one" "is not a semantic version" \
+    --check "$work/none.git" "$(runtime_commit "no version" VERSION "$work/VERSION")"
+cp "$directory/src/Binding.php" "$work/Binding.php"
+printf '\n// changed\n' >> "$work/Binding.php"
+refused "a runtime that changed and kept its version" "give it another version" \
+    --check "$work/mirror.git" "$(runtime_commit "changed, and not given another version" src/Binding.php "$work/Binding.php")"
+jq '.require["example/unreleased"] = "^1.0@dev"' "$directory/composer.json" > "$work/unreleased.json"
 refused "a publication of a runtime requiring a development version" "requires what is not released" \
-    "$work/none.git" HEAD
-git_in reset --quiet --hard HEAD~1
+    "$work/none.git" "$(runtime_commit "requires a development version" composer.json "$work/unreleased.json")"
 
 # And one requiring releases only is published: any development version it requires taken out, and
 # nothing to take out where it requires none.
-php -r '$p = "'"$work/synthetic/$directory"'/composer.json"; $j = json_decode(file_get_contents($p), true);
-    $j["require"] = array_filter($j["require"], fn ($c) => !preg_match("/(^dev-|-dev$|@dev)/i", $c));
-    file_put_contents($p, json_encode($j, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");'
-git_in commit --quiet --allow-empty -am "requires releases only"
+jq '.require |= with_entries(select(.value | test("(^dev-|-dev$|@dev)"; "i") | not))' "$directory/composer.json" \
+    > "$work/released.json"
+released="$(runtime_commit "requires releases only" composer.json "$work/released.json")"
 git init --quiet --bare "$work/third.git"
-said="$(cd "$work/synthetic" && "$publish" "$work/third.git" HEAD 2>&1)" \
+said="$("$publish" "$work/third.git" "$released" 2>&1)" \
     || fail "a publication requiring releases only was refused: $said"
-standing="$(ref_at "$work/third.git" "refs/tags/v$version")"
-[ -n "$standing" ] || fail "a publication requiring releases only pushed no tag: $said"
+[ -n "$(ref_at "$work/third.git" "refs/tags/v$version")" ] \
+    || fail "a publication requiring releases only pushed no tag: $said"
 echo "a publication requiring releases only is published"
 
 # A rehearsal reaches nothing but a directory.
@@ -170,4 +190,4 @@ if said="$("$publish" --rehearse https://github.com/souther-lang/php-runtime.git
 fi
 echo "refused: a rehearsal to a mirror that is not a directory"
 
-[ "$(clone)" = "$before" ] || fail "publishing changed this clone's refs"
+[ "$(clone)" = "$before" ] || fail "publishing changed this clone's refs or its working tree"

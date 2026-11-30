@@ -43,6 +43,7 @@ trap 'rm -rf "$scratch"' EXIT
 
 . "$(dirname "$0")/require-go.sh"
 . "$(dirname "$0")/asking.sh"
+. "$(dirname "$0")/go-runtime.sh"
 
 mode=publish
 case "${1:-}" in
@@ -74,20 +75,8 @@ refuse() {
 }
 
 # What the version and the path say of one another.
-if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-    refuse "the version '$version' of the runtime is not a semantic version"
-fi
-major="${version%%.*}"
-if [ "$major" -ge 2 ]; then
-    case "$module" in
-        */v"$major") ;;
-        *) refuse "the runtime is at version $version, so its path has to end in /v$major, and is $module" ;;
-    esac
-else
-    case "$module" in
-        */v[0-9]*) refuse "the runtime is at version $version, so its path has no major version, and is $module" ;;
-    esac
-fi
+refusal="$(go_version_refusal "$version" "$module")"
+[ -z "$refusal" ] || refuse "$refusal"
 
 # Where the tag stands already, it stands at this runtime. A remote that could not be asked ends this
 # (ref_at), and is not taken for one that has no such tag.
@@ -109,8 +98,7 @@ fi
 
 # What a publication is held to: the runtime requires releases only.
 if [ "$mode" = publish ] && ! $published; then
-    unreleased="$(git show "$sha:$directory/go.mod" \
-        | grep -E '[[:space:]]v[0-9]+\.[0-9]+\.[0-9]+-([0-9A-Za-z.-]*\.)?[0-9]{14}-[0-9a-f]{12}([[:space:]]|$)' || true)"
+    unreleased="$(git show "$sha:$directory/go.mod" | go_unreleased)"
     if [ -n "$unreleased" ]; then
         refuse "the runtime requires what is not released, and is published requiring releases only:
 $unreleased"
