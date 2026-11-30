@@ -2,6 +2,7 @@ package souther.bindings.php;
 
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.nativecode.Generated;
@@ -71,12 +72,24 @@ class APhpHostReadsATupleAndAnOptionalAtAnyDepthTest {
     /** Where the runtime package stands, with what Composer installed for it. */
     private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
 
+    /** The library and its binding, made once for the class: no test changes them. */
+    @TempDir
+    static Path built;
+
+    private static TestLibrary shared;
+
+    private static Generated sharedBinding;
+
+    @BeforeAll
+    static void build() throws Exception {
+        shared = SoutherBindingTest.compile(built.resolve("native"), SHAPE);
+        sharedBinding = LibraryBinding.generated(shared, built.resolve("php"), "Acme\\Shape");
+    }
+
     @Test
     void aTupleAndAnOptionalAtAnyDepthAreReadAsPhpHoldsThem(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), SHAPE);
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Shape");
+        TestLibrary library = shared;
+        Generated binding = sharedBinding;
         Path host = into.resolve("host.php");
         Files.writeString(host, HOST, StandardCharsets.UTF_8);
 
@@ -99,10 +112,8 @@ class APhpHostReadsATupleAndAnOptionalAtAnyDepthTest {
      */
     @Test
     void eachIsTypedAsWhatPhpHolds(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), SHAPE);
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Shape");
+        TestLibrary library = shared;
+        Generated binding = sharedBinding;
 
         assertThat(Files.readString(binding.root().resolve("Shape").resolve("Values.php")))
                 .contains("@return array{0: int, 1: bool}", "public static function pair(): array",

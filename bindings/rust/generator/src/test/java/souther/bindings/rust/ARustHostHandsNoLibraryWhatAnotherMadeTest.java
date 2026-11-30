@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.nativecode.Generated;
 
+import souther.nativecode.Copied;
 import souther.nativecode.Documents;
 import souther.nativecode.NativeCompiler;
 
@@ -142,11 +143,23 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
             }
             """;
 
+    /** The library of {@link Documents#FUNCTIONS}, built once for the class: no test changes it. */
+    @TempDir
+    static Path built;
+
+    private static NativeCompiler.Library functions;
+
+    @org.junit.jupiter.api.BeforeAll
+    static void build() throws Exception {
+        functions = Documents.library(Documents.FUNCTIONS, built.resolve("functions"));
+    }
+
     @Test
     void aValueOrABindingAnotherLibraryMadeIsRefusedBeforeTheCall(@TempDir Path into)
             throws Exception {
         TestLibrary a = SoutherBindingTest.compile(into.resolve("a"), SHOP);
-        TestLibrary b = SoutherBindingTest.compile(into.resolve("b"), SHOP);
+        // Another library of the same build: what one made is held apart from the other.
+        TestLibrary b = a.copiedTo(into.resolve("b"));
         Generated binding = RustHost.generated(a, into.resolve("binding"), "foreign");
 
         String said = RustHost.ran(into, binding, "foreign", HOST, List.of(a.library().toString(),
@@ -170,8 +183,8 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
     @Test
     void aFunctionValueAnotherLibraryMadeIsRefusedBeforeTheCall(@TempDir Path into)
             throws Exception {
-        NativeCompiler.Library a = Documents.library(Documents.FUNCTIONS, into.resolve("a"));
-        NativeCompiler.Library b = Documents.library(Documents.FUNCTIONS, into.resolve("b"));
+        NativeCompiler.Library a = functions;
+        NativeCompiler.Library b = Copied.library(a, into.resolve("b"));
         Generated binding = RustHost.generated(a, into.resolve("binding"), "calling");
 
         String said = RustHost.ran(into, binding, "calling", CALLING,
@@ -200,7 +213,7 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
      */
     @Test
     void aFunctionValueCannotBeUnderAnotherFunctionType(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = Documents.library(Documents.FUNCTIONS, into.resolve("a"));
+        NativeCompiler.Library library = functions;
         Generated binding = RustHost.generated(library, into.resolve("binding"),
                 "calling");
         String reading = """

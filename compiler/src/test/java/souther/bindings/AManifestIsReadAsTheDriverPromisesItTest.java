@@ -101,8 +101,22 @@ class AManifestIsReadAsTheDriverPromisesItTest {
         throw new IllegalArgumentException("no behavior " + name);
     }
 
+    /** Where the class builds each set of sources it is handed, once: no test changes it. */
+    @org.junit.jupiter.api.io.TempDir
+    static Path libraries;
+
+    /** The library of each set of sources, built once for the class. */
+    private static final souther.nativecode.Once<List<String>, NativeCompiler.Library> BUILT =
+            new souther.nativecode.Once<>();
+
+    private static final java.util.concurrent.atomic.AtomicInteger PLACES =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /** The library of {@code sources}; each case writes what it changes into its own directory. */
     private static NativeCompiler.Library built(Path into, String... sources) throws Exception {
-        return NativeCompiler.library(Checked.of(List.of(sources)), into.resolve("native"));
+        List<String> key = List.of(sources);
+        return BUILT.of(key, () -> NativeCompiler.library(Checked.of(key),
+                libraries.resolve(String.valueOf(PLACES.getAndIncrement()))));
     }
 
     /** Reads the library's manifest after {@code changing} the module named {@code module}. */

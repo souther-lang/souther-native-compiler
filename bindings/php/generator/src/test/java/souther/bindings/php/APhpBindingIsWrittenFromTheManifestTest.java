@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.bindings.NotBindable;
 import souther.nativecode.NativeCompiler;
+import souther.nativecode.Once;
 import souther.nativecode.Php;
 import souther.nativecode.Repository;
 import tools.jackson.databind.JsonNode;
@@ -30,9 +31,24 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class APhpBindingIsWrittenFromTheManifestTest {
 
+    /** Where the class builds each source it is handed, once: no test changes what was built. */
+    @TempDir
+    static Path built;
+
+    /** The library of each source, built once for the class. */
+    private static final Once<String, NativeCompiler.Library> LIBRARIES = new Once<>();
+
+    private static final java.util.concurrent.atomic.AtomicInteger PLACES =
+            new java.util.concurrent.atomic.AtomicInteger();
+
+    /** The library of {@code source}, built once for the class. */
+    private static NativeCompiler.Library library(String source) throws Exception {
+        return LIBRARIES.of(source, () -> NativeCompiler.library(Checked.of(List.of(source)),
+                built.resolve(String.valueOf(PLACES.getAndIncrement()))));
+    }
+
     private static Generated generated(Path into, String source) throws Exception {
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(source)), into.resolve("native"));
+        NativeCompiler.Library library = library(source);
         return LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
     }
 
@@ -609,19 +625,19 @@ class APhpBindingIsWrittenFromTheManifestTest {
     @Test
     void aTypeTheModelNoLongerDeclaresLeavesTheBinding(@TempDir Path into) throws Exception {
         Path php = into.resolve("php");
-        LibraryBinding.generated(NativeCompiler.library(Checked.of(List.of("""
+        LibraryBinding.generated(library("""
                 module m exposing ( Kept, Dropped )
 
                 data Kept = Int
                 data Dropped = Bool
-                """)), into.resolve("before")), php, "Acme\\Billing");
+                """), php, "Acme\\Billing");
         assertThat(php.resolve("M").resolve("Dropped.php")).exists();
 
-        LibraryBinding.generated(NativeCompiler.library(Checked.of(List.of("""
+        LibraryBinding.generated(library("""
                 module m exposing ( Kept )
 
                 data Kept = Int
-                """)), into.resolve("after")), php, "Acme\\Billing");
+                """), php, "Acme\\Billing");
 
         assertThat(php.resolve("M").resolve("Kept.php")).exists();
         assertThat(php.resolve("M").resolve("Dropped.php")).doesNotExist();
@@ -631,25 +647,25 @@ class APhpBindingIsWrittenFromTheManifestTest {
     @Test
     void aRefusedGenerationLeavesTheBindingThatWasThere(@TempDir Path into) throws Exception {
         Path php = into.resolve("php");
-        LibraryBinding.generated(NativeCompiler.library(Checked.of(List.of("""
+        LibraryBinding.generated(library("""
                 module m exposing ( Kept )
 
                 data Kept = Int
-                """)), into.resolve("before")), php, "Acme\\Billing");
+                """), php, "Acme\\Billing");
         String before = Files.readString(php.resolve("M").resolve("Kept.php"));
-        NativeCompiler.Library refused = NativeCompiler.library(Checked.of(List.of("""
+        NativeCompiler.Library refused = library("""
                 module m exposing ( Kept, Tag )
 
                 data Kept = Bool
                 data Tag = { encode: Bool }
-                """)), into.resolve("after"));
+                """);
 
         assertThatThrownBy(() -> LibraryBinding.generated(refused, php, "Acme\\Billing"))
                 .isInstanceOf(NotBindable.class);
         assertThat(Files.readString(php.resolve("M").resolve("Kept.php"))).isEqualTo(before);
         try (var beside = Files.list(into)) {
             assertThat(beside.map(it -> it.getFileName().toString()))
-                    .containsExactlyInAnyOrder("php", "before", "after");
+                    .containsExactly("php");
         }
     }
 

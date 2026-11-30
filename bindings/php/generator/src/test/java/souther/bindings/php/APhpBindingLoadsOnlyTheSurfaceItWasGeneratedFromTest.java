@@ -249,7 +249,9 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
                         class_exists($class);
                         echo "{$class}: declared\\n";
                     } catch (\\LogicException $refused) {
-                        echo "{$class}: ", class_exists($class, false) ? 'declared' : 'refused',
+                        // Payment is an interface, which class_exists does not see.
+                        $declared = class_exists($class, false) || interface_exists($class, false);
+                        echo "{$class}: ", $declared ? 'declared' : 'refused',
                             ", ", $refused->getMessage(), "\\n";
                     }
                 }

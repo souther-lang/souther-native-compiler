@@ -48,12 +48,7 @@ public final class NativeCompiler {
     private NativeCompiler() {
     }
 
-    /**
-     * The object holding every behavior the program declares.
-     *
-     * <p>This and the other public way to an object are the testkit's and tests', not the
-     * command's, and each input is compiled once in a process ({@link Shared}).
-     */
+    /** The object holding every behavior the program declares. */
     public static byte[] compile(CheckedProgram program) throws IOException, InterruptedException {
         return driven(ProgramWriter.written(program));
     }
@@ -64,10 +59,7 @@ public final class NativeCompiler {
      */
     public static byte[] compile(CheckedProgram program, Path driver)
             throws IOException, InterruptedException {
-        String document = ProgramWriter.written(program);
-        Environment process = Environment.ofThisProcess();
-        return Shared.object(document, driver,
-                () -> run(document, List.of(), driver, process));
+        return compile(program, driver, Environment.ofThisProcess());
     }
 
     /**
@@ -91,12 +83,7 @@ public final class NativeCompiler {
     public record Library(Path object, Path header, Path declarations, Path manifest,
                           Path library) {}
 
-    /**
-     * The program built for a host, into {@code into}, reaching no other build's object.
-     *
-     * <p>This and the other public ways to a library are the testkit's and tests', not the
-     * command's, and each input is built once in a process ({@link Shared}).
-     */
+    /** The program built for a host, into {@code into}, reaching no other build's object. */
     public static Library library(CheckedProgram program, Path into)
             throws IOException, InterruptedException {
         return library(program, List.of(), into);
@@ -122,144 +109,12 @@ public final class NativeCompiler {
     }
 
     /**
-     * What a process built, for each input, held so that the same input asked for again is the same
-     * five files copied into the place asked for and not a second build.
-     *
-     * <p>A build is the driver's answer to a transport document and the objects linked beside it,
-     * and nothing else: the five files are the same wherever they are written, which the driver's
-     * library test holds byte for byte, so the files of one build copied elsewhere are what a
-     * build there writes. A copy is another file, so a library copied twice is two libraries to a
-     * loader, as two builds are. Only a place with nothing in it yet is answered so: one holding a
-     * build already, or anything else, is the driver's to replace or refuse. An object is the bytes
-     * the driver answers, held and handed out as a copy. What the driver refuses is not held, and
-     * is refused again. The command never builds through this; tests and the testkit, which build
-     * one model in many places, do.
-     */
-    private static final class Shared {
-
-        private static final java.util.concurrent.ConcurrentHashMap<String, Shared> BUILT =
-                new java.util.concurrent.ConcurrentHashMap<>();
-
-        private static Path kept;
-
-        private static final java.util.concurrent.ConcurrentHashMap<String, Shared> COMPILED =
-                new java.util.concurrent.ConcurrentHashMap<>();
-
-        private Library built;
-
-        private byte[] object;
-
-        private interface Build {
-            Library into(Path into) throws IOException, InterruptedException;
-        }
-
-        private interface Compile {
-            byte[] object() throws IOException, InterruptedException;
-        }
-
-        /** The object the driver compiles {@code document} to, compiled once, a copy each time. */
-        static byte[] object(String document, Path driver, Compile compile)
-                throws IOException, InterruptedException {
-            Shared shared = COMPILED.computeIfAbsent(key(document, List.of(), driver),
-                    key -> new Shared());
-            synchronized (shared) {
-                if (shared.object == null) {
-                    shared.object = compile.object();
-                }
-                return shared.object.clone();
-            }
-        }
-
-        static Library library(String document, List<byte[]> alongside, Path into, Path driver,
-                               Build build) throws IOException, InterruptedException {
-            if (Files.exists(into) && !empty(into)) {
-                return build.into(into);
-            }
-            Shared shared = BUILT.computeIfAbsent(key(document, alongside, driver),
-                    key -> new Shared());
-            synchronized (shared) {
-                if (shared.built == null) {
-                    Library built = build.into(into);
-                    shared.built = copied(built, keptFor(shared));
-                    return built;
-                }
-            }
-            return copied(shared.built, into);
-        }
-
-        private static boolean empty(Path into) throws IOException {
-            if (!Files.isDirectory(into)) {
-                return false;
-            }
-            try (var in = Files.list(into)) {
-                return in.findAny().isEmpty();
-            }
-        }
-
-        /** Where a build's files are kept, apart from every caller's, until the process ends. */
-        private static synchronized Path keptFor(Shared shared) throws IOException {
-            if (kept == null) {
-                kept = Files.createTempDirectory("souther-native-builds");
-                Path removed = kept;
-                Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                    try {
-                        NativeBundle.delete(removed);
-                    } catch (IOException ignored) {
-                        // A directory under the temporary one, left where it could not be removed.
-                    }
-                }));
-            }
-            return Files.createTempDirectory(kept, "build");
-        }
-
-        /** The five files of {@code built}, copied into {@code into}, which is made where needed. */
-        private static Library copied(Library built, Path into) throws IOException {
-            Files.createDirectories(into);
-            Path at = Place.fileReachedBy(into);
-            List<Path> copies = new ArrayList<>(5);
-            for (Path file : List.of(built.object(), built.header(), built.declarations(),
-                    built.manifest(), built.library())) {
-                Path copy = at.resolve(file.getFileName());
-                Files.copy(file, copy, java.nio.file.StandardCopyOption.COPY_ATTRIBUTES);
-                copies.add(copy);
-            }
-            return new Library(copies.get(0), copies.get(1), copies.get(2), copies.get(3),
-                    copies.get(4));
-        }
-
-        /** The input a build is the driver's answer to: the document, each object, the driver. */
-        private static String key(String document, List<byte[]> alongside, Path driver)
-                throws IOException {
-            java.security.MessageDigest digest;
-            try {
-                digest = java.security.MessageDigest.getInstance("SHA-256");
-            } catch (java.security.NoSuchAlgorithmException e) {
-                throw new IllegalStateException("every Java platform has SHA-256", e);
-            }
-            byte[] text = document.getBytes(StandardCharsets.UTF_8);
-            digest.update(java.nio.ByteBuffer.allocate(Long.BYTES).putLong(text.length).array());
-            digest.update(text);
-            for (byte[] object : alongside) {
-                digest.update(java.nio.ByteBuffer.allocate(Long.BYTES).putLong(object.length).array());
-                digest.update(object);
-            }
-            Path at = driver.toAbsolutePath();
-            digest.update((at + "\0" + Files.size(at) + "\0" + Files.getLastModifiedTime(at))
-                    .getBytes(StandardCharsets.UTF_8));
-            return java.util.HexFormat.of().formatHex(digest.digest());
-        }
-    }
-
-    /**
      * As {@link #library(CheckedProgram, List, Path)}, handed to {@code driver} and not to the one
      * {@link #DRIVER_PROPERTY} names: for a caller that chose its driver itself, as the testkit does.
      */
     public static Library library(CheckedProgram program, List<byte[]> alongside, Path into,
                                   Path driver) throws IOException, InterruptedException {
-        String document = ProgramWriter.written(program);
-        Environment process = Environment.ofThisProcess();
-        return Shared.library(document, alongside, into, driver,
-                at -> library(document, alongside, at, driver, process));
+        return library(program, alongside, into, driver, Environment.ofThisProcess());
     }
 
     /**
@@ -331,9 +186,7 @@ public final class NativeCompiler {
     private static Library library(String document, List<byte[]> alongside, Path into)
             throws IOException, InterruptedException {
         Environment process = Environment.ofThisProcess();
-        Path driver = namedDriver(process);
-        return Shared.library(document, alongside, into, driver,
-                at -> library(document, alongside, at, driver, process));
+        return library(document, alongside, into, namedDriver(process), process);
     }
 
     private static Library library(String document, List<byte[]> alongside, Path into,
@@ -373,8 +226,7 @@ public final class NativeCompiler {
      */
     static byte[] driven(String document) throws IOException, InterruptedException {
         Environment process = Environment.ofThisProcess();
-        Path driver = namedDriver(process);
-        return Shared.object(document, driver, () -> run(document, List.of(), driver, process));
+        return run(document, List.of(), namedDriver(process), process);
     }
 
     /**

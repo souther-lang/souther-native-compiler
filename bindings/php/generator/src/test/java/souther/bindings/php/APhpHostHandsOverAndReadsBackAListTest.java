@@ -4,6 +4,7 @@ import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Generated;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -209,14 +210,26 @@ class APhpHostHandsOverAndReadsBackAListTest {
     /** Where the runtime package stands, with what Composer installed for it. */
     private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
 
+    /** The library of {@link #CART} and its binding, made once for the class: no test changes them. */
+    @TempDir
+    static Path built;
+
+    private static TestLibrary cart;
+
+    private static Generated cartBinding;
+
+    @BeforeAll
+    static void build() throws Exception {
+        cart = SoutherBindingTest.compile(built.resolve("native"), CART);
+        cartBinding = LibraryBinding.generated(cart, built.resolve("php"), "Acme\\Billing");
+    }
+
     @Test
     void aPhpListCrossesBothWaysWhereverAListStands(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), CART);
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
-        TestLibrary again =
-                SoutherBindingTest.compile(into.resolve("again"), CART);
+        TestLibrary library = cart;
+        Generated binding = cartBinding;
+        // Another library of the same build, which a list one made is foreign to.
+        TestLibrary again = library.copiedTo(into.resolve("again"));
         Path host = into.resolve("host.php");
         Files.writeString(host, HOST, StandardCharsets.UTF_8);
 
@@ -232,11 +245,8 @@ class APhpHostHandsOverAndReadsBackAListTest {
      * the element where PHP cannot.
      */
     @Test
-    void aListIsTypedAsAListOfItsElementForPhpStan(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), CART);
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
+    void aListIsTypedAsAListOfItsElementForPhpStan() throws Exception {
+        Generated binding = cartBinding;
         Path cart = binding.root().resolve("Cart");
 
         assertThat(Files.readString(cart.resolve("Order.php")))

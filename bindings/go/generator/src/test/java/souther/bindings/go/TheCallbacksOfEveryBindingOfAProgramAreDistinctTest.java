@@ -89,7 +89,7 @@ class TheCallbacksOfEveryBindingOfAProgramAreDistinctTest {
     @Test
     void twoBindingsAndTwoModulesEndingAlikeAreOneProgram(@TempDir Path into) throws Exception {
         TestLibrary one = SoutherBindingTest.compile(into.resolve("native1"), AX, BX);
-        TestLibrary two = SoutherBindingTest.compile(into.resolve("native2"), AX, BX);
+        TestLibrary two = one.copiedTo(into.resolve("native2"));
         // Two import paths that spell alike once what Go does not take in a name is set aside.
         var first = GoHost.generated(one, into.resolve("binding1"), "example.com/a-b");
         var second = GoHost.generated(two, into.resolve("binding2"), "example.com/a_b");

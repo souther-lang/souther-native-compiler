@@ -327,8 +327,9 @@ fn a_host_calls_a_behavior_through_the_header_and_the_library() {
     let ran = ran(ADDING, CALLING);
     // The last line is the surface the library says: the digest of the files written beside it.
     assert_eq!(ran.said, format!("0 5\n1 -1\n{}\n", ran.surface));
-    // And a build is the same five files wherever it is written, which is what lets a process
-    // copy one build of an input into every place it is asked for, rather than build again.
+    // And a build is the same five files wherever and whenever it is written: the surface is a
+    // digest of bytes, so a program built again, anywhere, must write the same bytes, or a binding
+    // generated from one build refuses the library of the next.
     let elsewhere = tempdir().unwrap();
     let again = library_for(ADDING, &linking(vec![]), elsewhere.path()).unwrap();
     assert!(
