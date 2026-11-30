@@ -35,6 +35,7 @@ mod restating;
 mod rows;
 mod sets;
 mod specialize;
+mod surface;
 pub mod transport;
 pub use link::runtime_arguments;
 mod unrun;
@@ -464,10 +465,18 @@ fn build(
         }
     }
     let manifest = interface::manifest_of(modules.into_values().collect())?;
+    let declarations = interface::declarations(&manifest);
+    let described = interface::written(&manifest);
 
     files::write(&written.header, header())?;
-    files::write(&written.declarations, interface::declarations(&manifest))?;
-    files::write(&written.manifest, interface::written(&manifest))?;
+    files::write(&written.declarations, &declarations)?;
+    files::write(&written.manifest, &described)?;
+    // What the library says it was linked beside is the digest of the two strings just written,
+    // and of nothing read back: the object saying it is linked with the rest and removed after.
+    let surface = staged.join(".surface.o");
+    let digest = surface::digest(described.as_bytes(), declarations.as_bytes());
+    files::write(&surface, surface::object(&digest)?)?;
+    objects.push(surface.clone());
     let objects: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
     let noted = linker.shared_library(
         &objects,
@@ -475,6 +484,7 @@ fn build(
         &interface::exported(&manifest),
         &written.library,
     )?;
+    files::remove(&surface)?;
     if !linking.builds.is_empty() {
         files::remove_all(&held)?;
     }

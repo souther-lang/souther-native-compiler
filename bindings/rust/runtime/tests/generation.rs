@@ -16,7 +16,9 @@ fn no_query() -> &'static str {
 #[test]
 fn a_library_that_says_no_generation_is_refused_as_that() {
     // SAFETY: loading the C library runs nothing a process has not already run.
-    let refused = unsafe { NativeLibrary::load(no_query()) }.err();
+    let refused =
+        unsafe { NativeLibrary::load(no_query(), &[0; souther_binding_runtime::SURFACE_LENGTH]) }
+            .err();
     assert!(
         matches!(&refused, Some(LoadError::Generation { found: None, .. })),
         "{refused:?}"

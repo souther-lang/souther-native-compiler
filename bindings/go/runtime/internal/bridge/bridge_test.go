@@ -2,12 +2,14 @@ package bridge_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"unsafe"
 	"weak"
@@ -26,6 +28,9 @@ func TestMain(m *testing.M) {
 	libraries = dir
 	build := func(name string, flags ...string) {
 		out := filepath.Join(dir, name+sharedExtension())
+		if !slices.ContainsFunc(flags, func(flag string) bool { return strings.HasPrefix(flag, "-DABI=") }) {
+			flags = append(flags, fmt.Sprintf("-DABI=%d", souther.ABIGeneration))
+		}
 		args := append([]string{"-shared", "-fPIC", "-o", out}, flags...)
 		args = append(args, "testdata/fake.c")
 		if output, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
@@ -37,6 +42,7 @@ func TestMain(m *testing.M) {
 	build("nodouble", "-DNO_DOUBLE", "-DNO_TLS")
 	build("othergeneration", "-DABI=8", "-DNO_TLS")
 	build("nogeneration", "-DNO_GENERATION_QUERY", "-DNO_TLS")
+	build("othersurface", "-DSURFACE_BYTE=0xcd", "-DNO_TLS")
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
@@ -110,6 +116,22 @@ func TestALibraryOfAnotherGenerationIsRefusedAsThat(t *testing.T) {
 		if said, err := os.ReadFile(unloaded); err != nil || string(said) != "x" {
 			t.Errorf("%s: unloaded as %q, %v, where only unloading was written", name, said, err)
 		}
+	}
+}
+
+// A library of this generation linked beside another manifest is refused by what it says of its
+// surface, before anything of it is held or called: unloaded, and not released.
+func TestALibraryOfAnotherSurfaceIsRefusedBeforeAnythingIsCalled(t *testing.T) {
+	unloaded := filepath.Join(t.TempDir(), "unloaded")
+	t.Setenv("SOUTHER_FAKE_UNLOADED", unloaded)
+	_, err := bridge.Load(path("othersurface"))
+	var other *souther.SurfaceMismatch
+	if !errors.As(err, &other) || other.Found != strings.Repeat("cd", 32) ||
+		other.Expected != bridge.Spec.Surface {
+		t.Fatalf("got %v", err)
+	}
+	if said, err := os.ReadFile(unloaded); err != nil || string(said) != "x" {
+		t.Errorf("unloaded as %q, %v, where only unloading was written", said, err)
 	}
 }
 

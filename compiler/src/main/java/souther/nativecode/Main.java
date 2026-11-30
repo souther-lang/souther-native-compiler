@@ -2,7 +2,6 @@ package souther.nativecode;
 
 import souther.bindings.BindingGenerator;
 import souther.bindings.BindingInput;
-import souther.bindings.Declarations;
 import souther.bindings.NotBindable;
 import souther.compiler.CompilationSources;
 import souther.compiler.CompilationSources.SourceFile;
@@ -383,8 +382,7 @@ public final class Main implements TargetCommand {
             NativeCompiler.Library built = NativeCompiler.library(
                     program, alongside, libraryStaged.staging(), driver, environment);
             replaceableBy(libraryStaged.target(), built);
-            BindingInput input = new BindingInput(ManifestReader.read(built.manifest()),
-                    Declarations.at(built.declarations()));
+            BindingInput input = ManifestReader.input(built.manifest(), built.declarations());
             List<BindingDirectory> staged = new ArrayList<>();
             for (int at = 0; at < generators.size(); at++) {
                 HostBinding binding = library.bindings().get(at);

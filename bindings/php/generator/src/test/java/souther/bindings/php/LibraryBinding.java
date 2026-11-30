@@ -2,6 +2,7 @@ package souther.bindings.php;
 
 import souther.bindings.BindingInput;
 import souther.bindings.Declarations;
+import souther.bindings.SurfaceFingerprint;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.BindingDirectory;
 import souther.nativecode.Generated;
@@ -9,6 +10,7 @@ import souther.nativecode.ManifestReader;
 import souther.nativecode.NativeCompiler;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 /** The PHP binding of a library a test built, generated from what the build wrote beside it. */
@@ -29,14 +31,24 @@ final class LibraryBinding {
      */
     static Generated generated(NativeCompiler.Library library, Path into, String namespace)
             throws IOException {
-        return generated(library.manifest(), library.declarations(), into, namespace);
+        return fromInput(ManifestReader.input(library.manifest(), library.declarations()), into,
+                namespace);
     }
 
-    /** From a manifest that is not the one the library wrote, as a test that changes one does. */
-    static Generated generated(Path manifest, Path declarations, Path into, String namespace)
-            throws IOException {
+    /**
+     * From {@code manifest}, a change made by hand to the one {@code library} wrote, standing in for
+     * what the compiler does not write from any source yet. The binding keeps the library's own
+     * surface, as it would if the compiler had written the change, so that it loads the library it
+     * was changed from; a binding generated from the changed bytes would be refused there, as it is
+     * of another manifest than the library was linked beside.
+     */
+    static Generated changed(Path manifest, NativeCompiler.Library library, Path into,
+                             String namespace) throws IOException {
+        byte[] declarations = Files.readAllBytes(library.declarations());
         return fromInput(new BindingInput(ManifestReader.read(manifest),
-                Declarations.at(declarations)), into, namespace);
+                Declarations.of(declarations),
+                SurfaceFingerprint.of(Files.readAllBytes(library.manifest()), declarations)),
+                into, namespace);
     }
 
     /**

@@ -85,12 +85,17 @@ class TheRuntimesCallsAreOfTheTypesItsGenerationRecordsTest {
      * off that generation's record: {@code host RuntimeFunction { name: "...", takes: [Given(Int),
      * Room(Date)], answers: Some(Bool) }}.
      */
-    private static Map<String, Function> recorded() throws IOException {
+    /** The record of the generation the runtime module calls. */
+    private static Path record() throws IOException {
         Matcher generation = Pattern.compile("const ABIGeneration uint32 = (\\d+)")
                 .matcher(Files.readString(GoHost.RUNTIME.resolve("native_unix.go")));
         assertThat(generation.find()).as("the generation the runtime module calls").isTrue();
-        Path record = Repository.file("native", "crates", "abi", "generations",
+        return Repository.file("native", "crates", "abi", "generations",
                 generation.group(1) + ".txt");
+    }
+
+    private static Map<String, Function> recorded() throws IOException {
+        Path record = record();
         Pattern line = Pattern.compile("^host RuntimeFunction \\{ name: \"(\\w+)\", takes: \\[(.*)\\], "
                 + "answers: (?:Some\\((\\w+)\\)|None) \\}$");
         Pattern parameter = Pattern.compile("(Given|Room)\\((\\w+)\\)");
@@ -158,6 +163,12 @@ class TheRuntimesCallsAreOfTheTypesItsGenerationRecordsTest {
         // The generation query is no function of a generation's, and the same in every one: its
         // shim is held to that one signature, and to nothing a manifest says.
         assertThat(written.remove("abi_generation")).isEqualTo("uint32_t|void");
+        // The surface query is the generation's, and declared there as C rather than in words: its
+        // shim is held to the declaration the record has.
+        assertThat(Files.readAllLines(record(), StandardCharsets.UTF_8))
+                .as("the generation declares the surface query as the shim calls it")
+                .contains("surface void souther_surface_fingerprint(uint8_t *out); writes 32 bytes");
+        assertThat(written.remove("surface")).isEqualTo("void|uint8_t *");
         assertThat(written.keySet()).as("every shim is one of a function's")
                 .isEqualTo(new java.util.TreeSet<>(SHIM.values()));
         recorded.forEach((symbol, function) ->

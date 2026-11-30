@@ -16,7 +16,7 @@ abstract class Binding
      * binding generated before would call something this does not have, or call it as something it
      * is not; a binding says which it was generated for and refuses to load over any other.
      */
-    public const PROTOCOL = 14;
+    public const PROTOCOL = 15;
 
     /**
      * What each version of the protocol moved, by its number, oldest first. The versions before the
@@ -74,6 +74,12 @@ abstract class Binding
             . 'declares once, in whichever build\'s object it came about or crossed into, and of '
             . 'no generation before it; nothing a binding calls of this runtime moved '
             . '(NativeLibrary::ABI_GENERATION)',
+        15 => 'a binding says the surface it was generated from, the digest of the manifest and '
+            . 'declarations the library was linked beside, and a library or declarations that say '
+            . 'another are refused with SurfaceMismatch wherever a binding loads or is handed the '
+            . 'library, a second binding of a library already loaded among them; a binding loads '
+            . 'its library through the declarations copied beside it and no others '
+            . '(NativeLibrary::load, NativeLibrary::preloaded, SurfaceMismatch)',
     ];
 
     /**

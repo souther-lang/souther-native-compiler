@@ -217,7 +217,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
         changing.accept(manifest);
         Path changed = into.resolve("changed.json");
         Files.writeString(changed, JSON.writeValueAsString(manifest), StandardCharsets.UTF_8);
-        LibraryBinding.generated(changed, library.declarations(), into.resolve("php"), "Acme\\Billing");
+        LibraryBinding.changed(changed, library, into.resolve("php"), "Acme\\Billing");
     }
 
     /** Where the manifest gives a behavior no way in, nothing is written that a caller could call. */
@@ -703,7 +703,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
         }
         Path changed = into.resolve("changed.json");
         Files.writeString(changed, JSON.writeValueAsString(manifest), StandardCharsets.UTF_8);
-        LibraryBinding.generated(changed, library.declarations(), into.resolve("php"), "Acme\\Billing");
+        LibraryBinding.changed(changed, library, into.resolve("php"), "Acme\\Billing");
     }
 
     /**

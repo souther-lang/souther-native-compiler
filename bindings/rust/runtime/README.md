@@ -48,12 +48,16 @@ case. Nothing is linked and no `build.rs` is written: `Library::load(path)` load
 path and looks each function up through that handle, into a table of typed function pointers
 written from the manifest. Every Souther library exports the same runtime functions, so a link could
 not say which of two a call reaches, and each is reached through its own handle instead. Loading is
-`unsafe`, since a library built from another program may export a function of the same name that is
-something else, and it is the one `unsafe` a host writes.
+`unsafe`, since loading a library runs what it runs when it is loaded and a file not built by
+souther-native-compiler may say anything of itself, and it is the one `unsafe` a host writes.
 
 Before it looks up anything else, `Library::load` asks the library which ABI generation it was built
 as (`souther_abi_generation`), and refuses one of another generation, or one with no such function,
-as `LoadError::Generation`, before a function of it is called as what it is not. A library with no
+as `LoadError::Generation`, before a function of it is called as what it is not. It then asks which
+manifest and declarations the library was linked beside (`souther_surface_fingerprint`), and refuses
+one whose digest is not the one the binding was generated with as `LoadError::Surface`: a library of
+the same generation built from another form of the model, a sum's cases in another order or a type
+with another field, exports the same names and is refused there. A library with no
 function the binding calls is refused as `LoadError::Missing`, and one the loader cannot open as
 `LoadError::Open`. The functions of this crate's own that it calls, for text, a `Decimal`, a temporal
 and what a reading came to, are one table held by this crate's tests to what the generation records

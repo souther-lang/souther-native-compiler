@@ -36,6 +36,9 @@ anyhow = "1"
 # other, and reading one back is the same crate reading what it wrote.
 object = { version = "0.39", default-features = false, features = ["read_core", "elf", "macho", "std"] }
 target-lexicon = "0.13"
+# The digest a library says of the manifest and declarations it was linked beside
+# (`souther_surface_fingerprint`), which a binding compares with the one it was generated with.
+sha2 = "0.10"
 # Exact arithmetic and what a `Decimal` is, which the WebAssembly runtime answers with too: the same
 # answers from one source, and neither backend depending on the other. A commit until it is
 # released, named for the reason notation199x is named exactly.

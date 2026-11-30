@@ -1055,15 +1055,20 @@ pub(crate) fn exported(manifest: &Manifest) -> Vec<String> {
             .filter_map(|it| it.make.as_ref().map(|make| &make.implement));
         injections.chain(functions)
     });
-    std::iter::once(souther_native_abi::GENERATION_QUERY.to_owned())
-        .chain(host_runtime().into_iter().map(|function| function.name))
-        .chain(
-            functions(manifest)
-                .map(|function| &function.name)
-                .chain(implements)
-                .cloned(),
-        )
-        .collect()
+    [
+        souther_native_abi::GENERATION_QUERY,
+        souther_native_abi::SURFACE_QUERY,
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .chain(host_runtime().into_iter().map(|function| function.name))
+    .chain(
+        functions(manifest)
+            .map(|function| &function.name)
+            .chain(implements)
+            .cloned(),
+    )
+    .collect()
 }
 
 /// The declarations of every function a host calls, the typedefs they are written in, and the
@@ -1123,6 +1128,12 @@ pub(crate) fn declarations(manifest: &Manifest) -> String {
         "\n/* Which ABI generation this library answers to: asked before anything else, and the same\n \
          * in every generation. */\n{}\n",
         souther_native_abi::GENERATION_QUERY_DECLARED
+    ));
+    written.push_str(&format!(
+        "\n/* Which manifest and declarations this library was linked beside: the digest of the two,\n \
+         * {} bytes written through `out`, asked once the generation is the one a host calls. */\n{}\n",
+        souther_native_abi::SURFACE_LENGTH,
+        souther_native_abi::SURFACE_QUERY_DECLARED
     ));
     written.push_str("\n/* The runtime. */\n");
     for function in &host_runtime() {

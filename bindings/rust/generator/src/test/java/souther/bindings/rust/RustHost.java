@@ -1,8 +1,6 @@
 package souther.bindings.rust;
 
 import souther.bindings.testkit.TestLibrary;
-import souther.bindings.BindingInput;
-import souther.bindings.Declarations;
 import souther.nativecode.ManifestReader;
 import souther.nativecode.NativeCompiler;
 import souther.nativecode.Generated;
@@ -66,8 +64,8 @@ final class RustHost {
     static Generated generated(NativeCompiler.Library library, Path into, String crate)
             throws IOException {
         Files.createDirectories(into);
-        RustBindings.generate(new BindingInput(ManifestReader.read(library.manifest()),
-                Declarations.at(library.declarations())), into, crate);
+        RustBindings.generate(ManifestReader.input(library.manifest(),
+                library.declarations()), into, crate);
         return Generated.of(into);
     }
 

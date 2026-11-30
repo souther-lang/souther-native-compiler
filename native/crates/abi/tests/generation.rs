@@ -62,6 +62,7 @@ fn constants() -> Vec<(&'static str, i128)> {
         ("FAKE_NO_OUTPUT", FAKE_NO_OUTPUT.into()),
         ("HASH_START", HASH_START.into()),
         ("HASH_PRESENT", HASH_PRESENT.into()),
+        ("SURFACE_LENGTH", SURFACE_LENGTH as i128),
     ]
 }
 
@@ -119,6 +120,12 @@ fn surface() -> BTreeSet<String> {
     }
     for (name, promise) in RELEASE_CONTRACT {
         lines.insert(format!("release {name}: {promise}"));
+    }
+    lines.insert(format!(
+        "surface {SURFACE_QUERY_DECLARED} writes {SURFACE_LENGTH} bytes"
+    ));
+    for (name, promise) in SURFACE_CONTRACT {
+        lines.insert(format!("surface {name}: {promise}"));
     }
     for (name, promise) in BETWEEN_OBJECTS {
         lines.insert(format!("between {name}: {promise}"));

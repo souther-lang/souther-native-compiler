@@ -3,6 +3,7 @@ package souther.bindings.rust;
 import org.jspecify.annotations.Nullable;
 import souther.bindings.Claimed;
 import souther.bindings.BindingInput;
+import souther.bindings.SurfaceFingerprint;
 import souther.bindings.Manifest;
 import souther.bindings.Manifest.Case;
 import souther.bindings.Manifest.Declaration;
@@ -68,6 +69,7 @@ public final class RustBindings {
             "RowKind", "RowOutcome", "Time", "raoh", "__ffi");
 
     private final Manifest manifest;
+    private final SurfaceFingerprint surface;
     private final String crate;
     private final Path into;
 
@@ -86,8 +88,9 @@ public final class RustBindings {
     /** The type of every function the generated code calls, by its symbol, in the order first asked for. */
     private final Map<String, String> symbols = new LinkedHashMap<>();
 
-    private RustBindings(Manifest manifest, String crate, Path into) {
+    private RustBindings(Manifest manifest, SurfaceFingerprint surface, String crate, Path into) {
         this.manifest = manifest;
+        this.surface = surface;
         this.crate = crate;
         this.into = into;
     }
@@ -111,7 +114,7 @@ public final class RustBindings {
     public static Path generate(BindingInput input, Path into, String crate) throws IOException {
         String name = RustNames.crateName(crate);
         Files.createDirectories(into);
-        new RustBindings(input.manifest(), name, into).write();
+        new RustBindings(input.manifest(), input.fingerprint(), name, into).write();
         return into;
     }
 
@@ -1691,6 +1694,10 @@ public final class RustBindings {
                 /// What the library numbers the statuses its functions answer.
                 const STATUSES: &[(&str, u32)] = &[%s];
 
+                /// Which manifest and declarations this binding was generated from, as their digest: a
+                /// library that says another is refused by [`Library::load`].
+                const SURFACE: [u8; souther_binding_runtime::SURFACE_LENGTH] = [%s];
+
                 %s
                 /// The library this binding was generated for, loaded from a path.
                 pub struct Library {
@@ -1705,19 +1712,20 @@ public final class RustBindings {
                     ///
                     /// # Safety
                     ///
-                    /// `path` is the library this binding was generated from: every function is
-                    /// called as what the manifest the binding was generated from says it is, and a
-                    /// library built from another program may name one alike that is something else.
+                    /// `path` is a library built by souther-native-compiler: one that says it was
+                    /// linked beside the manifest this binding was generated from is then that library,
+                    /// and every function is called as what the manifest says it is.
                     ///
                     /// # Errors
                     ///
                     /// Where no library can be loaded from `path`, it is of another ABI generation
-                    /// than the binding was generated for, or it has none of a function the binding
-                    /// calls.
+                    /// than the binding was generated for, it was linked beside another manifest and
+                    /// declarations than this binding was generated from, or it has none of a
+                    /// function the binding calls.
                     pub unsafe fn load(path: impl AsRef<std::path::Path>) -> Result<Self, LoadError> {
                         // SAFETY: what the caller says.
                         unsafe {
-                            let native = souther_binding_runtime::NativeLibrary::load(path)?;
+                            let native = souther_binding_runtime::NativeLibrary::load(path, &SURFACE)?;
                             let runtime = native.runtime(STATUSES)?;
                 %s                let symbols = __ffi::Symbols::load(&native)?;
                             Ok(Library { symbols, %sruntime, _native: native })
@@ -1745,7 +1753,7 @@ public final class RustBindings {
                         &self.runtime
                     }
                 }
-                """.formatted(modules, numbers(manifest.statuses()),
+                """.formatted(modules, numbers(manifest.statuses()), bytes(surface),
                 words ? "/// What the library numbers the outcomes a reading comes to.\n"
                         + "const OUTCOMES: &[(&str, i32)] = &[" + numbers(manifest.outcomes()) + "];\n"
                         : "",
@@ -1754,6 +1762,18 @@ public final class RustBindings {
                         + " OUTCOMES)?;\n" : "",
                 words ? "words, " : "");
         file(List.of("src", "lib.rs"), rust);
+    }
+
+    /** The bytes of {@code surface} as a Rust array's elements, in order. */
+    private static String bytes(SurfaceFingerprint surface) {
+        StringBuilder written = new StringBuilder();
+        for (byte each : surface.bytes()) {
+            if (!written.isEmpty()) {
+                written.append(", ");
+            }
+            written.append(String.format("0x%02x", each & 0xff));
+        }
+        return written.toString();
     }
 
     private static String numbers(Map<String, Integer> numbers) {

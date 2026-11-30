@@ -270,17 +270,28 @@ declares a method of either name is refused when its class is declared.
 
 The runtime loads a library once per process, told apart by device and inode rather than by the path
 it was loaded through, since two instances over one file would be two stacks of runs over one arena.
-`Binding::load($library)` reads the declarations copied beside the binding with `FFI::cdef`, and a
-second path to them may be passed where they stand elsewhere. Under `ffi.enable=preload`, where a
+`Binding::load($library)` reads the declarations copied beside the binding with `FFI::cdef`, and no
+others: they are part of the binding, written with it, and another binding's would call the library
+as another model. Under `ffi.enable=preload`, where a
 request cannot declare a library itself, a preload script hands `FFI::load()` what
 `Binding::preloadHeader($scope, $library)` answers, and a request calls
 `Binding::preloaded($scope, $library)`, given the library's path again so that it is the same
 library a load of that file would be.
 
 Before anything else, the runtime asks the library `souther_abi_generation()` and refuses one that
-answers another generation than the one it calls, or none, with `UnsupportedGeneration`. A binding
+answers another generation than the one it calls, or none, with `UnsupportedGeneration`. It asks
+through a declaration of that one function, since declaring a library resolves every function the
+declarations name and a library of another generation lacks some. It then asks
+`souther_surface_fingerprint()`, the digest of the manifest and declarations the library was linked
+beside, and refuses with `SurfaceMismatch` a library that answers another digest than the binding was
+generated from: two libraries whose models name the same things in another order export the same
+functions. The declarations the binding carries say the same digest, as the constants
+`SOUTHER_SURFACE_0` to `SOUTHER_SURFACE_15` its generator appended, so a scope a preload script
+declared by another binding's header is refused the same way, though the library is the binding's
+own. A second binding loading a library already loaded is held to the digest the library said, as
+the first was. A binding
 says which version of the runtime's surface it was generated for, and refuses to load over a runtime
-that says another (`Souther\Runtime\Binding::PROTOCOL`, 14 at present) with a `\LogicException`
+that says another (`Souther\Runtime\Binding::PROTOCOL`, 15 at present) with a `\LogicException`
 naming both. A binding whose numbering of the library's statuses differs from the declarations it
 loads, or from another binding's that loaded the same library first, is refused the same way.
 

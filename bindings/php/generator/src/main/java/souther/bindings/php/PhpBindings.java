@@ -10,6 +10,7 @@ import souther.bindings.Manifest.Shape;
 import souther.bindings.Manifest.Type;
 import souther.bindings.Manifest.Word;
 import souther.bindings.NotBindable;
+import souther.bindings.SurfaceFingerprint;
 import souther.bindings.ValueCrossing;
 import souther.bindings.php.Crossing.Given;
 import souther.bindings.php.Crossing.GivenFunction;
@@ -30,6 +31,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -69,9 +71,10 @@ public final class PhpBindings {
      * The version of what generated code calls of the runtime package that this writes against:
      * {@code Binding::PROTOCOL} in {@code bindings/php/runtime}, which a test holds to this.
      */
-    static final int RUNTIME_PROTOCOL = 14;
+    static final int RUNTIME_PROTOCOL = 15;
 
     private final Manifest manifest;
+    private final SurfaceFingerprint surface;
     private final String root;
     private final Path into;
 
@@ -101,8 +104,9 @@ public final class PhpBindings {
      */
     private final Map<List<Object>, GivenFunction> hosting = new LinkedHashMap<>();
 
-    private PhpBindings(Manifest manifest, String root, Path into) {
+    private PhpBindings(Manifest manifest, SurfaceFingerprint surface, String root, Path into) {
         this.manifest = manifest;
+        this.surface = surface;
         this.root = root;
         this.into = into;
         for (Manifest.Module module : manifest.modules()) {
@@ -150,9 +154,32 @@ public final class PhpBindings {
             throws IOException {
         String root = PhpNames.rootNamespace(namespace);
         Files.createDirectories(into);
-        new PhpBindings(input.manifest(), root, into).write();
-        input.declarations().copyTo(into.resolve(DECLARATIONS));
+        new PhpBindings(input.manifest(), input.fingerprint(), root, into).write();
+        Path declarations = into.resolve(DECLARATIONS);
+        input.declarations().copyTo(declarations);
+        Files.writeString(declarations, surfaceDeclared(input.fingerprint()),
+                StandardCharsets.UTF_8, StandardOpenOption.APPEND);
         return into;
+    }
+
+    /**
+     * The surface the declarations are of, as sixteen constants of four digits each, appended to the
+     * copy the binding carries: an FFI scope says the constants it was declared with and nothing
+     * else of them, so a request reading them under {@code ffi.enable=preload} learns whose
+     * declarations the scope holds, and a binding refuses another binding's. Appended to the copy
+     * and not written by the driver, since the surface is a digest of what the driver wrote.
+     */
+    static String surfaceDeclared(SurfaceFingerprint surface) {
+        StringBuilder written = new StringBuilder("\n/* The surface these declarations are of, four"
+                + " digits at a time: what a binding generated\n * with them says it was generated"
+                + " from. */\nenum {\n");
+        String hex = surface.hex();
+        for (int at = 0; at < hex.length() / 4; at++) {
+            written.append("    SOUTHER_SURFACE_").append(at).append(" = 0x")
+                    .append(hex, at * 4, at * 4 + 4)
+                    .append(at + 1 < hex.length() / 4 ? ",\n" : "\n");
+        }
+        return written.append("};\n").toString();
     }
 
     /** A declared type, and what PHP calls what is generated for it. */
@@ -1533,23 +1560,30 @@ public final class PhpBindings {
         php.append("""
 
                     /**
-                     * The library at `$library`, declared by the declarations the build wrote beside it,
-                     * which were copied here.
+                     * Which manifest and declarations this binding was generated from, as their digest:
+                     * a library that says another, or declarations that do, are refused.
                      */
-                    public static function load(string $library, ?string $declarations = null): self
+                    private const SURFACE = '%s';
+
+                    /**
+                     * The library at `$library`, declared by the declarations the build wrote beside it,
+                     * which were copied here, and by no others.
+                     */
+                    public static function load(string $library): self
                     {
                         return self::over(\\Souther\\Runtime\\NativeLibrary::load(
-                            $declarations ?? __DIR__ . '/%s', $library, self::STATUSES, self::OUTCOMES));
+                            __DIR__ . '/%s', $library, self::SURFACE, self::STATUSES, self::OUTCOMES));
                     }
 
                     /**
                      * The library at `$library`, as `opcache.preload` declared it under `$scope`, for
-                     * `ffi.enable=preload`.
+                     * `ffi.enable=preload`: by what {@see preloadHeader()} answered, which is this
+                     * binding's declarations.
                      */
                     public static function preloaded(string $scope, string $library): self
                     {
                         return self::over(\\Souther\\Runtime\\NativeLibrary::preloaded(
-                            $scope, $library, self::STATUSES, self::OUTCOMES));
+                            $scope, $library, self::SURFACE, self::STATUSES, self::OUTCOMES));
                     }
 
                     /**
@@ -1600,7 +1634,8 @@ public final class PhpBindings {
                 %s        ], self::CONSTRUCTIONS, self::INJECTED);
                     }
                 }
-                """.formatted(DECLARATIONS, DECLARATIONS, RUNTIME_PROTOCOL, RUNTIME_PROTOCOL, slots,
+                """.formatted(surface.hex(), DECLARATIONS, DECLARATIONS, RUNTIME_PROTOCOL,
+                RUNTIME_PROTOCOL, slots,
                 functionSlots()));
         file(root, "Binding", php);
     }

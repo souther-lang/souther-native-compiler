@@ -126,6 +126,55 @@ pub const GENERATION_QUERY: &str = "souther_abi_generation";
 /// [`GENERATION_QUERY`] as a header declares it.
 pub const GENERATION_QUERY_DECLARED: &str = "uint32_t souther_abi_generation(void);";
 
+/// The function a host calls, once the generation is the one it calls, to ask which surface a
+/// library was built with: `void souther_surface_fingerprint(uint8_t *out)`, writing
+/// [`SURFACE_LENGTH`] bytes through `out`.
+///
+/// The generation says how a call is made and what a status means, and nothing of what the calls
+/// are: two libraries of one generation whose models name the same things can still differ in the
+/// order of a sum's cases or the fields of a type, and a binding generated from one reads values of
+/// the other by the wrong tokens and the wrong layout under names that all resolve. What a binding
+/// is generated from is the manifest and the declarations a build writes, so a library says which
+/// of those it was linked beside, as the digest [`SURFACE_CONTRACT`] states, and a binding refuses
+/// one that is not the digest it was generated with.
+///
+/// The function is the library's and not the runtime's: the digest is of everything linked into
+/// that one library, which no runtime archive knows and no single object does until the link. It
+/// is in the generations, unlike [`GENERATION_QUERY`]: a host asks it only of a library whose
+/// generation it already knows.
+pub const SURFACE_QUERY: &str = "souther_surface_fingerprint";
+
+/// [`SURFACE_QUERY`] as a header declares it.
+pub const SURFACE_QUERY_DECLARED: &str = "void souther_surface_fingerprint(uint8_t *out);";
+
+/// How many bytes [`SURFACE_QUERY`] writes: a SHA-256 digest.
+pub const SURFACE_LENGTH: usize = 32;
+
+/// What [`SURFACE_QUERY`] writes, and how a host calls it, as the generation records it.
+///
+/// The digest is of the bytes as they were written and not of anything read back out of them: a
+/// field the manifest gains is in the digest without anyone saying it should be, and nothing is put
+/// in order that the order of is meant. The manifest and the declarations are taken whole, each
+/// after its length, so that no two pairs of files are one run of bytes.
+pub const SURFACE_CONTRACT: &[(&str, &str)] = &[
+    (
+        "digest",
+        "SHA-256 of the bytes `souther-host-surface-v1` and a nought byte, then the manifest's length \
+         as eight bytes, most significant first, and the manifest as it was written, then the \
+         declarations' length the same way and the declarations as they were written",
+    ),
+    (
+        "written",
+        "the 32 bytes of the digest through the address it is handed, and nothing else; it answers \
+         nothing",
+    ),
+    (
+        "when",
+        "after the generation query has answered this generation, on any thread, inside a scope or \
+         outside any, as often as a host asks, and always the same bytes",
+    ),
+];
+
 /// What each generation moved, oldest first, as the paragraphs above tell it at length.
 ///
 /// A change that moves the generation adds its line at the end under the next number, and the
@@ -232,6 +281,14 @@ pub const GENERATIONS: &[(u32, &str)] = &[
          the place of a body holds what it answers, each by the rules the declaring build's object \
          offers under `ensures_symbol`, where neither held anything \
          (souther-native-compiler#171)",
+    ),
+    (
+        15,
+        "a library says which manifest and declarations it was linked beside, by the digest of the \
+         two (`souther_surface_fingerprint`, `SURFACE_CONTRACT`), and a binding refuses one whose \
+         digest is not the one it was generated with, where a library of the same names and another \
+         form of the model loaded and was read by the wrong tokens and layout \
+         (souther-native-compiler#174)",
     ),
 ];
 
@@ -4640,13 +4697,13 @@ mod tests {
     fn a_behavior_is_reached_by_its_module_and_its_name() {
         assert_eq!(
             behavior_symbol("calculation", "add"),
-            "souther14.calculation.add"
+            "souther15.calculation.add"
         );
     }
 
     #[test]
     fn a_dotted_module_keeps_its_dots() {
-        assert_eq!(behavior_symbol("lib.pub", "bill"), "souther14.lib.pub.bill");
+        assert_eq!(behavior_symbol("lib.pub", "bill"), "souther15.lib.pub.bill");
     }
 
     /// What the reading rests on. Were this admitted, `a.b` / `c` and `a` / `b.c` would be spelt
@@ -4686,7 +4743,7 @@ mod tests {
     fn each_row_of_a_behavior_is_its_own_symbol() {
         assert_eq!(
             example_symbol("calculation", "add", 0),
-            "souther14.calculation.add$example$0"
+            "souther15.calculation.add$example$0"
         );
         assert_ne!(
             example_symbol("calculation", "add", 0),
@@ -4701,7 +4758,7 @@ mod tests {
     #[test]
     fn an_entry_and_its_boundary_are_two_symbols() {
         let entry = behavior_symbol("shop", "quote");
-        assert_eq!(boundary_symbol(&entry), "souther14.shop.quote$boundary");
+        assert_eq!(boundary_symbol(&entry), "souther15.shop.quote$boundary");
         assert_ne!(boundary_symbol(&entry), entry);
         assert_ne!(
             boundary_symbol(&example_symbol("shop", "quote", 0)),
@@ -4772,7 +4829,7 @@ mod tests {
     fn a_published_value_is_reached_by_its_module_and_its_name() {
         assert_eq!(
             value_symbol("pricing", "standard"),
-            "souther14.pricing$value$standard"
+            "souther15.pricing$value$standard"
         );
     }
 
@@ -4810,7 +4867,7 @@ mod tests {
     fn a_type_is_built_through_its_module_and_its_name() {
         assert_eq!(
             constructor_symbol("pricing", "Amount"),
-            "souther14.pricing$construct$Amount"
+            "souther15.pricing$construct$Amount"
         );
     }
 
@@ -4830,7 +4887,7 @@ mod tests {
     fn what_decides_a_construction_is_reached_by_the_types_module_and_name() {
         assert_eq!(
             checked_constructor_symbol("pricing", "Amount"),
-            "souther14.pricing$checked$Amount"
+            "souther15.pricing$checked$Amount"
         );
     }
 
@@ -4860,23 +4917,23 @@ mod tests {
     fn a_host_reaches_a_type_under_its_module_and_its_name() {
         assert_eq!(
             host_constructor_symbol("pricing", "Amount"),
-            "souther14_m_pricing_t_Amount_construct"
+            "souther15_m_pricing_t_Amount_construct"
         );
         assert_eq!(
             host_field_symbol("pricing", "Amount", "value"),
-            "souther14_m_pricing_t_Amount_f_value"
+            "souther15_m_pricing_t_Amount_f_value"
         );
         assert_eq!(
             host_case_symbol("pricing", "Result"),
-            "souther14_m_pricing_t_Result_case"
+            "souther15_m_pricing_t_Result_case"
         );
         assert_eq!(
             host_decode_symbol("pricing", "Amount"),
-            "souther14_m_pricing_t_Amount_decode"
+            "souther15_m_pricing_t_Amount_decode"
         );
         assert_eq!(
             host_encode_symbol("pricing", "Amount"),
-            "souther14_m_pricing_t_Amount_encode"
+            "souther15_m_pricing_t_Amount_encode"
         );
     }
 
@@ -4884,15 +4941,15 @@ mod tests {
     fn a_host_reaches_a_behavior_and_a_value_under_their_module() {
         assert_eq!(
             host_behavior_symbol("lib.shop", "quote"),
-            "souther14_m_lib_m_shop_b_quote"
+            "souther15_m_lib_m_shop_b_quote"
         );
         assert_eq!(
             host_value_symbol("lib.shop", "standard"),
-            "souther14_m_lib_m_shop_v_standard"
+            "souther15_m_lib_m_shop_v_standard"
         );
         assert_eq!(
             host_behavior_answer_case_symbol("lib.shop", "find"),
-            "souther14_m_lib_m_shop_b_find_answer_case"
+            "souther15_m_lib_m_shop_b_find_answer_case"
         );
     }
 
@@ -4905,7 +4962,7 @@ mod tests {
                 &HostShape::Leaf(Value),
                 HostListOperation::Construct
             ),
-            "souther14_m_shop_l_value_construct"
+            "souther15_m_shop_l_value_construct"
         );
         assert_eq!(
             host_list_symbol(
@@ -4913,7 +4970,7 @@ mod tests {
                 &HostShape::Option(Box::new(HostShape::Leaf(Int))),
                 HostListOperation::At
             ),
-            "souther14_m_lib_m_shop_l_o_int_at"
+            "souther15_m_lib_m_shop_l_o_int_at"
         );
         assert_eq!(
             host_list_symbol(
@@ -4924,7 +4981,7 @@ mod tests {
                 ]))),
                 HostListOperation::Length
             ),
-            "souther14_m_shop_l_l_t2_int_o_bool_length"
+            "souther15_m_shop_l_l_t2_int_o_bool_length"
         );
     }
 
@@ -4937,11 +4994,11 @@ mod tests {
         };
         assert_eq!(
             host_function_symbol("shop", &function, HostFunctionOperation::Call),
-            "souther14_m_shop_fn_f2_int_string_o_int_call"
+            "souther15_m_shop_fn_f2_int_string_o_int_call"
         );
         assert_eq!(
             host_function_symbol("shop", &function, HostFunctionOperation::Implement),
-            "souther14_m_shop_fn_f2_int_string_o_int_implement"
+            "souther15_m_shop_fn_f2_int_string_o_int_implement"
         );
     }
 
@@ -5025,11 +5082,11 @@ mod tests {
     fn a_name_that_is_not_ascii_letters_and_digits_is_escaped() {
         assert_eq!(
             host_behavior_symbol("shop", "foo_bar"),
-            "souther14_m_shop_b_foo__bar"
+            "souther15_m_shop_b_foo__bar"
         );
         assert_eq!(
             host_behavior_symbol("shop", "数量"),
-            "souther14_m_shop_b__u6570__u91cf_"
+            "souther15_m_shop_b__u6570__u91cf_"
         );
     }
 
@@ -5039,7 +5096,7 @@ mod tests {
     fn a_type_is_read_through_its_module_and_its_name() {
         assert_eq!(
             reader_symbol("pricing", "Amount"),
-            "souther14.pricing$read$Amount"
+            "souther15.pricing$read$Amount"
         );
     }
 

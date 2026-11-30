@@ -3,6 +3,7 @@ package souther.bindings;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 
 /**
  * The C declarations the build wrote for an FFI to read, which a binding carries beside itself and
@@ -17,8 +18,14 @@ public interface Declarations {
     /** Writes the declarations to {@code target}, which must not exist. */
     void copyTo(Path target) throws IOException;
 
-    /** The declarations the build wrote at {@code file}. */
-    static Declarations at(Path file) {
-        return target -> Files.copy(file, target);
+    /**
+     * The declarations as {@code bytes}, read once: every copy is of those bytes, whatever is at the
+     * file they were read from later, so a copy is of what the {@link SurfaceFingerprint} was
+     * worked out from.
+     */
+    static Declarations of(byte[] bytes) {
+        byte[] held = bytes.clone();
+        return target -> Files.write(target, held, StandardOpenOption.CREATE_NEW,
+                StandardOpenOption.WRITE);
     }
 }

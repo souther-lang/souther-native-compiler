@@ -13,11 +13,19 @@ use std::sync::{Mutex, PoisonError};
 /// The ABI generation this crate calls a library as, which [`NativeLibrary::load`] asks a library
 /// for before anything else and refuses any other of. The rooms `bound.rs` lays out are this
 /// generation's.
-pub const ABI_GENERATION: u32 = 14;
+pub const ABI_GENERATION: u32 = 15;
 
 /// The one function every generation has and none changes, asked before any other.
 const GENERATION_QUERY: &str = "souther_abi_generation";
 type GenerationQuery = unsafe extern "C" fn() -> u32;
+
+/// `void souther_surface_fingerprint(uint8_t *out)`: which manifest and declarations the library
+/// was linked beside, as the 32 bytes of their digest, asked once the generation is this crate's.
+const SURFACE_QUERY: &str = "souther_surface_fingerprint";
+type SurfaceQuery = unsafe extern "C" fn(*mut u8);
+
+/// How many bytes a surface is: a SHA-256 digest.
+pub const SURFACE_LENGTH: usize = 32;
 
 /// `void souther_release(void)`: what the library keeps beyond any scope is dropped, before the
 /// library is unloaded.
@@ -54,21 +62,28 @@ pub struct NativeLibrary {
 }
 
 impl NativeLibrary {
-    /// The library at `path`.
+    /// The library at `path`, which a binding generated with `surface` calls.
     ///
     /// # Safety
     ///
     /// Loading a library runs what it runs when it is loaded, and every function looked up in it
     /// is called as what its binding says it is: `path` is a library built by souther-native-
-    /// compiler from the program the binding was generated from.
+    /// compiler. That it was built from the program the binding was generated from is held here,
+    /// by the surface it says; a library that says a surface it was not built with is not one.
     ///
     /// # Errors
     ///
     /// [`LoadError::Open`] where the loader has no library there, and [`LoadError::Generation`]
     /// where it is not of [`ABI_GENERATION`]: asked of the library before any other function of
     /// it is looked up, by the one query every generation has (`souther_abi_generation`).
-    /// [`LoadError::Missing`] where it has no `souther_release`.
-    pub unsafe fn load(path: impl AsRef<Path>) -> Result<Self, LoadError> {
+    /// [`LoadError::Surface`] where it was linked beside another manifest and declarations than
+    /// `surface` is the digest of, asked next (`souther_surface_fingerprint`), before anything of
+    /// the library is held or called. [`LoadError::Missing`] where it has no
+    /// `souther_surface_fingerprint` or no `souther_release`.
+    pub unsafe fn load(
+        path: impl AsRef<Path>,
+        surface: &[u8; SURFACE_LENGTH],
+    ) -> Result<Self, LoadError> {
         let path = path.as_ref().to_path_buf();
         // SAFETY: what the caller says.
         let library = match unsafe { libloading::Library::new(&path) } {
@@ -85,6 +100,27 @@ impl NativeLibrary {
         };
         if found != Some(ABI_GENERATION) {
             return Err(LoadError::Generation { path, found });
+        }
+        // SAFETY: the library is of the generation that states the query as `SurfaceQuery`, which
+        // writes `SURFACE_LENGTH` bytes through the address it is handed.
+        let query = match unsafe { library.get::<SurfaceQuery>(SURFACE_QUERY.as_bytes()) } {
+            Ok(query) => *query,
+            Err(reason) => {
+                return Err(LoadError::Missing {
+                    name: SURFACE_QUERY.to_owned(),
+                    reason,
+                });
+            }
+        };
+        let mut said = [0u8; SURFACE_LENGTH];
+        // SAFETY: as above, and `said` is room for what it writes.
+        unsafe { query(said.as_mut_ptr()) };
+        if &said != surface {
+            return Err(LoadError::Surface {
+                path,
+                expected: *surface,
+                found: said,
+            });
         }
         // SAFETY: the library is of the generation that states it as `ReleaseFn`.
         let release = match unsafe { library.get::<ReleaseFn>(b"souther_release") } {
@@ -203,6 +239,15 @@ pub enum LoadError {
     /// The library answers to another ABI generation than [`ABI_GENERATION`], or has no query for
     /// one, which a library of generation 8 or earlier does not.
     Generation { path: PathBuf, found: Option<u32> },
+    /// The library is of [`ABI_GENERATION`] and was linked beside another manifest and declarations
+    /// than the binding was generated from: `expected` is the binding's surface and `found` the
+    /// library's. The same names can be other cases in another order, or other fields, which the
+    /// binding would read by the wrong tokens and layout.
+    Surface {
+        path: PathBuf,
+        expected: [u8; SURFACE_LENGTH],
+        found: [u8; SURFACE_LENGTH],
+    },
     /// The binding names no status a host has to tell apart.
     Status(UnnamedStatus),
     /// The binding names no outcome a reading comes to.
@@ -237,6 +282,19 @@ impl fmt::Display for LoadError {
                     path.display()
                 ),
             },
+            LoadError::Surface {
+                path,
+                expected,
+                found,
+            } => write!(
+                f,
+                "{} was linked beside another manifest than this binding was generated from (the \
+                 binding's surface is {}, the library's {}): generate the binding from the \
+                 library it loads",
+                path.display(),
+                hex(expected),
+                hex(found)
+            ),
             LoadError::Status(unnamed) => write!(f, "{unnamed}"),
             LoadError::Outcome(name) => write!(f, "the binding numbers no outcome {name}"),
         }
@@ -247,9 +305,17 @@ impl std::error::Error for LoadError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             LoadError::Open { reason, .. } | LoadError::Missing { reason, .. } => Some(reason),
-            LoadError::Status(_) | LoadError::Generation { .. } | LoadError::Outcome(_) => None,
+            LoadError::Status(_)
+            | LoadError::Generation { .. }
+            | LoadError::Surface { .. }
+            | LoadError::Outcome(_) => None,
         }
     }
+}
+
+/// A surface as 64 lowercase hexadecimal digits, as a binding's generator wrote it.
+fn hex(surface: &[u8; SURFACE_LENGTH]) -> String {
+    surface.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 type Of<A, R> = unsafe extern "C" fn(A) -> R;

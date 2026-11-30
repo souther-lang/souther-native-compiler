@@ -214,7 +214,7 @@ class APhpHostHoldsItsImplementationToABehaviorsRowsTest {
         }
         Path changed = into.resolve("changed.json");
         Files.writeString(changed, JSON.writeValueAsString(manifest), StandardCharsets.UTF_8);
-        Generated binding = LibraryBinding.generated(changed, library.declarations(),
+        Generated binding = LibraryBinding.changed(changed, library,
                 into.resolve("php"), "Acme\\Shelf");
 
         assertThat(ran(into, binding, library, """

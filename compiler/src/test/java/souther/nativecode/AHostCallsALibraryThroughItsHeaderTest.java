@@ -666,8 +666,9 @@ class AHostCallsALibraryThroughItsHeaderTest {
         Set<String> declared = declaredIn(declarations);
         Set<String> described = describedIn(JSON.readTree(library.manifest().toFile()));
         // And what the manifest does not describe, which the ABI generation says: the generation
-        // query, outside every generation, and the runtime's own functions, which a binding's
-        // runtime calls and no generated code does, as the generation's record lists them.
+        // query, outside every generation, the surface query, which says the manifest's own
+        // digest, and the runtime's own functions, which a binding's runtime calls and no generated
+        // code does, as the generation's record lists them.
         described.add("souther_abi_generation");
         described.addAll(recordedHostFunctions());
         Set<String> exported = exportedBy(library.library());
@@ -690,10 +691,14 @@ class AHostCallsALibraryThroughItsHeaderTest {
                 "souther_read_int", "souther_external_json");
     }
 
-    /** The runtime's functions a host calls, as the record of the current generation lists them. */
+    /**
+     * The runtime's functions a host calls, and the surface query, as the record of the current
+     * generation lists them.
+     */
     private static Set<String> recordedHostFunctions() throws IOException {
         Path record = Repository.file("native", "crates", "abi", "generations", Running.ABI + ".txt");
-        Pattern host = Pattern.compile("^host RuntimeFunction \\{ name: \"(\\w+)\"");
+        Pattern host = Pattern.compile(
+                "^(?:host RuntimeFunction \\{ name: \"|surface void )(\\w+)[\"(]");
         Set<String> names = new TreeSet<>();
         for (String line : Files.readAllLines(record, StandardCharsets.UTF_8)) {
             Matcher it = host.matcher(line);

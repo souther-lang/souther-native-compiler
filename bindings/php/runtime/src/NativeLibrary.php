@@ -20,7 +20,7 @@ final class NativeLibrary
      * The ABI generation this runtime calls a library as, which a library is asked for before
      * anything else and refused where it answers another ({@see UnsupportedGeneration}).
      */
-    public const ABI_GENERATION = 14;
+    public const ABI_GENERATION = 15;
 
     /** @var array<string, self> */
     private static array $loaded = [];
@@ -47,27 +47,58 @@ final class NativeLibrary
      */
     private ?\Fiber $holder = null;
 
+    /** How many digits of the surface each constant the declarations number it by holds. */
+    private const SURFACE_DIGITS = 4;
+
+    /** How many digits a surface is: the 32 bytes of a SHA-256 digest. */
+    private const SURFACE_LENGTH = 64;
+
+    /** The one query every generation has and none changes, declared alone. */
+    private const GENERATION_QUERY = 'uint32_t souther_abi_generation(void);';
+
+    /** What a library of this generation says its surface by, declared alone. */
+    private const SURFACE_QUERY = 'void souther_surface_fingerprint(uint8_t *out);';
+
     /**
+     * What the library said its surface is: the digest of the manifest and declarations it was
+     * linked beside, which every binding that loads it is held to.
+     */
+    private readonly string $surface;
+
+    /**
+     * @param string $library where the library was loaded from, named where it is refused
+     * @param string $surface the surface of the binding loading it, which the library and the
+     *        declarations it is declared by both say, or the library is refused
      * @param array<string, int> $statuses every status the library answers, by name
      * @param array<string, int> $outcomes what a reading comes to, by name
      */
     private function __construct(
         private readonly FFI $ffi,
+        string $library,
+        string $surface,
         private readonly array $statuses,
         private readonly array $outcomes,
     ) {
         // Asked first, by the one query every generation has and none changes.
+        self::generation($ffi);
+        $this->surface = self::surface($ffi, $library, $surface);
+        // And what the declarations say, which another binding's would say otherwise: the library
+        // is called as they declare it, so they are the binding's own or nothing is called.
         try {
-            $found = $ffi->souther_abi_generation();
+            $declared = '';
+            for ($at = 0; $at < self::SURFACE_LENGTH / self::SURFACE_DIGITS; $at++) {
+                $declared .= sprintf('%0' . self::SURFACE_DIGITS . 'x', $ffi->{'SOUTHER_SURFACE_' . $at});
+            }
         } catch (\FFI\Exception) {
-            $found = null;
+            $declared = null;
         }
-        if ($found !== self::ABI_GENERATION) {
-            throw new UnsupportedGeneration($found === null
-                ? 'the library says no ABI generation, so it is of generation 8 or earlier, and this'
-                    . ' runtime calls a library of generation ' . self::ABI_GENERATION
-                : "the library answers to ABI generation {$found}, and this runtime calls a library"
-                    . ' of generation ' . self::ABI_GENERATION);
+        if ($declared !== $surface) {
+            throw new SurfaceMismatch($declared === null
+                ? "the declarations {$library} is declared by say no surface, so they are not the ones"
+                    . ' a binding was generated with'
+                : "the declarations {$library} is declared by say the surface {$declared}, and the"
+                    . " binding loading it was generated from {$surface}: declare it by the binding's"
+                    . ' own');
         }
         foreach ($statuses as $name => $number) {
             if ($ffi->{'SOUTHER_' . $name} !== $number) {
@@ -122,41 +153,127 @@ final class NativeLibrary
     }
 
     /**
-     * The library at `$library`, declared by the preprocessor-free declarations the build wrote
-     * beside it.
+     * The library at `$library`, declared by the preprocessor-free declarations the binding carries,
+     * for a binding generated from `$surface`.
+     *
+     * Declaring a library resolves every function the declarations name, so a library of another
+     * generation, which lacks some, would fail there and say nothing of its generation. So the
+     * library is asked its generation and its surface first, each through the one declaration of
+     * its query, and declared whole only once it is the library the binding was generated for.
      *
      * @param array<string, int> $statuses
      * @param array<string, int> $outcomes
      */
-    public static function load(string $declarations, string $library, array $statuses,
-                                array $outcomes): self
+    public static function load(string $declarations, string $library, string $surface,
+                                array $statuses, array $outcomes): self
     {
         $key = self::identity($library);
         if (isset(self::$loaded[$key])) {
-            return self::$loaded[$key]->numbering($statuses, $outcomes);
+            return self::$loaded[$key]->held($library, $surface, $statuses, $outcomes);
         }
+        try {
+            $asked = FFI::cdef(self::GENERATION_QUERY, $library);
+        } catch (\FFI\Exception) {
+            $asked = null;
+        }
+        self::generation($asked);
+        try {
+            $said = FFI::cdef(self::SURFACE_QUERY, $library);
+        } catch (\FFI\Exception) {
+            $said = null;
+        }
+        self::surface($said, $library, $surface);
         $declared = file_get_contents($declarations);
         if ($declared === false) {
             throw new \InvalidArgumentException("no declarations at {$declarations}");
         }
-        return self::$loaded[$key] = new self(FFI::cdef($declared, $library), $statuses, $outcomes);
+        return self::$loaded[$key] = new self(FFI::cdef($declared, $library), $library, $surface,
+            $statuses, $outcomes);
     }
 
     /**
      * The library at `$library`, as `opcache.preload` declared it under `$scope`, for
-     * `ffi.enable=preload`, where a request cannot declare one itself.
+     * `ffi.enable=preload`, where a request cannot declare one itself, for a binding generated from
+     * `$surface`.
      *
      * @param array<string, int> $statuses
      * @param array<string, int> $outcomes
      */
-    public static function preloaded(string $scope, string $library, array $statuses,
-                                     array $outcomes): self
+    public static function preloaded(string $scope, string $library, string $surface,
+                                     array $statuses, array $outcomes): self
     {
         $key = self::identity($library);
         if (isset(self::$loaded[$key])) {
-            return self::$loaded[$key]->numbering($statuses, $outcomes);
+            return self::$loaded[$key]->held($library, $surface, $statuses, $outcomes);
         }
-        return self::$loaded[$key] = new self(FFI::scope($scope), $statuses, $outcomes);
+        return self::$loaded[$key] = new self(FFI::scope($scope), $library, $surface, $statuses,
+            $outcomes);
+    }
+
+    /**
+     * Refuses `$ffi` where it is not of this generation, or is null, where the library could not be
+     * declared by the query: one from before a library said its generation.
+     */
+    private static function generation(?FFI $ffi): void
+    {
+        try {
+            $found = $ffi?->souther_abi_generation();
+        } catch (\FFI\Exception) {
+            $found = null;
+        }
+        if ($found !== self::ABI_GENERATION) {
+            throw new UnsupportedGeneration($found === null
+                ? 'the library says no ABI generation, so it is of generation 8 or earlier, and this'
+                    . ' runtime calls a library of generation ' . self::ABI_GENERATION
+                : "the library answers to ABI generation {$found}, and this runtime calls a library"
+                    . ' of generation ' . self::ABI_GENERATION);
+        }
+    }
+
+    /**
+     * The surface the library `$ffi` declares says, refused where it is not `$surface`, or where it
+     * says none, which no library of this generation built by souther-native-compiler does.
+     */
+    private static function surface(?FFI $ffi, string $library, string $surface): string
+    {
+        try {
+            $out = $ffi?->new('uint8_t[32]');
+            $ffi?->souther_surface_fingerprint($out);
+            $said = $out === null ? null : bin2hex(FFI::string($out, 32));
+        } catch (\FFI\Exception) {
+            $said = null;
+        }
+        if ($said !== $surface) {
+            throw new SurfaceMismatch($said === null
+                ? "{$library} says no surface, and is not a library of generation "
+                    . self::ABI_GENERATION . ' built by souther-native-compiler'
+                : "{$library} was linked beside another manifest than the binding loading it was"
+                    . " generated from (the binding's surface is {$surface}, the library's {$said}):"
+                    . ' generate the binding from the library it loads');
+        }
+        return $said;
+    }
+
+    /**
+     * This library, where a binding loading it again was generated from the surface it says, and
+     * numbers its statuses and a reading's outcomes as the one that loaded it first did.
+     *
+     * Every binding is held to the surface whether or not it is the first to load the library: a
+     * second binding's is compared with what the library said when it was loaded, since the library
+     * is one however many bindings load it and the first's answering for both would let the second
+     * call it as another model.
+     *
+     * @param array<string, int> $statuses
+     * @param array<string, int> $outcomes
+     */
+    private function held(string $library, string $surface, array $statuses, array $outcomes): self
+    {
+        if ($surface !== $this->surface) {
+            throw new SurfaceMismatch("{$library} was linked beside another manifest than the"
+                . " binding loading it was generated from (the binding's surface is {$surface}, the"
+                . " library's {$this->surface}): generate the binding from the library it loads");
+        }
+        return $this->numbering($statuses, $outcomes);
     }
 
     /**

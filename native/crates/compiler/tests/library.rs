@@ -119,10 +119,11 @@ fn the_header_the_manifest_and_the_library_name_one_set_of_functions() {
         let manifest: Value =
             serde_json::from_str(&fs::read_to_string(&built.manifest).unwrap()).unwrap();
         // And what the manifest does not describe, which the ABI generation says: the generation
-        // query, outside every generation, and the runtime's own functions, a binding's runtime
-        // calls and no generated code does.
+        // query, outside every generation, the surface query, of the manifest itself, and the
+        // runtime's own functions, a binding's runtime calls and no generated code does.
         let mut described = described_in(&manifest);
         described.insert(souther_native_abi::GENERATION_QUERY.to_string());
+        described.insert(souther_native_abi::SURFACE_QUERY.to_string());
         described.extend(
             souther_native_abi::HOST_RUNTIME
                 .iter()
@@ -448,6 +449,75 @@ fn a_cpp_program_calls_a_behavior_through_the_same_header() {
 
 /// A module is declared by one build, so an object carrying one this build carries too is refused
 /// rather than linked as a second definition of everything in it.
+/// What a C host prints of the digest a library says it was linked beside.
+const SURFACE: &str = r#"
+#include <stdio.h>
+#include "souther.h"
+
+int main(void) {
+    uint8_t out[32];
+    souther_surface_fingerprint(out);
+    for (int at = 0; at < 32; at++) {
+        printf("%02x", out[at]);
+    }
+    printf("\n");
+    return 0;
+}
+"#;
+
+/// The digest the library at `into` says, asked by a C host, and the digest of the manifest and
+/// declarations written beside it, worked out here from the files as `SURFACE_CONTRACT` states.
+fn surfaces(document: &str, into: &Path) -> (String, String) {
+    use sha2::{Digest, Sha256};
+    let built = library_for(document, &linking(vec![]), into).unwrap();
+    let source = into.join("surface.c");
+    fs::write(&source, SURFACE).unwrap();
+    let executable = into.join("surface");
+    let compiled = Command::new("cc")
+        .args(["-Wall", "-Werror", "-o"])
+        .arg(&executable)
+        .arg(&source)
+        .arg("-I")
+        .arg(into)
+        .arg(&built.library)
+        .arg(format!("-Wl,-rpath,{}", into.display()))
+        .output()
+        .unwrap();
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    let run = Command::new(&executable).output().unwrap();
+    assert!(run.status.success());
+    let said = String::from_utf8(run.stdout).unwrap().trim_end().to_owned();
+
+    let mut hasher = Sha256::new();
+    hasher.update(b"souther-host-surface-v1\0");
+    for file in [&built.manifest, &built.declarations] {
+        let bytes = fs::read(file).unwrap();
+        hasher.update((bytes.len() as u64).to_be_bytes());
+        hasher.update(&bytes);
+    }
+    let written: String = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    (said, written)
+}
+
+/// A library says the digest of the manifest and declarations written beside it, and the same
+/// program built again elsewhere says the same: where a build is put is no part of it.
+#[test]
+fn a_library_says_the_digest_of_what_it_was_written_beside() {
+    let into = tempdir().unwrap();
+    let (said, written) = surfaces(ADDING, &into.path().join("one"));
+    assert_eq!(said, written);
+    let (again, _) = surfaces(ADDING, &into.path().join("two"));
+    assert_eq!(again, said);
+}
+
 #[test]
 fn a_module_two_objects_carry_is_refused() {
     let into = tempdir().unwrap();
