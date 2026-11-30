@@ -71,10 +71,30 @@ final class NativeArtifacts {
     /** What the linker was handed to make one executable. */
     private record Linked(String document, List<Bytes> alongside, String harness) {}
 
-    /** An object, and the symbols it defines. */
-    record Built(Bytes bytes, Set<String> defined) {
-        Built {
-            defined = Set.copyOf(defined);
+    /**
+     * An object, and the symbols it defines.
+     *
+     * <p>The symbols are asked of the object the first time they are asked for, and kept. Most
+     * objects are never asked: one built to be linked beside another build's is handed over as
+     * bytes, and an `nm` run for each of those was a process started for nothing.
+     */
+    static final class Built {
+        private final Bytes bytes;
+        private Set<String> defined;
+
+        private Built(Bytes bytes) {
+            this.bytes = bytes;
+        }
+
+        Bytes bytes() {
+            return bytes;
+        }
+
+        synchronized Set<String> defined() throws IOException, InterruptedException {
+            if (defined == null) {
+                defined = Set.copyOf(definedIn(bytes.copy()));
+            }
+            return defined;
         }
     }
 
@@ -156,7 +176,7 @@ final class NativeArtifacts {
                 try {
                     COMPILED.computeIfAbsent(document, d -> new AtomicInteger()).incrementAndGet();
                     byte[] bytes = NativeCompiler.driven(document);
-                    return new Built(new Bytes(bytes), definedIn(bytes));
+                    return new Built(new Bytes(bytes));
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 } catch (InterruptedException e) {

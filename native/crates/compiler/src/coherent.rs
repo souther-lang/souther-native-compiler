@@ -403,6 +403,13 @@ impl<'a> Reached<'a> {
             entries: HashMap::new(),
         };
         let mut rows = HashMap::new();
+        // What each module copied of another's declaration, across the document: two modules of one
+        // program copying one declaration copied it as it is, so they say the same of it.
+        let mut copied: HashMap<(crate::transport::CopiedKind, &str, &str), (&str, &str)> =
+            HashMap::new();
+        // And what each module offers to be copied of its own, across the document.
+        let mut offered: HashMap<(crate::transport::CopiedKind, &str, &str), (&str, &str)> =
+            HashMap::new();
         let declared: std::collections::HashSet<(&str, &str)> = program
             .behaviors
             .iter()
@@ -535,6 +542,52 @@ impl<'a> Reached<'a> {
                         unread.behavior
                     );
                 }
+            }
+            // A module offers its own declarations to be copied, each once, and copies another's.
+            for offer in &written.copies.provides {
+                let shown = format!("the {} {}.{}", offer.kind.spelt(), offer.module, offer.name);
+                if offer.module != module {
+                    bail!("{module} offers {shown} to be copied, which another module declares");
+                }
+                let key = (offer.kind, offer.module.as_str(), offer.name.as_str());
+                let said = (offer.form.as_str(), offer.content.as_str());
+                index::once(&mut offered, key, said, || {
+                    format!("{module} offers {shown} to be copied twice")
+                })?;
+            }
+            let mut copies = HashMap::new();
+            for copy in &written.copies.requires {
+                let shown = format!("the {} {}.{}", copy.kind.spelt(), copy.module, copy.name);
+                if copy.module == module {
+                    bail!("{module} copied {shown}, which it declares itself");
+                }
+                let key = (copy.kind, copy.module.as_str(), copy.name.as_str());
+                index::once(&mut copies, key, (), || {
+                    format!("{module} copied {shown} twice")
+                })?;
+                let said = (copy.form.as_str(), copy.content.as_str());
+                if let Some(other) = copied.get(&key) {
+                    if *other != said {
+                        bail!("two modules copied {shown} as two different things");
+                    }
+                } else {
+                    index::unique(&mut copied, key, said);
+                }
+            }
+        }
+        // A copy of a declaration of a module this document builds is of that declaration as the
+        // module offers it: the two are one compile's, and the object records neither, since the
+        // copy and what it copied are never of two forms once built. Held here, before anything
+        // drops the copy as one the object need not be held to.
+        for (&(kind, of, name), &said) in &copied {
+            if !reached.modules.contains_key(of) {
+                continue;
+            }
+            let shown = format!("the {} {of}.{name}", kind.spelt());
+            match offered.get(&(kind, of, name)) {
+                Some(offer) if *offer == said => {}
+                Some(_) => bail!("{shown} is copied otherwise than {of} offers it"),
+                None => bail!("{shown} is copied, and {of} offers nothing of it to be copied"),
             }
         }
         Ok(reached)

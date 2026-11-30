@@ -161,52 +161,125 @@ pub(crate) struct Manifest {
 /// what each of them carries, so an object built by another build is described by itself and not
 /// by whatever links it.
 ///
+/// Beside the surface, what the object was built against of other builds and what it offers them
+/// ([`crate::linkage`]), which a link holds every object to and a host is never shown.
+///
 /// Read through [`Carried::read`] and nothing else: an object another release of this compiler
-/// built is refused by the version it says it is ([`crate::versioned`]).
-#[derive(Serialize, Debug, Clone, PartialEq)]
+/// built is refused by the versions it says it is ([`crate::versioned`]).
+///
+/// What holds of one is held where it is read, by its type: each module once, and every module a
+/// surface is of one the object holds, since every entry of a surface is something the object
+/// defines. A reader of one asks none of it again.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(try_from = "WrittenCarried", into = "WrittenCarried")]
 pub(crate) struct Carried {
+    /// The [`OBJECT`] version of what the object says to a link.
+    pub object: u32,
     /// The [`VERSION`] of what the modules say.
     pub version: u32,
     /// The ABI generation their functions answer to.
     pub abi: u32,
-    pub modules: Vec<Module>,
+    /// What it shows a host of each module, by the module's name.
+    pub modules: BTreeMap<String, Module>,
+    pub linkage: crate::linkage::Contract,
 }
 
+/// Which version of what an object says to a link this is: what [`Carried::linkage`] is written as
+/// and what each fact of a record means.
+///
+/// Apart from [`VERSION`], which is what a host is told, and from the ABI generation, which is how
+/// code calls code: each moves for reasons the others do not. A fact added to a record, dropped
+/// from one, or read another way moves this, since an object recording the old one would be held
+/// to the new.
+///
+/// 1: what an object offers and was built against of another build's declarations, and what it
+/// copied of them and offers to be copied (#172).
+pub(crate) const OBJECT: u32 = 1;
+
 /// A [`Carried`] as an object holds it.
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WrittenCarried {
+    object: u32,
     version: u32,
     abi: u32,
     modules: Vec<Module>,
+    linkage: crate::linkage::Contract,
 }
 
-/// What a carried surface says it is.
+/// What a carried surface says it is. An object built before an object said anything to a link
+/// says no [`OBJECT`] version at all, and is refused as that.
 #[derive(Deserialize)]
 struct Says {
+    object: Option<u32>,
     version: u32,
     abi: u32,
 }
 
+impl From<Carried> for WrittenCarried {
+    fn from(carried: Carried) -> Self {
+        WrittenCarried {
+            object: carried.object,
+            version: carried.version,
+            abi: carried.abi,
+            modules: carried.modules.into_values().collect(),
+            linkage: carried.linkage,
+        }
+    }
+}
+
+impl TryFrom<WrittenCarried> for Carried {
+    type Error = String;
+
+    fn try_from(written: WrittenCarried) -> Result<Self, String> {
+        let mut modules = BTreeMap::new();
+        for module in written.modules {
+            if !written.linkage.modules.contains(&module.name) {
+                return Err(format!(
+                    "a surface of the module {}, which the object does not hold",
+                    module.name
+                ));
+            }
+            let name = module.name.clone();
+            crate::index::once(&mut modules, name.clone(), module, || {
+                format!("a surface of the module {name} twice")
+            })
+            .map_err(|problem| problem.to_string())?;
+        }
+        Ok(Carried {
+            object: written.object,
+            version: written.version,
+            abi: written.abi,
+            modules,
+            linkage: written.linkage,
+        })
+    }
+}
+
 impl Carried {
-    /// The surface `carried` holds, where it is of this [`VERSION`] and ABI generation. One of any
-    /// other is refused as that, before anything its modules say is read.
+    /// What `carried` holds, where it is of this [`OBJECT`] version, [`VERSION`] and ABI
+    /// generation. One of any other is refused as that, before anything else it says is read.
     pub(crate) fn read(carried: &[u8]) -> anyhow::Result<Carried> {
-        let written: WrittenCarried = crate::versioned::read(carried, |says: Says| {
-            if says.version == VERSION && says.abi == ABI_GENERATION {
-                Ok(())
-            } else {
-                Err(format!(
+        crate::versioned::read(carried, |says: Says| {
+            if says.version != VERSION || says.abi != ABI_GENERATION {
+                return Err(format!(
                     "a surface of manifest version {} and ABI generation {}, and this driver \
                      writes version {VERSION} and generation {ABI_GENERATION}",
                     says.version, says.abi
-                ))
+                ));
             }
-        })?;
-        Ok(Carried {
-            version: written.version,
-            abi: written.abi,
-            modules: written.modules,
+            match says.object {
+                Some(OBJECT) => Ok(()),
+                Some(other) => Err(format!(
+                    "what it was built against as object version {other}, and this driver \
+                     writes version {OBJECT}"
+                )),
+                None => Err(
+                    "nothing of what it was built against: it was built before an object said \
+                     so, and is to be built again"
+                        .to_string(),
+                ),
+            }
         })
     }
 }
@@ -1031,5 +1104,79 @@ mod tests {
                 .contains("manifest version 6 and ABI generation 3"),
             "{refused}"
         );
+    }
+
+    /// An object of this manifest version and generation that says nothing of what it was built
+    /// against was built before an object did, and is refused as that rather than read as one
+    /// built against nothing.
+    #[test]
+    fn a_surface_saying_nothing_of_what_it_was_built_against_is_refused() {
+        let earlier = format!(
+            r#"{{"version":{VERSION},"abi":{},"modules":[]}}"#,
+            souther_native_abi::ABI_GENERATION
+        );
+
+        let refused = Carried::read(earlier.as_bytes()).expect_err("no object version");
+
+        assert!(
+            refused
+                .to_string()
+                .contains("nothing of what it was built against"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_surface_of_one_module_twice_is_refused() {
+        let module = r#"{"name":"lib","behaviors":[],"constructions":[],"injections":[],"values":[],"declarations":[],"lists":[],"functions":[]}"#;
+        let written = format!(
+            r#"{{"object":{},"version":{VERSION},"abi":{},"modules":[{module},{module}],"linkage":{{"modules":["lib"],"provides":[],"requires":[]}}}}"#,
+            super::OBJECT,
+            souther_native_abi::ABI_GENERATION
+        );
+
+        let refused = Carried::read(written.as_bytes()).expect_err("lib twice");
+
+        assert!(
+            refused
+                .to_string()
+                .contains("a surface of the module lib twice"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_surface_of_a_module_the_object_does_not_hold_is_refused() {
+        let written = format!(
+            r#"{{"object":{},"version":{VERSION},"abi":{},"modules":[{{"name":"lib","behaviors":[],"constructions":[],"injections":[],"values":[],"declarations":[],"lists":[],"functions":[]}}],"linkage":{{"modules":["app"],"provides":[],"requires":[]}}}}"#,
+            super::OBJECT,
+            souther_native_abi::ABI_GENERATION
+        );
+
+        let refused = Carried::read(written.as_bytes()).expect_err("lib is not app's");
+
+        assert!(
+            refused
+                .to_string()
+                .contains("a surface of the module lib, which the object does not hold"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn what_an_object_carries_reads_back_as_it_was_written() {
+        let carried = Carried {
+            object: super::OBJECT,
+            version: VERSION,
+            abi: souther_native_abi::ABI_GENERATION,
+            modules: Default::default(),
+            linkage: crate::linkage::Contract {
+                modules: ["app.service".to_string()].into(),
+                provides: Default::default(),
+                requires: Default::default(),
+            },
+        };
+        let written = serde_json::to_vec(&carried).expect("what an object carries is JSON");
+        assert_eq!(Carried::read(&written).expect("and reads back"), carried);
     }
 }

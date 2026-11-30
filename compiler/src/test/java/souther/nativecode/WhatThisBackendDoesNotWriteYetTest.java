@@ -45,7 +45,8 @@ class WhatThisBackendDoesNotWriteYetTest {
             + "\"left\":{\"core\":\"read\",\"binding\":0,\"type\":{\"nothing\":{}},\"aborts\":[]},"
             + "\"right\":{\"core\":\"read\",\"binding\":1,\"type\":{\"nothing\":{}},\"aborts\":[]},"
             + "\"type\":{\"prim\":\"BOOL\"},\"aborts\":[]}}],\"values\":[],\"entries\":[],"
-            + "\"definitions\":[],\"examples\":[],\"unreproducible\":[]}]}");
+            + "\"definitions\":[],\"examples\":[],\"unreproducible\":[],"
+            + "\"copies\":{\"provides\":[],\"requires\":[]}}]}");
 
     /**
      * The type crosses. What a primitive is called is the language's and whether there is a

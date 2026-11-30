@@ -702,11 +702,16 @@ impl Surface {
     /// another build's object calls that. So what a library offers is what each of its objects
     /// carries, and one object built before another is described by itself rather than by a
     /// second reading of a program that build no longer has.
-    pub(crate) fn carry(&self, module: &mut ObjectModule) {
+    ///
+    /// What the object offers and was built against of other builds goes in beside it
+    /// ([`crate::linkage`]): read off the same object, it is held to the same bytes that are linked.
+    pub(crate) fn carry(&self, module: &mut ObjectModule, linkage: crate::linkage::Contract) {
         let carried = Carried {
+            object: manifest::OBJECT,
             version: manifest::VERSION,
             abi: ABI_GENERATION,
-            modules: self.modules.values().cloned().collect(),
+            modules: self.modules.clone(),
+            linkage,
         };
         let written =
             serde_json::to_vec(&carried).expect("what an object carries is JSON whatever it holds");
@@ -732,9 +737,9 @@ impl Surface {
 /// data segment.
 const CARRIED: &str = ".souther_host";
 
-/// Every module an object carries, read back out of it. `named` is what the object is called, for
-/// a refusal to say which one it was.
-pub(crate) fn carried_by(object: &[u8], named: &str) -> Result<Vec<manifest::Module>> {
+/// What an object carries, read back out of it. `named` is what the object is called, for a
+/// refusal to say which one it was.
+pub(crate) fn carried_by(object: &[u8], named: &str) -> Result<Carried> {
     let file = object::File::parse(object)
         .map_err(|problem| anyhow::anyhow!("{named} is not an object: {problem}"))?;
     let section = match file.format() {
@@ -755,9 +760,7 @@ pub(crate) fn carried_by(object: &[u8], named: &str) -> Result<Vec<manifest::Mod
         .iter()
         .rposition(|byte| *byte != 0)
         .map_or(0, |at| at + 1);
-    let carried = Carried::read(&data[..end])
-        .map_err(|problem| anyhow::anyhow!("{named} carries {problem}"))?;
-    Ok(carried.modules)
+    Carried::read(&data[..end]).map_err(|problem| anyhow::anyhow!("{named} carries {problem}"))
 }
 
 /// The manifest of a library holding these modules.
@@ -860,29 +863,35 @@ fn built_in(case: &transport::Case) -> manifest::Case {
 }
 
 /// That a host can construct everything a behavior it constructs requires: each requirement of each
-/// construction is a behavior a host implements or one constructed in turn, of some object the
-/// library holds.
+/// construction is a behavior a host implements, or one a host makes a capability of, of some object
+/// the library holds.
 ///
 /// A behavior reached through a capability is not a symbol the program names, so a library linked
-/// without the object that constructs one links all the same, and a host would find out when it
-/// built the capability. Refused here instead, where the objects are put together.
+/// without the object that makes one links all the same, and a host would find out when it built
+/// the capability. Refused here instead, where the objects are put together.
+///
+/// What a host hands over for a requirement is a capability, and a construction is not one: a host
+/// makes a capability of a construction only through its `bind`, which a composition has none of.
+/// So a construction stands for a requirement exactly where it binds.
 fn constructs_whole(modules: &[manifest::Module]) -> Result<()> {
-    let mut constructible = std::collections::HashSet::new();
+    let mut capable = std::collections::HashSet::new();
     for module in modules {
         for injection in &module.injections {
-            constructible.insert((module.name.as_str(), injection.name.as_str()));
+            capable.insert((module.name.as_str(), injection.name.as_str()));
         }
         for construction in &module.constructions {
-            constructible.insert((module.name.as_str(), construction.name.as_str()));
+            if construction.bind.is_some() {
+                capable.insert((module.name.as_str(), construction.name.as_str()));
+            }
         }
     }
     for module in modules {
         for construction in &module.constructions {
             for required in &construction.requires {
-                if !constructible.contains(&(required.module.as_str(), required.name.as_str())) {
+                if !capable.contains(&(required.module.as_str(), required.name.as_str())) {
                     bail!(
-                        "{}.{} requires {}.{}, which no object linked constructs or asks a host \
-                         to implement",
+                        "{}.{} requires {}.{}, of which no object linked makes a capability or \
+                         asks a host to implement",
                         module.name,
                         construction.name,
                         required.module,
@@ -1393,5 +1402,85 @@ mod tests {
         assert!(!crossings.is_empty());
         assert!(HOST_CASES.iter().all(|it| it.case != "Rational"));
         assert!(souther_native_abi::BUILT_IN_CASES.contains(&"Rational"));
+    }
+
+    fn module(name: &str, constructions: Vec<manifest::Construction>) -> manifest::Module {
+        manifest::Module {
+            name: name.to_string(),
+            behaviors: Vec::new(),
+            constructions,
+            injections: Vec::new(),
+            values: Vec::new(),
+            declarations: Vec::new(),
+            lists: Vec::new(),
+            functions: Vec::new(),
+        }
+    }
+
+    fn construction(name: &str, requires: &[(&str, &str)], binds: bool) -> manifest::Construction {
+        manifest::Construction {
+            name: name.to_string(),
+            requires: requires
+                .iter()
+                .map(|(module, name)| manifest::Required {
+                    module: module.to_string(),
+                    name: name.to_string(),
+                })
+                .collect(),
+            bind: binds.then(|| manifest::Function {
+                name: format!("bind_{name}"),
+                takes: Vec::new(),
+                answers: None,
+            }),
+        }
+    }
+
+    /// What one object's construction requires, another object constructs: the library is whole.
+    #[test]
+    fn a_requirement_another_object_constructs_is_constructible() {
+        let modules = [
+            module(
+                "app",
+                vec![construction("twice", &[("lib", "looked")], true)],
+            ),
+            module("lib", vec![construction("looked", &[], true)]),
+        ];
+        constructs_whole(&modules).expect("lib constructs what app requires");
+    }
+
+    /// A requirement reached through a capability is not a symbol, so a library missing what
+    /// constructs it would link; it is refused where the objects are put together.
+    #[test]
+    fn a_requirement_no_object_constructs_is_refused() {
+        let modules = [module(
+            "app",
+            vec![construction("twice", &[("lib", "looked")], true)],
+        )];
+        let refused = constructs_whole(&modules).expect_err("nothing constructs lib.looked");
+        assert!(
+            refused.to_string().contains(
+                "app.twice requires lib.looked, of which no object linked makes a capability"
+            ),
+            "{refused}"
+        );
+    }
+
+    /// A composition is constructed and binds nothing, so what requires it is handed nothing.
+    #[test]
+    fn a_requirement_constructed_with_no_bind_is_refused() {
+        let modules = [
+            module(
+                "app",
+                vec![construction("twice", &[("lib", "looked")], true)],
+            ),
+            module("lib", vec![construction("looked", &[], false)]),
+        ];
+        let refused = constructs_whole(&modules).expect_err("lib.looked binds nothing");
+        assert!(
+            refused
+                .to_string()
+                .contains("app.twice requires lib.looked, of which no object linked makes"),
+            "{refused}"
+        );
     }
 }

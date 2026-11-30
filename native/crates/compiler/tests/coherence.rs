@@ -44,7 +44,7 @@ fn document(behaviors: &[String], helpers: &[String], definitions: &[String]) ->
             r#""field":{{"name":"v","binding":0,"codec":{{"is":"scalar","scalar":"INT"}}}},"invariants":[]}}],"#,
             r#""behaviors":[{}],"#,
             r#""modules":[{{"name":"m","publishes":[],"helpers":[{}],"values":[],"entries":[],"definitions":[{}],"#,
-            r#""examples":[],"unreproducible":[]}}]}}"#
+            r#""examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#
         ),
         behaviors.join(","),
         helpers.join(","),
@@ -802,7 +802,7 @@ fn a_second_statement_transport_10_dropped_is_not_read() {
 
 /// The same document with `m`'s rows replaced by those given.
 fn with_rows(document: &str, rows: &[String]) -> String {
-    let none = r#""examples":[],"unreproducible":[]"#;
+    let none = r#""examples":[],"copies":{"provides":[],"requires":[]},"unreproducible":[]"#;
     assert_eq!(
         document.matches(none).count(),
         1,
@@ -810,7 +810,10 @@ fn with_rows(document: &str, rows: &[String]) -> String {
     );
     document.replace(
         none,
-        &format!(r#""examples":[{}],"unreproducible":[]"#, rows.join(",")),
+        &format!(
+            r#""examples":[{}],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]"#,
+            rows.join(",")
+        ),
     )
 }
 
@@ -918,7 +921,7 @@ fn a_value_an_entry_or_a_module_written_twice_is_the_halves_disagreeing() {
     );
     let module = |helpers: &str| {
         format!(
-            r#"{{"name":"m","publishes":[],"helpers":[{helpers}],"values":[],"entries":[],"definitions":[],"examples":[],"unreproducible":[]}}"#
+            r#"{{"name":"m","publishes":[],"helpers":[{helpers}],"values":[],"entries":[],"definitions":[],"examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}"#
         )
     };
     let document = helpers(&[]).replace(
@@ -1753,7 +1756,7 @@ fn with_clauses(fields: &str, invariants: &str, helpers: &[String]) -> String {
             r#""fields":[{}],"invariants":[{}]}}],"#,
             r#""behaviors":[],"#,
             r#""modules":[{{"name":"m","publishes":[],"helpers":[{}],"values":[],"entries":[],"definitions":[],"#,
-            r#""examples":[],"unreproducible":[]}}]}}"#
+            r#""examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#
         ),
         fields,
         invariants,
@@ -2274,7 +2277,7 @@ fn a_newtype_that_wraps_itself_is_the_halves_disagreeing() {
             read(1, n)
         );
         format!(
-            r#"{{"transport":{TRANSPORT_VERSION},"declarations":[{}],"behaviors":[],"modules":[{{"name":"m","publishes":[],"helpers":[{}],"values":[],"entries":[],"definitions":[],"examples":[],"unreproducible":[]}}]}}"#,
+            r#"{{"transport":{TRANSPORT_VERSION},"declarations":[{}],"behaviors":[],"modules":[{{"name":"m","publishes":[],"helpers":[{}],"values":[],"entries":[],"definitions":[],"examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#,
             declarations.join(","),
             h(&[n, n], &body)
         )
@@ -2812,7 +2815,7 @@ fn a_construction_of_another_builds_type_names_the_reason_its_clauses_give() {
                 r#"{{"module":"m","name":"R","by":"onthepath","is":"product","#,
                 r#""fields":[{}],"headers":[{}]}}],"behaviors":[],"#,
                 r#""modules":[{{"name":"m","publishes":[],"helpers":[{}],"values":[],"#,
-                r#""entries":[],"definitions":[],"examples":[],"unreproducible":[]}}]}}"#
+                r#""entries":[],"definitions":[],"examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#
             ),
             field("count", 0, "INT"),
             headers,
@@ -2992,7 +2995,7 @@ fn a_present_carrier_is_named_by_what_it_holds() {
 fn a_handover_carries_a_value_the_module_builds() {
     let value = |carries: &str| {
         format!(
-            r#"{{"transport":{TRANSPORT_VERSION},"declarations":[],"behaviors":[],"modules":[{{"name":"m","publishes":[],"helpers":[],"values":[{{"module":"m","name":"ks","handovers":[],"body":{}}},{{"module":"m","name":"ys","handovers":[{{"parameter":"dep","type":{INT},"carries":{{"module":"m","name":"{carries}"}}}}],"body":{}}}],"entries":[],"definitions":[],"examples":[],"unreproducible":[]}}]}}"#,
+            r#"{{"transport":{TRANSPORT_VERSION},"declarations":[],"behaviors":[],"modules":[{{"name":"m","publishes":[],"helpers":[],"values":[{{"module":"m","name":"ks","handovers":[],"body":{}}},{{"module":"m","name":"ys","handovers":[{{"parameter":"dep","type":{INT},"carries":{{"module":"m","name":"{carries}"}}}}],"body":{}}}],"entries":[],"definitions":[],"examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#,
             int(1),
             read(0, INT)
         )
@@ -3516,7 +3519,7 @@ fn what_clauses_are_answered_under_crosses_where_another_build_runs_them() {
                 r#"{{"module":"m","name":"R","by":"{}","is":"product","#,
                 r#""fields":[{}]{}}}],"behaviors":[],"#,
                 r#""modules":[{{"name":"m","publishes":[],"helpers":[],"values":[],"#,
-                r#""entries":[],"definitions":[],"examples":[],"unreproducible":[]}}]}}"#
+                r#""entries":[],"definitions":[],"examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#
             ),
             by,
             field("count", 0, "INT"),
@@ -3660,4 +3663,125 @@ fn a_set_of_alternatives_naming_no_case_is_refused_where_it_is_read() {
         ),
         "no case in it",
     );
+}
+
+/// Two modules, `a` and `b`, each saying what it copied and offers to be copied as given.
+fn copying(a: &str, b: &str) -> String {
+    let module = |name: &str, copies: &str| {
+        format!(
+            r#"{{"name":"{name}","publishes":[],"helpers":[],"values":[],"entries":[],"definitions":[],"examples":[],"unreproducible":[],"copies":{copies}}}"#
+        )
+    };
+    format!(
+        r#"{{"transport":{TRANSPORT_VERSION},"declarations":[],"behaviors":[],"modules":[{},{}]}}"#,
+        module("a", a),
+        module("b", b)
+    )
+}
+
+/// A copy of `module.name`'s value, as a constant reading `content`.
+fn constant(module: &str, name: &str, content: &str) -> String {
+    format!(
+        r#"{{"kind":"value","module":"{module}","name":"{name}","form":"constant","content":"{content}"}}"#
+    )
+}
+
+fn copies(provides: &[String], requires: &[String]) -> String {
+    format!(
+        r#"{{"provides":[{}],"requires":[{}]}}"#,
+        provides.join(","),
+        requires.join(",")
+    )
+}
+
+/// Two modules of one document copying one declaration of another build copied it alike, and the
+/// document is read.
+#[test]
+fn two_modules_copying_one_declaration_alike_is_read() {
+    let both = copies(&[], &[constant("lib", "k", "1")]);
+    object_for(&copying(&both, &both)).expect("the two copied it alike");
+}
+
+#[test]
+fn two_modules_copying_one_declaration_as_two_things_is_refused() {
+    let refused = object_for(&copying(
+        &copies(&[], &[constant("lib", "k", "1")]),
+        &copies(&[], &[constant("lib", "k", "2")]),
+    ))
+    .expect_err("one declaration copied two ways");
+    assert!(
+        refused
+            .to_string()
+            .contains("two modules copied the value lib.k as two different things"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_module_offering_another_modules_declaration_to_be_copied_is_refused() {
+    let refused = object_for(&copying(
+        &copies(&[constant("b", "k", "1")], &[]),
+        &copies(&[], &[]),
+    ))
+    .expect_err("a offers b's value");
+    assert!(
+        refused
+            .to_string()
+            .contains("a offers the value b.k to be copied, which another module declares"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_module_copying_its_own_declaration_is_refused() {
+    let refused = object_for(&copying(
+        &copies(&[], &[constant("a", "k", "1")]),
+        &copies(&[], &[]),
+    ))
+    .expect_err("a copied its own value");
+    assert!(
+        refused
+            .to_string()
+            .contains("a copied the value a.k, which it declares itself"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_copy_of_a_module_of_the_document_otherwise_than_it_offers_is_refused() {
+    let refused = object_for(&copying(
+        &copies(&[constant("a", "k", "100")], &[]),
+        &copies(&[], &[constant("a", "k", "50")]),
+    ))
+    .expect_err("b copied a.k otherwise than a offers it");
+    assert!(
+        refused
+            .to_string()
+            .contains("the value a.k is copied otherwise than a offers it"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_copy_of_a_module_of_the_document_that_offers_nothing_of_it_is_refused() {
+    let refused = object_for(&copying(
+        &copies(&[], &[]),
+        &copies(&[], &[constant("a", "k", "50")]),
+    ))
+    .expect_err("a offers nothing of a.k");
+    assert!(
+        refused
+            .to_string()
+            .contains("the value a.k is copied, and a offers nothing of it to be copied"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_copy_of_a_module_of_the_document_as_it_offers_it_is_read() {
+    object_for(&copying(
+        &copies(&[constant("a", "k", "100")], &[]),
+        &copies(&[], &[constant("a", "k", "100")]),
+    ))
+    .expect("b copied a.k as a offers it");
 }

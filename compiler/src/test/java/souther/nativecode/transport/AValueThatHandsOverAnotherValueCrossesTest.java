@@ -43,7 +43,7 @@ class AValueThatHandsOverAnotherValueCrossesTest {
         String written = ProgramWriter.written(Checked.of(List.of(MODULE)));
 
         assertThat(written).isEqualTo("""
-                {"transport":35,"declarations":[{"module":"m","name":"P","by":"amodule","is":"product",\
+                {"transport":36,"declarations":[{"module":"m","name":"P","by":"amodule","is":"product",\
                 "fields":[{"name":"n","binding":0,"codec":{"is":"scalar","scalar":"INT"}}],"invariants":[]}],"behaviors":[],\
                 "modules":[{"name":"m","publishes":["m.P"],"helpers":[],\
                 "values":[{"module":"m","name":"ks","handovers":[],\
@@ -65,7 +65,10 @@ class AValueThatHandsOverAnotherValueCrossesTest {
                 "body":{"core":"read","binding":1,"type":{"ref":{"is":"declared","declared":"m.P"}},"aborts":[]},\
                 "type":{"ref":{"is":"declared","declared":"m.P"}},"aborts":[]},\
                 "type":{"ref":{"is":"declared","declared":"m.P"}},"aborts":[]}}],\
-                "definitions":[],"examples":[],"unreproducible":[]}]}""");
+                "definitions":[],"examples":[],"unreproducible":[],\
+                "copies":{"provides":[{"kind":"invariant","module":"m","name":"P","form":"clauses","content":"1:0"},\
+                {"kind":"value","module":"m","name":"ks","form":"closed body","content":"7:answers9:unwritten3:new3:m.P1:11:n3:int2:421:0"},\
+                {"kind":"value","module":"m","name":"ys","form":"closed body","content":"7:answers9:unwritten4:name6:helper1:m2:ks"}],"requires":[]}}]}""");
     }
 
     /** What the driver is tested against is this, written to a file rather than described there
