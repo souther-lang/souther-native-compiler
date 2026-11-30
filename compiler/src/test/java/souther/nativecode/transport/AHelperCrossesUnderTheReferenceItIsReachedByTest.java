@@ -1,6 +1,7 @@
 package souther.nativecode.transport;
 
 import souther.nativecode.Fixture;
+import souther.nativecode.BuildsInTheTest;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
 import souther.compiler.program.CheckedProgram;
@@ -83,6 +84,7 @@ class AHelperCrossesUnderTheReferenceItIsReachedByTest {
                 """);
 
     @Test
+    @BuildsInTheTest("that the driver takes the route the checker wrote")
     void aHelperOfAnotherModuleCrossesUnderThatModulesName() throws Exception {
         CheckedProgram program = COUNTING.get();
 

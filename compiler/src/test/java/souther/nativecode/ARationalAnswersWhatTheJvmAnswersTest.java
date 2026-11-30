@@ -500,7 +500,7 @@ class ARationalAnswersWhatTheJvmAnswersTest {
                 Running.runtimeStandIn("souther_rational_to_int", ordering, "uint8_t", noRoom),
                 Running.runtimeStandIn("souther_rational_to_decimal", toDecimal, "uint8_t", noRoom),
                 Running.runtimeStandIn("souther_rational_to_whole", "const void *a, int64_t *b",
-                        "uint8_t", "return 3;")), List.of());
+                        "uint8_t", "return 3;")), List.of(List.of()));
     }
 
     /**

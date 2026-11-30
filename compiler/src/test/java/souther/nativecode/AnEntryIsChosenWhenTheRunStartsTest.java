@@ -5,7 +5,6 @@ import souther.compiler.observe.ObservedValue;
 import souther.compiler.program.CheckedBehavior;
 import souther.compiler.program.CheckedModule;
 import souther.compiler.program.CheckedProgram;
-import souther.compiler.program.StandsIn;
 
 import java.util.List;
 
@@ -80,10 +79,11 @@ class AnEntryIsChosenWhenTheRunStartsTest {
         assertThat(second.rowAnswering(module, behavior(module, "second"), 0, List.of()))
                 .isEqualTo(new ObservedValue.Integer(6));
 
+        // Two Runnings of the program, and at most one compile and one link for the plan: what is
+        // kept is kept for the JVM, so a plan run again compiles and links nothing.
         assertThat(before).as("compilations and links before the first question")
-                .containsExactly(1, 1);
-        assertThat(NativeArtifacts.compilationsOf(program)).isEqualTo(1);
-        assertThat(NativeArtifacts.linksOf(program)).isEqualTo(1);
+                .allSatisfy(it -> assertThat(it).isLessThanOrEqualTo(1));
+        assertThat(built(program)).as("compilations and links after the last").isEqualTo(before);
     }
 
     @Test
@@ -98,7 +98,7 @@ class AnEntryIsChosenWhenTheRunStartsTest {
     }
 
     private static List<Integer> built(CheckedProgram program) {
-        return List.of(NativeArtifacts.compilationsOf(program), NativeArtifacts.linksOf(program));
+        return NativeArtifacts.builtIn(FIRST, program).subList(1, 3);
     }
 
     private static CheckedBehavior behavior(CheckedModule module, String name) {

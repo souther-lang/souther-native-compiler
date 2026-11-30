@@ -22,8 +22,14 @@ import java.util.Set;
  *
  * <p>A host is named for its class and its field, in lower case, as a package and a module are
  * named: a name is unique where the classes of a package and the fields of a class are.
+ *
+ * <p>What a plan built is its own, and let go of when it finishes: a scenario a later plan does not
+ * declare is refused there, rather than run on what an earlier one built.
  */
 public final class HostsBuilt implements TestExecutionListener {
+
+    private final Map<TestPlan, Map<HostSuite, Map<HostSuite.Scenario, String>>> built =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     @Override
     public void testPlanExecutionStarted(TestPlan plan) {
@@ -48,6 +54,15 @@ public final class HostsBuilt implements TestExecutionListener {
             }
         }
         suites.forEach(HostSuite::build);
+        built.put(plan, suites);
+    }
+
+    @Override
+    public void testPlanExecutionFinished(TestPlan plan) {
+        Map<HostSuite, Map<HostSuite.Scenario, String>> suites = built.remove(plan);
+        if (suites != null) {
+            suites.forEach((suite, scenarios) -> suite.forget(scenarios.keySet()));
+        }
     }
 
     /** The classes the plan runs tests of. */

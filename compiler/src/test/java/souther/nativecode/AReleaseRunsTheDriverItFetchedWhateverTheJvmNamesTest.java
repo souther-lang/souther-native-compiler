@@ -38,6 +38,7 @@ import static souther.nativecode.TheCommandFetchesWhatItNeedsOnFirstUseTest.run;
  * copies while it runs. The rest of what a release fetches is asked beside the other classes, by
  * {@link TheCommandFetchesWhatItNeedsOnFirstUseTest}, whose server this one serves through.
  */
+@BuildsInTheTest("what the command and the driver it runs do")
 @Isolated
 class AReleaseRunsTheDriverItFetchedWhateverTheJvmNamesTest {
 

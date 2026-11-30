@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * says it for the JVM: the source named, the line quoted and a caret under the place, and not the
  * exception's message on a line of its own.
  */
+@BuildsInTheTest("what the command reports of a program it refuses")
 class ARefusedProgramIsReportedWhereItIsWrongTest {
 
     @Test

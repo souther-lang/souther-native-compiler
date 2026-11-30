@@ -54,14 +54,16 @@ class AProgramIsPreparedOnceHoweverOftenItIsAskedTest {
             }
         }
 
-        assertThat(before).as("writings, compilations and links before the first question")
-                .containsExactly(1, 1, 1);
+        // Written once for the one Running this plan built. Compiled and linked at most once:
+        // an object and an executable are kept for the JVM, so a plan run again finds them.
+        assertThat(before.getFirst()).as("writings before the first question").isEqualTo(1);
+        assertThat(before.subList(1, 3)).as("compilations and links before the first question")
+                .allSatisfy(it -> assertThat(it).isLessThanOrEqualTo(1));
         assertThat(built(program)).as("writings, compilations and links after the last")
                 .isEqualTo(before);
     }
 
     private static List<Integer> built(CheckedProgram program) {
-        return List.of(NativeArtifacts.writingsOf(program), NativeArtifacts.compilationsOf(program),
-                NativeArtifacts.linksOf(program));
+        return NativeArtifacts.builtIn(PREPARED, program);
     }
 }

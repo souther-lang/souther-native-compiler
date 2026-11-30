@@ -1,7 +1,5 @@
 package souther.nativecode;
 
-import souther.bindings.Manifest;
-
 import souther.compiler.abort.AbortKind;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.observe.StoodIn;
@@ -46,7 +44,7 @@ import java.util.StringJoiner;
  * it is. The compiler hands Cranelift the name from the {@code abi} crate and never sees it again;
  * a C declaration is the only other thing that has to say it, and it has to say it in C.
  */
-final class Running {
+final class Running implements AutoCloseable {
 
     /**
      * The generation of calling convention a function symbol answers to: the one the manifest
@@ -141,9 +139,25 @@ final class Running {
      */
     private final Map<List<StoodIn>, Path> executables;
 
-    private Running(CheckedProgram program, Map<List<StoodIn>, Path> executables) {
+    /**
+     * The most a process this starts may grow its stack to, in KiB, or nought for whatever the
+     * machine starts one with: for a run whose question is how much stack it takes, which is then
+     * the run's to say and not the machine's.
+     */
+    private final int stack;
+
+    /**
+     * The process serving each executable, started the first time it is asked something and owned
+     * by this Running, which stops each when it is closed: one Running's processes are no other's,
+     * and none outlives the plan that built it.
+     */
+    private final Map<Path, Serving> serving = new java.util.HashMap<>();
+    private boolean closed;
+
+    private Running(CheckedProgram program, Map<List<StoodIn>, Path> executables, int stack) {
         this.program = program;
         this.executables = Map.copyOf(executables);
+        this.stack = stack;
     }
 
     /** The program this runs. */
@@ -173,13 +187,15 @@ final class Running {
      */
     static Running built(CheckedProgram program, List<byte[]> alongside)
             throws IOException, InterruptedException {
-        return built(program, alongside, List.of(), List.of());
+        return built(program, alongside, List.of(), List.of(List.of()));
     }
 
     /**
-     * The program compiled and linked once for each of {@code standingIn} and once with no
-     * stand-ins, with {@code alongside} beside it and the program's calls of the runtime's
-     * functions {@code runtime} names answered by C functions a test writes instead.
+     * The program compiled and linked once for each set of stand-ins {@code standingIn} names, and
+     * for no other, with {@code alongside} beside it and the program's calls of the runtime's
+     * functions {@code runtime} names answered by C functions a test writes instead. A run with no
+     * stand-ins is one of the sets, the empty one, where it is asked for: nothing is linked that
+     * was not named, so nothing that was not asked for can keep this from being built.
      *
      * <p>Everything is built here, and nothing after: a question asked of what this answers runs a
      * process and links nothing. What is built is kept by {@link NativeArtifacts} for as long as
@@ -189,24 +205,63 @@ final class Running {
     static Running built(CheckedProgram program, List<byte[]> alongside,
                          List<NativeArtifacts.RuntimeStandIn> runtime,
                          List<List<StandsIn>> standingIn) throws IOException, InterruptedException {
-        Fixture.notInATest("a Running");
+        if (standingIn.isEmpty()) {
+            throw new IllegalArgumentException("a Running built for no set of stand-ins answers"
+                    + " nothing; a run with none is the set List.of()");
+        }
         // The bytes are this Running's from here on, whatever the caller does with its arrays.
         List<NativeArtifacts.Bytes> beside =
                 alongside.stream().map(NativeArtifacts.Bytes::new).toList();
-        List<Entry> entries = entries(program);
+        NativeArtifacts.Built object = NativeArtifacts.built(program);
+        List<Entry> entries = entries(program, object);
         Map<List<StoodIn>, Path> executables = new java.util.HashMap<>();
-        List<List<StandsIn>> sets = new ArrayList<>();
-        sets.add(List.of());
-        sets.addAll(standingIn);
-        for (List<StandsIn> standIns : sets) {
+        for (List<StandsIn> standIns : standingIn) {
             List<StoodIn> stated = standIns.stream().map(StandsIn::stated).toList();
             if (!executables.containsKey(stated)) {
                 String harness = harnessFor(program, entries, standIns);
-                executables.put(stated, NativeArtifacts.executable(program, beside, harness,
+                executables.put(stated, NativeArtifacts.executable(object, beside, harness,
                         List.copyOf(runtime)));
             }
         }
-        return new Running(program, executables);
+        return new Running(program, executables, 0);
+    }
+
+    /**
+     * The same executables, run by processes of its own whose stack grows to {@code kib} KiB and
+     * no further: for a test whose question is how much stack a run takes, which holds its run to
+     * a limit it set rather than to whatever the machine starts a process with.
+     */
+    Running withStackOf(int kib) {
+        if (kib <= 0) {
+            throw new IllegalArgumentException("a stack of " + kib + " KiB");
+        }
+        return new Running(program, executables, kib);
+    }
+
+    /** Stops every process this started. */
+    @Override
+    public synchronized void close() {
+        closed = true;
+        serving.values().forEach(Serving::stop);
+        serving.clear();
+    }
+
+    /** The process serving {@code executable}, started where none is, or none still runs. */
+    private synchronized Serving serving(Path executable) throws IOException, InterruptedException {
+        if (closed) {
+            throw new IllegalStateException("a Running asked after its plan closed it");
+        }
+        Serving running = serving.get(executable);
+        if (running == null || !running.alive()) {
+            running = Measured.stage("start", () -> new Serving(executable, stack, this));
+            serving.put(executable, running);
+        }
+        return running;
+    }
+
+    /** Lets go of {@code dead}, which failed, so that the next question starts another. */
+    private synchronized void dropped(Path executable, Serving dead) {
+        serving.remove(executable, dead);
     }
 
     /**
@@ -420,7 +475,7 @@ final class Running {
             asked.add(words);
             answers.add(behavior.signature().answers());
         }
-        InOneScope ran = Serving.of(linked(List.of())).askInOneScope(asked);
+        InOneScope ran = serving(linked(List.of())).askInOneScope(asked);
         List<RunOutcome> outcomes = new ArrayList<>();
         List<JsonNode> written = new ArrayList<>();
         for (int at = 0; at < ran.outcomes().size(); at++) {
@@ -529,11 +584,11 @@ final class Running {
         for (int at = 0; at < inputs.size(); at++) {
             asked.add(written(inputs.get(at), takes.get(at)));
         }
-        return Measured.stage("run", () -> Serving.of(executable).ask(asked));
+        return serving(executable).ask(asked);
     }
 
     /**
-     * A harness running for as long as the tests do, asked one question at a time.
+     * A harness running for as long as the Running that started it, asked one question at a time.
      *
      * <p>One process for every question a linked program is asked, and not one each: starting a
      * process costs more than every run a row or a behavior makes, and the questions were paying it
@@ -543,43 +598,47 @@ final class Running {
      */
     private static final class Serving {
 
-        private static final Map<Path, Serving> RUNNING = new java.util.concurrent.ConcurrentHashMap<>();
-
-        static {
-            Runtime.getRuntime().addShutdownHook(new Thread(
-                    () -> RUNNING.values().forEach(it -> it.process.destroy())));
-        }
-
         private final Path executable;
+        private final Running owner;
         private final Process process;
         private final java.io.BufferedWriter asking;
         private final java.io.BufferedReader answering;
 
-        private Serving(Path executable) throws IOException {
+        /**
+         * {@code executable} serving, its stack held to {@code stack} KiB where that is not nought:
+         * the limit a process is executed under is the stack its main thread starts with.
+         */
+        private Serving(Path executable, int stack, Running owner) throws IOException {
             this.executable = executable;
-            this.process = new ProcessBuilder(executable.toString(), SERVE)
-                    .redirectErrorStream(true)
-                    .start();
+            this.owner = owner;
+            List<String> command = stack == 0 ? List.of(executable.toString(), SERVE)
+                    : List.of("/bin/sh", "-c", "ulimit -s " + stack + " && exec \"$0\" \"$1\"",
+                            executable.toString(), SERVE);
+            this.process = new ProcessBuilder(command).redirectErrorStream(true).start();
             this.asking = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
                     process.getOutputStream(), StandardCharsets.UTF_8));
             this.answering = new java.io.BufferedReader(new java.io.InputStreamReader(
                     process.getInputStream(), StandardCharsets.UTF_8));
         }
 
-        static synchronized Serving of(Path executable) throws IOException, InterruptedException {
-            Serving serving = RUNNING.get(executable);
-            if (serving == null || !serving.process.isAlive()) {
-                serving = Measured.stage("start", () -> new Serving(executable));
-                RUNNING.put(executable, serving);
-            }
-            return serving;
+        boolean alive() {
+            return process.isAlive();
+        }
+
+        void stop() {
+            process.destroy();
+        }
+
+        /** One question, recorded as the stage it is. */
+        BoundaryOutcome ask(List<String> words) throws IOException, InterruptedException {
+            return Measured.stage("ask", () -> answer(words));
         }
 
         /**
          * What one question is answered: the words of its line are the entry and what it is
          * handed, none of which holds a space.
          */
-        synchronized BoundaryOutcome ask(List<String> words) throws IOException {
+        private synchronized BoundaryOutcome answer(List<String> words) throws IOException {
             asking.write(String.join(" ", words));
             asking.newLine();
             asking.flush();
@@ -610,7 +669,13 @@ final class Running {
          * Each question asked in one scope, which is closed after the last: what each came to,
          * every answer written read again just before the scope closed, and whether it closed.
          */
-        synchronized InOneScope askInOneScope(List<List<String>> questions) throws IOException {
+        InOneScope askInOneScope(List<List<String>> questions)
+                throws IOException, InterruptedException {
+            return Measured.stage("scope", () -> answerInOneScope(questions));
+        }
+
+        private synchronized InOneScope answerInOneScope(List<List<String>> questions)
+                throws IOException {
             asking.write(OPEN);
             asking.newLine();
             asking.flush();
@@ -620,7 +685,7 @@ final class Running {
             }
             List<BoundaryOutcome> outcomes = new ArrayList<>();
             for (List<String> question : questions) {
-                outcomes.add(ask(question));
+                outcomes.add(answer(question));
             }
             asking.write(CLOSE);
             asking.newLine();
@@ -646,7 +711,7 @@ final class Running {
 
         /** The harness failing, with whatever it wrote before it did, and dropped. */
         private AssertionError failed(List<String> words, @Nullable String first) throws IOException {
-            RUNNING.remove(executable, this);
+            owner.dropped(executable, this);
             asking.close();
             StringBuilder said = new StringBuilder(first == null ? "" : first);
             for (String line = answering.readLine(); line != null; line = answering.readLine()) {
@@ -790,9 +855,9 @@ final class Running {
      * by its module, or implemented by another build, has none, and a harness declaring one
      * anyway would fail to link for it.
      */
-    private static List<Entry> entries(CheckedProgram program)
+    private static List<Entry> entries(CheckedProgram program, NativeArtifacts.Built object)
             throws IOException, InterruptedException {
-        Set<String> carried = NativeArtifacts.built(program).defined();
+        Set<String> carried = object.defined();
         List<Entry> entries = new ArrayList<>();
         for (CheckedModule module : program.modules()) {
             for (CheckedBehavior behavior : module.behaviors()) {

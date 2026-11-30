@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>Held with drivers that are scripts, since what is asked is what this side does with what a
  * driver said and not what a driver says.
  */
+@BuildsInTheTest("what the driver says when it is run")
 class WhatTheDriverSaysReachesWhoeverTheRunAnswersTest {
 
     private static final Fixture<CheckedProgram> PROGRAM = Checked.fixture("""

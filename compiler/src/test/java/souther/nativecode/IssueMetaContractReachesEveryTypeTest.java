@@ -2,8 +2,6 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
-
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -13,9 +11,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class IssueMetaContractReachesEveryTypeTest {
 
+    /** What the JVM's decoders answer, which is compiled to classes before the tests start. */
+    private static final Fixture<String> EXPECTED = Fixture.of(IssueMetaContract::expected);
+
     @Test
-    void theJvmsAnswersHoldAValueOfEveryTypeTheMetadataWrites() throws IOException {
-        assertThat(IssueMetaContract.typesIn(IssueMetaContract.expected()))
+    void theJvmsAnswersHoldAValueOfEveryTypeTheMetadataWrites() throws Exception {
+        assertThat(IssueMetaContract.typesIn(EXPECTED.get()))
                 .isEqualTo(IssueMetaContract.metaTypes());
     }
 }

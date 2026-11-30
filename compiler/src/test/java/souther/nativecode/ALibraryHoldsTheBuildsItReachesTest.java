@@ -170,6 +170,7 @@ class ALibraryHoldsTheBuildsItReachesTest {
      * module is missing before the linker is asked.
      */
     @Test
+    @BuildsInTheTest("a library the driver refuses to link")
     void aLibraryWithoutTheBuildItReachesIsRefused(@TempDir Path into) throws Exception {
         CheckedProgram program = BUILDING_BUILT.get();
         assertThatThrownBy(

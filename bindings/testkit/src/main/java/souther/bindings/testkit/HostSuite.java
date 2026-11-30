@@ -210,6 +210,11 @@ public abstract class HostSuite {
         }
     }
 
+    /** Lets go of what was built for {@code scenarios}, whose plan has finished. */
+    final void forget(java.util.Set<Scenario> scenarios) {
+        scenarios.forEach(ready::remove);
+    }
+
     /**
      * The build directory of the module the suite is a test of: where the workspace stands from one
      * run to the next, at one path, since a toolchain's cache is keyed by the paths it built from,

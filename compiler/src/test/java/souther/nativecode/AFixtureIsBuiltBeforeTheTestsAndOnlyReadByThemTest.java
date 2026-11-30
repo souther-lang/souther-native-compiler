@@ -1,6 +1,13 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
+import org.junit.platform.launcher.Launcher;
+import org.junit.platform.launcher.LauncherDiscoveryRequest;
+import org.junit.platform.launcher.core.LauncherConfig;
+import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
+import org.junit.platform.launcher.core.LauncherFactory;
+import org.junit.platform.launcher.listeners.SummaryGeneratingListener;
+import org.junit.platform.launcher.listeners.TestExecutionSummary;
 
 import java.io.IOException;
 import java.util.List;
@@ -8,14 +15,17 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass;
 
 /**
  * What a {@link Fixture} promises a test: built once for the plan, after what it is made of, and
  * read and never built by the test that asks; what failed to build reaches what was made of it
  * and nothing else; and nothing a plan was not handed, or another plan built, is answered.
  *
- * <p>Each plan here is built by the test and asked directly, so what is held is the plan and not
- * the one {@link FixturesBuilt} built for the tests running beside it.
+ * <p>Asked twice over. Of a plan this builds and asks directly, for how a plan builds; and of a
+ * plan of tests a launcher runs here with {@link FixturesBuilt}, for what JUnit's side of it does:
+ * which classes are built for, when, what each test is told, and what is let go of when the plan
+ * ends. The classes that launcher runs are below, and run by nothing else.
  */
 class AFixtureIsBuiltBeforeTheTestsAndOnlyReadByThemTest {
 
@@ -28,11 +38,11 @@ class AFixtureIsBuiltBeforeTheTestsAndOnlyReadByThemTest {
         Fixture<List<Integer>> every = Fixture.all(List.of(first, doubled, summed), it -> it);
 
         // One at a time, so that a fixture waiting on what it is made of would wait forever.
-        Fixture.Plan plan = Fixture.Plan.built(List.of(every, summed), 1);
-
-        assertThat(plan.valueOf(every)).isEqualTo(List.of(1, 2, 3));
-        assertThat(plan.valueOf(first)).as("made of, and not declared itself").isEqualTo(1);
-        assertThat(made).as("however many are made of it").hasValue(1);
+        try (Fixture.Plan plan = Fixture.Plan.built(List.of(every, summed), 1)) {
+            assertThat(plan.valueOf(every)).isEqualTo(List.of(1, 2, 3));
+            assertThat(plan.valueOf(first)).as("made of, and not declared itself").isEqualTo(1);
+            assertThat(made).as("however many are made of it").hasValue(1);
+        }
     }
 
     @Test
@@ -44,11 +54,11 @@ class AFixtureIsBuiltBeforeTheTestsAndOnlyReadByThemTest {
         Fixture<String> madeOfIt = broken.map(it -> it + " and more");
         Fixture<String> apart = Fixture.of(() -> "built");
 
-        Fixture.Plan plan = Fixture.Plan.built(List.of(madeOfIt, apart), 2);
-
-        assertThatThrownBy(() -> plan.valueOf(madeOfIt)).isSameAs(failed);
-        assertThatThrownBy(() -> plan.valueOf(broken)).isSameAs(failed);
-        assertThat(plan.valueOf(apart)).isEqualTo("built");
+        try (Fixture.Plan plan = Fixture.Plan.built(List.of(madeOfIt, apart), 2)) {
+            assertThatThrownBy(() -> plan.valueOf(madeOfIt)).isSameAs(failed);
+            assertThatThrownBy(() -> plan.valueOf(broken)).isSameAs(failed);
+            assertThat(plan.valueOf(apart)).isEqualTo("built");
+        }
     }
 
     @Test
@@ -57,39 +67,124 @@ class AFixtureIsBuiltBeforeTheTestsAndOnlyReadByThemTest {
         Fixture<Integer> declared = Fixture.of(made::incrementAndGet);
         Fixture<Integer> undeclared = Fixture.of(made::incrementAndGet);
 
-        Fixture.Plan plan = Fixture.Plan.built(List.of(declared), 1);
-
-        assertThatThrownBy(() -> plan.valueOf(undeclared))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("no static field");
-        assertThat(made).hasValue(1);
+        try (Fixture.Plan plan = Fixture.Plan.built(List.of(declared), 1)) {
+            assertThatThrownBy(() -> plan.valueOf(undeclared))
+                    .isInstanceOf(AssertionError.class)
+                    .hasMessageContaining("no static field");
+            assertThat(made).hasValue(1);
+        }
     }
 
     @Test
-    void whatOnePlanBuiltIsNotAnothers() throws Exception {
-        AtomicInteger made = new AtomicInteger();
-        Fixture<Integer> counted = Fixture.of(made::incrementAndGet);
+    void theClassesAPlanRunsAreBuiltForBeforeTheirTestsAndNoOtherIs() {
+        Declaring.MADE.set(0);
+        NotRun.MADE.set(0);
 
-        Fixture.Plan earlier = Fixture.Plan.built(List.of(counted), 1);
-        Fixture.Plan later = Fixture.Plan.built(List.of(counted), 1);
-        Fixture.Plan without = Fixture.Plan.built(List.of(), 1);
+        TestExecutionSummary ran = launched(Declaring.class);
 
-        assertThat(earlier.valueOf(counted)).isEqualTo(1);
-        assertThat(later.valueOf(counted)).isEqualTo(2);
-        assertThatThrownBy(() -> without.valueOf(counted)).isInstanceOf(AssertionError.class);
+        assertThat(ran.getTestsSucceededCount()).isEqualTo(1);
+        assertThat(Declaring.seen).as("what the test was handed, built before it ran").isEqualTo(1);
+        assertThat(NotRun.MADE).as("a class the plan does not run").hasValue(0);
     }
 
     @Test
-    void aTestThatBuildsWhatItShouldHaveDeclaredIsStoppedWhereItDoesIt() {
-        assertThatThrownBy(() -> Fixture.notInATest("a checked program"))
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("aTestThatBuildsWhatItShouldHaveDeclaredIsStoppedWhereItDoesIt")
-                .hasMessageContaining("@BuildsInTheTest");
+    void aPlanThatEndsClosesWhatItBuiltAndAnswersNoMore() {
+        launched(Declaring.class);
+
+        assertThat(Declaring.opened.closed).isTrue();
+        assertThatThrownBy(Declaring.COUNTED::get).isInstanceOf(AssertionError.class)
+                .hasMessageContaining("no plan running declares");
     }
 
     @Test
-    @BuildsInTheTest("that a test saying so may build")
-    void aTestWhosePointIsBuildingMayBuild() {
-        Fixture.notInATest("a checked program");
+    void aPlanRunAgainBuildsItsOwnAndIsHandedNothingTheLastBuilt() {
+        Declaring.MADE.set(0);
+
+        launched(Declaring.class);
+        Opened before = Declaring.opened;
+        launched(Declaring.class);
+
+        assertThat(Declaring.MADE).hasValue(2);
+        assertThat(Declaring.seen).isEqualTo(2);
+        assertThat(Declaring.opened).isNotSameAs(before);
+    }
+
+    @Test
+    void whatFailedToBuildIsToldToTheTestThatAsksAndToNoOther() {
+        TestExecutionSummary ran = launched(Failing.class);
+
+        assertThat(ran.getTestsSucceededCount()).as("the test asking what built").isEqualTo(1);
+        assertThat(ran.getFailures()).singleElement().satisfies(failure -> {
+            assertThat(failure.getTestIdentifier().getDisplayName()).isEqualTo("asksTheBroken()");
+            assertThat(failure.getException()).isInstanceOf(IOException.class)
+                    .hasMessage("refused");
+        });
+    }
+
+    /** {@code type}'s tests, run as a plan of their own with fixtures built as surefire's are. */
+    private static TestExecutionSummary launched(Class<?> type) {
+        Launcher launcher = LauncherFactory.create(LauncherConfig.builder()
+                .enableTestExecutionListenerAutoRegistration(false)
+                .addTestExecutionListeners(new FixturesBuilt())
+                .build());
+        LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
+                .selectors(selectClass(type)).build();
+        SummaryGeneratingListener summary = new SummaryGeneratingListener();
+        launcher.execute(request, summary);
+        return summary.getSummary();
+    }
+
+    /** Something a fixture holds open, which its plan closes. */
+    static final class Opened implements AutoCloseable {
+        volatile boolean closed;
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+    }
+
+    /** A class a plan runs, declaring what its one test reads. */
+    static final class Declaring {
+        static final AtomicInteger MADE = new AtomicInteger();
+        static final Fixture<Integer> COUNTED = Fixture.of(MADE::incrementAndGet);
+        static final Fixture<Opened> OPEN = Fixture.of(Opened::new);
+        static volatile Integer seen;
+        static volatile Opened opened;
+
+        @Test
+        void asks() throws Exception {
+            seen = COUNTED.get();
+            opened = OPEN.get();
+        }
+    }
+
+    /** A class no plan here runs, whose fixture is therefore never built. */
+    static final class NotRun {
+        static final AtomicInteger MADE = new AtomicInteger();
+        static final Fixture<Integer> COUNTED = Fixture.of(MADE::incrementAndGet);
+
+        @Test
+        void asks() throws Exception {
+            COUNTED.get();
+        }
+    }
+
+    /** A class one of whose fixtures fails to build. */
+    static final class Failing {
+        static final Fixture<String> BROKEN = Fixture.of(() -> {
+            throw new IOException("refused");
+        });
+        static final Fixture<String> APART = Fixture.of(() -> "built");
+
+        @Test
+        void asksTheBroken() throws Exception {
+            BROKEN.get();
+        }
+
+        @Test
+        void asksWhatBuilt() throws Exception {
+            assertThat(APART.get()).isEqualTo("built");
+        }
     }
 }

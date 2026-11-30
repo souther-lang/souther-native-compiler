@@ -2,8 +2,6 @@ package souther.nativecode;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.Execution;
-import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
@@ -45,12 +43,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * directory. What a release does with a property naming a driver, and that a command leaves no
  * copy of a jar in the temporary directory, are asked by a class that runs alone and serves through
  * the helpers here.
- *
- * <p>Its tests at once as well: each serves from a server of its own into a directory of its own,
- * and what they share is built before any of them runs. One after another, they were the longest
- * class of the run.
  */
-@Execution(ExecutionMode.CONCURRENT)
+@BuildsInTheTest("what the command does, which builds what it is run on")
 class TheCommandFetchesWhatItNeedsOnFirstUseTest {
 
     static final String VERSION = "1.2.3";

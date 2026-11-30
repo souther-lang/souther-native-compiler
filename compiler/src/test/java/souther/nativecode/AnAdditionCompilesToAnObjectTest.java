@@ -29,6 +29,7 @@ class AnAdditionCompilesToAnObjectTest {
                 """);
 
     @Test
+    @BuildsInTheTest("what the driver hands back for a program")
     void aCheckedProgramCrossesToTheDriverAndAnObjectComesBack() throws Exception {
         byte[] object = NativeCompiler.compile(ADDING.get());
 

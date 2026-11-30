@@ -8,14 +8,16 @@ import souther.compiler.program.CheckedModule;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * A helper whose last act is to call itself, run as a loop and not as a call.
  *
  * <p>What is asked is how deep a recursion can go and still answer, and a call that takes a frame
- * a step answers only as deep as the stack lets it. The depths here are ones a frame a step does
- * not reach: ten million steps, and a fold over a list of over a million elements, which is what
- * {@code List.fold} is written as (ADR-0051).
+ * a step answers only as deep as the stack lets it. So the stack is the test's to say: every run
+ * here is of a process whose stack grows to {@link #STACK} KiB and no further, whatever the
+ * machine would start one with, and the depths are ones a frame a step does not reach in it. That
+ * it does not is asked too: a call that is not last ends the run at the same depth.
  */
 class AHelperCallingItselfLastRunsInOneFrameTest {
 
@@ -78,8 +80,14 @@ class AHelperCallingItselfLastRunsInOneFrameTest {
 
     private static final Fixture<Running> SOURCE_BUILT = Running.fixture(SOURCE);
 
+    /** The stack every run here grows to, in KiB. */
+    private static final int STACK = 256;
+
+    private static final Fixture<Running> HELD_TO_THE_STACK =
+            SOURCE_BUILT.map(it -> it.withStackOf(STACK));
+
     private static RunOutcome run(String name, long argument) throws Exception {
-        Running running = SOURCE_BUILT.get();
+        Running running = HELD_TO_THE_STACK.get();
         CheckedModule module = running.program().modules().getFirst();
         CheckedBehavior behavior = module.behaviors().stream()
                 .filter(it -> it.name().name().equals(name))
@@ -95,15 +103,26 @@ class AHelperCallingItselfLastRunsInOneFrameTest {
 
     /**
      * How deep a recursion has to go for a call that took a frame each time to end the run: a
-     * frame is at least its return address and the caller's frame pointer, sixteen bytes, and the
-     * 8 MiB a process's stack is by default on the hosts these tests run on holds 524,288 of them.
-     * A million is past that whatever the frame is, and no deeper than it has to be.
+     * frame is at least its return address and the caller's frame pointer, sixteen bytes, and
+     * {@link #STACK} KiB holds 16,384 of them. A hundred thousand is past that whatever the frame
+     * is.
      */
-    private static final long PAST_THE_STACK = 1_000_000;
+    private static final long PAST_THE_STACK = 100_000;
 
     @Test
-    void aRecursionAMillionDeepAnswers() throws Exception {
+    void aRecursionPastWhatTheStackHoldsAnswers() throws Exception {
         assertThat(run("counted", PAST_THE_STACK)).isEqualTo(answered(PAST_THE_STACK));
+    }
+
+    /**
+     * The stack is held to what this says: a helper whose call is not its last act takes a frame
+     * a step, and at the depth every other test here answers from, it ends the run.
+     */
+    @Test
+    void aCallThatIsNotLastAtTheSameDepthEndsTheRun() {
+        assertThatThrownBy(() -> run("notLast", PAST_THE_STACK))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("the harness itself failed");
     }
 
     /**

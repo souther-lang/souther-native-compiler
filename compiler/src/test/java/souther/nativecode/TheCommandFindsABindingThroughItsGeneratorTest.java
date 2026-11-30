@@ -31,6 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>Alone, since what a generator was asked is a system property, and so is the jar the command
  * finds for a binding: another class running beside this one would see them change.
  */
+@BuildsInTheTest("what the command does, which builds what it is run on")
 @Isolated
 class TheCommandFindsABindingThroughItsGeneratorTest {
 

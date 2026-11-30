@@ -94,6 +94,7 @@ class WhatThisBackendDoesNotWriteYetTest {
 
     /** What the driver has no lowering for arrives as that, and not as a document it could not read. */
     @Test
+    @BuildsInTheTest("what the driver refuses")
     void theDriverSaysItIsOneThisBackendHasNotGotRoundTo() {
         assertThatThrownBy(() -> NativeCompiler.driven(COMPARING_NOTHING))
                 .isInstanceOf(NotLowered.class)

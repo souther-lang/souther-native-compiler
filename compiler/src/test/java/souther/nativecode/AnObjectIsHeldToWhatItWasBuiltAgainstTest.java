@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * record, for every kind of declaration and copy, and that the link holds the objects handed over
  * as well as the one built.
  */
+@BuildsInTheTest("what a link of objects built against each other is held to")
 class AnObjectIsHeldToWhatItWasBuiltAgainstTest {
 
     private static final String LOOKUP = """
@@ -166,7 +167,7 @@ class AnObjectIsHeldToWhatItWasBuiltAgainstTest {
 
         // Linking says nothing of a declaration the program did not carry: each kind is among what
         // it was built against, the composition as one.
-        String document = NativeArtifacts.document(program);
+        String document = souther.nativecode.transport.ProgramWriter.written(program);
         assertThat(document).contains(
                 "{\"module\":\"lib.rules\",\"name\":\"staged\",\"is\":\"elsewhere\","
                         + "\"parameters\":{\"positional\":",

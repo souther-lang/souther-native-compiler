@@ -93,6 +93,7 @@ class ACartsCapacityIsAnsweredByItsOwnRuleTest {
     private static final Fixture<Running> FITTING_BUILT = Running.fixture(FITTING);
 
     @Test
+    @BuildsInTheTest("that the model compiles as it is written")
     void addingAnItemCompilesAsTheModelWritesIt() throws Exception {
         assertThat(NativeCompiler.compile(CART_CHECKED.get())).isNotEmpty();
     }

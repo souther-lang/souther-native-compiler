@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * else's by its coordinate and digest or its path; what the standard generators write is held to the
  * launcher's tests, which run their jars.
  */
+@BuildsInTheTest("what the command does, which builds what it is run on")
 class TheCommandLineBuildsALibraryAndItsBindingTest {
 
     private static final String MONEY = """

@@ -1,19 +1,18 @@
 package souther.nativecode;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,13 +29,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  * about to run, and everything those are built from, before the first of them starts.
  *
  * <p>What one is built from is said when it is declared and not found out while it builds: {@link
- * #map} and {@link #combine} make one of others, and what making it is handed is their values. A
- * fixture is never made of one it could only reach by asking for it, so nothing waits on another
- * while it is being built, and none can be built of itself.
+ * #map}, {@link #combine} and {@link #all} make one of others, and what making it is handed is their
+ * values. A fixture is never made of one it could only reach by asking for it, so nothing waits on
+ * another while it is being built, and none can be built of itself.
  *
- * <p>{@link #get} builds nothing and waits for nothing: it is what was built for this plan, or what
- * kept it from being built, thrown to the test asking, or a refusal where nothing declared it. A
- * test whose point is the building does that itself and says so ({@link BuildsInTheTest}).
+ * <p>{@link #get} builds nothing and waits for nothing: it is what the plan running built, or what
+ * kept it from being built, thrown to the test asking, or a refusal where no plan running declared
+ * it. A test whose point is the building does that itself and says so ({@link BuildsInTheTest}),
+ * which {@link EveryTestBuildsOnlyWhatItAsksOfTest} holds every test to.
  *
  * <p>Nothing here knows what is built. What a program, an object or a run is, and what each is
  * built of, are said by {@link Checked}, {@link NativeArtifacts} and {@link Running}.
@@ -97,88 +97,96 @@ public final class Fixture<T> {
     }
 
     /**
-     * What was built for the plan running, or what kept it from being built, thrown as it was
-     * thrown. Neither builds nor waits.
+     * What the plan running that declared this built, or what kept it from being built, thrown as
+     * it was thrown. Neither builds nor waits.
      */
     @SuppressWarnings("unchecked")
     public T get() throws Exception {
-        Plan plan = Plan.running;
-        if (plan == null) {
-            throw new AssertionError("no plan is running, so nothing was built for one");
-        }
-        return (T) plan.valueOf(this);
+        return (T) Plan.holding(this).valueOf(this);
     }
 
     /**
-     * A directory of its own for a fixture to build into, removed when the JVM stops: what a
-     * fixture builds is the plan's, and no test owns it to clean it up.
+     * How many times {@code what} was counted while the plan running that declared {@code in} was
+     * building: for a test holding a build to happening once, however many fixtures ask for it.
+     * What a plan counted is its own, and starts at nought.
      */
-    public static Path directory(String name) throws IOException {
-        return Files.createDirectory(
-                Directories.ROOT.resolve(name + "-" + Directories.NUMBER.getAndIncrement()));
+    public static int counted(Fixture<?> in, String what) {
+        return Plan.holding(in).counted(what);
     }
 
-    /** Where {@link #directory} makes them, made once and removed with all it holds. */
-    private static final class Directories {
-
-        static final AtomicInteger NUMBER =
-                new AtomicInteger();
-
-        static final Path ROOT = root();
-
-        private static Path root() {
-            try {
-                Path root = Files.createTempDirectory("souther-fixtures");
-                Runtime.getRuntime().addShutdownHook(new Thread(() -> removed(root)));
-                return root;
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
+    /**
+     * Counts {@code what} once for the plan building on this thread, and for nothing where no plan
+     * is building on it: a test that builds for itself is asking about that build, and counts it
+     * itself if it needs to.
+     */
+    static void count(String what) {
+        Plan plan = Plan.BUILDING.get();
+        if (plan != null) {
+            plan.counts.computeIfAbsent(what, it -> new AtomicInteger()).incrementAndGet();
         }
+    }
 
-        private static void removed(Path root) {
-            try (var walked = Files.walk(root)) {
-                for (Path each : walked.sorted(Comparator.reverseOrder())
-                        .toList()) {
-                    Files.deleteIfExists(each);
-                }
-            } catch (IOException e) {
-                // Left for the operating system's own temporary cleanup.
-            }
+    /**
+     * A directory of its own for a fixture to build into, which the plan building it removes when
+     * it ends: what a fixture builds is the plan's, and no test owns it to clean it up. Refused
+     * anywhere but while a plan builds.
+     */
+    public static Path directory(String name) throws IOException {
+        Plan plan = Plan.BUILDING.get();
+        if (plan == null) {
+            throw new IllegalStateException("a fixture's directory is made while a plan builds,"
+                    + " and is the plan's; a test that builds for itself has a @TempDir");
         }
+        return Files.createDirectory(
+                plan.directory().resolve(name + "-" + plan.directories.getAndIncrement()));
     }
 
     /**
      * What one plan built: every fixture it was handed and every one those are made of, each once,
-     * and each after what it is made of. A value or a failure of one plan is never another's.
+     * and each after what it is made of; what it counted while it built; and the directory it
+     * built into. All of it is the plan's, and none of it another's: a plan that ends closes every
+     * value it made that holds something open, and removes its directory.
+     *
+     * <p>Plans run beside each other where each declares fixtures of its own, as a plan a test
+     * launches for itself does. A fixture two plans running declare is asked of neither, rather
+     * than of whichever happened to be found.
      */
-    static final class Plan {
+    static final class Plan implements AutoCloseable {
 
-        /** The plan the tests running now ask, set by {@link FixturesBuilt} for as long as it runs. */
-        static volatile Plan running;
+        /** Every plan whose tests are running, which {@link Fixture#get} asks. */
+        private static final Set<Plan> RUNNING = ConcurrentHashMap.newKeySet();
 
-        private final Map<Fixture<?>, CompletableFuture<Object>> built;
+        /** The plan building on a thread of its own pool, and on no other thread. */
+        private static final ThreadLocal<Plan> BUILDING = new ThreadLocal<>();
 
-        private Plan(Map<Fixture<?>, CompletableFuture<Object>> built) {
-            this.built = built;
-        }
+        private final Map<Fixture<?>, CompletableFuture<Object>> built = new IdentityHashMap<>();
+        private final List<Fixture<?>> order = new ArrayList<>();
+        private final Map<String, AtomicInteger> counts = new ConcurrentHashMap<>();
+        private final AtomicInteger directories = new AtomicInteger();
+        private volatile Path directory;
+
+        private Plan() {}
 
         /**
          * {@code declared} and everything it is made of, built at most {@code parallelism} at a
-         * time, and finished by the time this answers.
+         * time, and finished by the time this answers. Not yet asked by any test: {@link #run}
+         * makes it so.
          */
         static Plan built(Collection<Fixture<?>> declared, int parallelism) {
-            Map<Fixture<?>, CompletableFuture<Object>> built = new IdentityHashMap<>();
+            Plan plan = new Plan();
             ExecutorService pool = Executors.newFixedThreadPool(parallelism, work -> {
-                Thread thread = new Thread(work, "fixture");
+                Thread thread = new Thread(() -> {
+                    BUILDING.set(plan);
+                    work.run();
+                }, "fixture");
                 thread.setDaemon(true);
                 return thread;
             });
             try {
                 for (Fixture<?> fixture : declared) {
-                    started(fixture, built, pool);
+                    plan.started(fixture, pool);
                 }
-                for (CompletableFuture<Object> each : built.values()) {
+                for (CompletableFuture<Object> each : plan.built.values()) {
                     try {
                         each.join();
                     } catch (CompletionException kept) {
@@ -188,23 +196,27 @@ public final class Fixture<T> {
             } finally {
                 pool.shutdown();
             }
-            return new Plan(built);
+            return plan;
+        }
+
+        /** This plan, asked by the tests running from now until it is closed. */
+        Plan run() {
+            RUNNING.add(this);
+            return this;
         }
 
         /**
          * {@code fixture} started once what it is made of is built. A fixture is only ever made of
          * ones that existed before it, so walking down what it needs ends.
          */
-        private static CompletableFuture<Object> started(
-                Fixture<?> fixture, Map<Fixture<?>, CompletableFuture<Object>> built,
-                ExecutorService pool) {
+        private CompletableFuture<Object> started(Fixture<?> fixture, ExecutorService pool) {
             CompletableFuture<Object> already = built.get(fixture);
             if (already != null) {
                 return already;
             }
             List<CompletableFuture<Object>> needs = new ArrayList<>();
             for (Fixture<?> need : fixture.needs) {
-                needs.add(started(need, built, pool));
+                needs.add(started(need, pool));
             }
             CompletableFuture<Object> made = CompletableFuture
                     .allOf(needs.toArray(CompletableFuture[]::new))
@@ -220,7 +232,22 @@ public final class Fixture<T> {
                         }
                     }, pool);
             built.put(fixture, made);
+            order.add(fixture);
             return made;
+        }
+
+        /** The one plan running that declares {@code fixture}, or a refusal saying why there is none. */
+        private static Plan holding(Fixture<?> fixture) {
+            List<Plan> holding = RUNNING.stream().filter(it -> it.built.containsKey(fixture))
+                    .toList();
+            if (holding.size() == 1) {
+                return holding.getFirst();
+            }
+            throw new AssertionError(holding.isEmpty()
+                    ? "a fixture no plan running declares, in a static field of a class it runs or"
+                            + " in one such a fixture is made of"
+                    : "a fixture " + holding.size() + " plans running declare, so that neither is"
+                            + " the one asked");
         }
 
         Object valueOf(Fixture<?> fixture) throws Exception {
@@ -247,27 +274,52 @@ public final class Fixture<T> {
                 }
             }
         }
-    }
 
-    /**
-     * Refuses to build {@code what} where a test of this module is running that does not say its
-     * point is the building ({@link BuildsInTheTest}). Called by everything here that builds, so a
-     * test that builds what it should have declared fails where it does it, rather than going on
-     * paying for it.
-     */
-    static void notInATest(String what) {
-        Deque<Underway> underway = UNDERWAY.get();
-        Underway innermost = underway.peek();
-        if (innermost != null && !innermost.building()) {
-            throw new AssertionError(innermost.name() + " builds " + what + " while it runs:"
-                    + " declare it as a static Fixture of its class, or mark the test"
-                    + " @BuildsInTheTest where building it is the test's point");
+        int counted(String what) {
+            AtomicInteger count = counts.get(what);
+            return count == null ? 0 : count.get();
+        }
+
+        private synchronized Path directory() throws IOException {
+            if (directory == null) {
+                directory = Files.createTempDirectory("souther-fixtures");
+            }
+            return directory;
+        }
+
+        /**
+         * Asked by no test from here on: every value it made that holds something open is closed,
+         * the last made first, and its directory removed. What failed to close is said, after
+         * everything else has been closed.
+         */
+        @Override
+        public void close() throws IOException {
+            RUNNING.remove(this);
+            List<Throwable> unclosed = new ArrayList<>();
+            for (Fixture<?> fixture : order.reversed()) {
+                CompletableFuture<Object> made = built.get(fixture);
+                if (made.isDone() && !made.isCompletedExceptionally()
+                        && made.join() instanceof AutoCloseable open) {
+                    try {
+                        open.close();
+                    } catch (Exception e) {
+                        unclosed.add(e);
+                    }
+                }
+            }
+            Path held = directory;
+            if (held != null) {
+                try (var walked = Files.walk(held)) {
+                    for (Path each : walked.sorted(Comparator.reverseOrder()).toList()) {
+                        Files.deleteIfExists(each);
+                    }
+                }
+            }
+            if (!unclosed.isEmpty()) {
+                IOException said = new IOException("values a plan made that did not close");
+                unclosed.forEach(said::addSuppressed);
+                throw said;
+            }
         }
     }
-
-    /** What is running on a thread of the plan: a test or a class, and whether it may build. */
-    record Underway(String name, boolean building) {}
-
-    /** Kept by {@link FixturesBuilt} as a class or a test starts and finishes on this thread. */
-    static final ThreadLocal<Deque<Underway>> UNDERWAY = ThreadLocal.withInitial(ArrayDeque::new);
 }
