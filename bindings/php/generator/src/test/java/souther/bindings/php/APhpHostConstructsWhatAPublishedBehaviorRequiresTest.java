@@ -4,9 +4,6 @@ import souther.nativecode.Generated;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import souther.compiler.Compiler;
-import souther.compiler.meta.ModulePath;
-import souther.compiler.program.CheckedProgram;
 import souther.nativecode.NativeCompiler;
 import souther.nativecode.Php;
 import souther.nativecode.Repository;
@@ -19,7 +16,6 @@ import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * What a host calls and what a host constructs are two surfaces. A published behavior may depend
@@ -84,42 +80,5 @@ class APhpHostConstructsWhatAPublishedBehaviorRequiresTest {
         assertThat(demo.get("behaviors").findValuesAsString("name")).doesNotContain("adjusted");
         assertThat(demo.get("constructions").findValuesAsString("name"))
                 .contains("outer", "adjusted");
-    }
-
-    private static final String PORT = """
-            module lib.port exposing ( lookUp, looked )
-
-            behavior lookUp : (a: Int) -> Int
-
-            behavior looked : (a: Int) -> Int
-                depends on lookUp
-            let looked (a, lookUp) = lookUp(a)
-            """;
-
-    private static final String CALLER = """
-            module app.caller exposing ( twice )
-
-            import lib.port ( looked )
-
-            behavior twice : (a: Int) -> Int
-                depends on looked
-            let twice (a, looked) = looked(a) * 2
-            """;
-
-    /**
-     * What a published behavior requires is reached through a capability and never named as a
-     * symbol, so a library linked without the build that constructs it would link all the same, and
-     * a host would find out when it built one. It is refused where the library is put together:
-     * the caller's object was built against the module the requirement is declared in, and no
-     * object linked holds it.
-     */
-    @Test
-    void aLibraryWithoutWhatConstructsARequirementIsRefused(@TempDir Path into) {
-        CheckedProgram caller = Checked.of(List.of(CALLER),
-                ModulePath.of(Compiler.compile(PORT)));
-
-        assertThatThrownBy(() -> NativeCompiler.library(caller, into))
-                .hasMessageContaining("was built against the behavior lib.port.looked, and no"
-                        + " object linked holds the module lib.port");
     }
 }

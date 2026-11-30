@@ -3,32 +3,27 @@ package souther.nativecode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.compiler.Compiler;
+import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.program.CheckedProgram;
 
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * An object linked with another build's is held to what it was built against of that build
- * (issue #172).
+ * (issue #172), from the documents the checker writes to the link the driver makes.
  *
- * <p>A program reads another build's modules off the path and is linked with that build's object.
- * The object may be of another form of those modules than the path was: rebuilt alone after a
- * change. Both are of one ABI generation, and the symbols resolve or not by nothing a change to a
- * declaration says, so a link of the two runs against declarations it was not compiled for. Each
- * object records what it offers and what it was built against, declaration by declaration, and the
- * link is refused where the two disagree.
- *
- * <p>Refused exactly where code generated against one form is wrong against the other, and linked
- * where it is not: a body, a clause's condition or a parameter's name changed is the other build
- * running other code under the same linkage, and refusing it would ask every build reaching a
- * module to be rebuilt whenever the module is. What this build copied of the other — a constant
- * folded in, a helper inlined, the clauses of a type spread into one of its own — is code of the
- * other build's compiled into this one, and is held as the checker recorded it.
+ * <p>Which facts are recorded and how two records are held to each other is the driver's
+ * (`linkage`), tested there over documents written for the purpose. What only a real compile shows
+ * is here: that a declaration written by its own build and by a build reaching it projects to one
+ * record, for every kind of declaration and copy, and that the link holds the objects handed over
+ * as well as the one built.
  */
 class AnObjectIsHeldToWhatItWasBuiltAgainstTest {
 
@@ -48,8 +43,9 @@ class AnObjectIsHeldToWhatItWasBuiltAgainstTest {
             """;
 
     /**
-     * The case the issue names: an `ensures` added and the module rebuilt alone. The caller holds
-     * an answer a host gives to it, so the caller built before holds nothing.
+     * The case the issue names: an `ensures` added to a behavior a host implements, and the module
+     * rebuilt alone. The caller holds an answer a host gives to it, so the caller built before
+     * holds nothing.
      */
     @Test
     void aCallerBuiltBeforeAnEnsuresWasAddedIsRefused(@TempDir Path into) {
@@ -66,171 +62,74 @@ class AnObjectIsHeldToWhatItWasBuiltAgainstTest {
                 .hasMessageContaining("answer held by: built against nothing, offered who calls");
     }
 
-    @Test
-    void aCallerLinkedWithTheBuildItWasBuiltAgainstLinks(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = linked(LOOKUP, LOOKUP, CALCULATING, into);
-
-        assertThat(library.library()).exists();
-    }
-
     /**
-     * What the other build's code does is that build's: a body, a clause's condition and a
-     * parameter's name are not what a call into it is generated from.
+     * Every kind of declaration and copy reached, in a build changed only where nothing generated
+     * elsewhere reads it: a body, a clause's condition, a parameter's name, a helper nothing
+     * copied. Linking at all says that each declaration projects alike from the build that owns it
+     * and the build that reaches it; refused, the message says which did not.
      */
     @Test
-    void aBodyAClausesConditionOrAParametersNameChangedLinks(@TempDir Path into)
-            throws Exception {
+    void aBuildChangedOnlyWhereNothingElsewhereReadsItLinks(@TempDir Path into) throws Exception {
         String before = """
-                module lib.rates exposing ( Rate, twice )
+                module lib.rules exposing ( Rate, Customer, Shape, Round, Square, Priced, made,
+                                            twice, threshold, doubled, unused )
 
                 data Rate = Int
                     invariant notNegative = value >= 0
-
-                behavior twice : (a: Int) -> Int
-                    ensures doubled = value >= a
-                let twice (a) = a * 2
-                """;
-        String after = """
-                module lib.rates exposing ( Rate, twice )
-
-                data Rate = Int
-                    invariant notNegative = value >= 1
-
-                behavior twice : (b: Int) -> Int
-                    ensures doubled = value >= b + 0
-                let twice (b) = b + b
-                """;
-        String reaching = """
-                module app.uses exposing ( counted )
-                import lib.rates ( Rate, twice )
-
-                behavior counted : (base: Int) -> Rate
-                let counted (base) = Rate(twice(base))
-                """;
-
-        assertThat(linked(before, after, reaching, into).library()).exists();
-    }
-
-    /** Where a field sits is what reading one is generated from. */
-    @Test
-    void aTypeWhoseFieldsMovedIsRefused(@TempDir Path into) {
-        String before = """
-                module lib.customer exposing ( Customer )
-
                 data Customer = { id: Int, name: String }
-                """;
-        String after = """
-                module lib.customer exposing ( Customer )
-
-                data Customer = { name: String, id: Int }
-                """;
-        String reaching = """
-                module app.reads exposing ( idOf )
-                import lib.customer ( Customer )
-
-                behavior idOf : (c: Customer) -> Int
-                let idOf (c) = c.id
-                """;
-
-        assertThatThrownBy(() -> linked(before, after, reaching, into))
-                .hasMessageContaining("another form of the type lib.customer.Customer")
-                .hasMessageContaining("fields: built against (id: Int, name: String),"
-                        + " offered (name: String, id: Int)");
-    }
-
-    /** Which cases a sum has is what a fork on one is generated from. */
-    @Test
-    void aSumGivenAnotherCaseIsRefused(@TempDir Path into) {
-        String before = """
-                module lib.shapes exposing ( Shape, Round, Square, made )
-
                 data Round = { across: Int }
                 data Square = { side: Int }
                 data Shape = Round | Square
+                data Priced = { price: Int }
+                    invariant priced = price >= 0
+
+                let threshold = 100
+                let doubled (n: Int) : Int = n * 2
+                let unused (n: Int) : Int = n + 1
 
                 behavior made : (n: Int) -> Shape
                 let made (n) = if n > 0 then Round { across = n } else Square { side = n }
-                """;
-        String after = """
-                module lib.shapes exposing ( Shape, Round, Square, Flat, made )
 
-                data Round = { across: Int }
-                data Square = { side: Int }
-                data Flat
-                data Shape = Round | Square | Flat
-
-                behavior made : (n: Int) -> Shape
-                let made (n) = if n > 0 then Round { across = n } else Flat
+                behavior twice : (a: Int) -> Int
+                    ensures grows = value >= a
+                let twice (a) = a * 2
                 """;
+        String after = before
+                .replace("invariant notNegative = value >= 0", "invariant notNegative = value >= 1")
+                .replace("let unused (n: Int) : Int = n + 1", "let unused (n: Int) : Int = n + 2")
+                .replace("else Square { side = n }", "else Square { side = n + 1 }")
+                .replace("""
+                        behavior twice : (a: Int) -> Int
+                            ensures grows = value >= a
+                        let twice (a) = a * 2""", """
+                        behavior twice : (b: Int) -> Int
+                            ensures grows = value >= b + 0
+                        let twice (b) = b + b""");
+        assertThat(after).as("every change was made")
+                .contains("value >= 1", "n + 2", "side = n + 1", "b + b");
         String reaching = """
-                module app.forks exposing ( sized )
-                import lib.shapes ( Shape, Round, Square, made )
+                module app.uses exposing ( Order, counted, idOf, sized, judged )
+                import lib.rules ( Rate, Customer, Shape, Round, Square, Priced, made, twice,
+                                   threshold, doubled )
+
+                data Order = { ...Priced, count: Int }
+
+                behavior counted : (base: Int) -> Rate
+                let counted (base) = Rate(twice(base))
+
+                behavior idOf : (c: Customer) -> Int
+                let idOf (c) = c.id
 
                 behavior sized : (n: Int) -> Int
                 let sized (n) = match made(n) with
                     | Round as r -> r.across
                     | Square as q -> q.side
+
+                behavior judged : (n: Int) -> Bool
+                let judged (n) = doubled(n) >= threshold
                 """;
 
-        assertThatThrownBy(() -> linked(before, after, reaching, into))
-                .hasMessageContaining("another form of the type lib.shapes.Shape");
-    }
-
-    private static final String RULES = """
-            module lib.rules exposing ( threshold, doubled, unused, Priced )
-
-            let threshold = 100
-
-            let doubled (n: Int) : Int = n * 2
-
-            let unused (n: Int) : Int = n + 1
-
-            data Priced = { price: Int }
-                invariant priced = price >= 0
-            """;
-
-    private static final String COPYING = """
-            module app.judges exposing ( Order, judged )
-            import lib.rules ( threshold, doubled, Priced )
-
-            data Order = { ...Priced, count: Int }
-
-            behavior judged : (n: Int) -> Bool
-            let judged (n) = doubled(n) >= threshold
-            """;
-
-    /**
-     * A constant is folded into what reads it: the code built against it holds the value it had,
-     * and no call reaches the other object to ask again.
-     */
-    @Test
-    void aCopiedConstantChangedIsRefused(@TempDir Path into) {
-        assertThatThrownBy(() -> linked(RULES,
-                RULES.replace("let threshold = 100", "let threshold = 50"), COPYING, into))
-                .hasMessageContaining("another form of the copy of the value lib.rules.threshold");
-    }
-
-    /** A helper is inlined where it is called, so the body built against it is the old one. */
-    @Test
-    void anInlinedHelperChangedIsRefused(@TempDir Path into) {
-        assertThatThrownBy(() -> linked(RULES,
-                RULES.replace("= n * 2", "= n * 3"), COPYING, into))
-                .hasMessageContaining("another form of the copy of the helper lib.rules.doubled");
-    }
-
-    /** A type spread into one of this build's checks the clauses it spread, where it is built. */
-    @Test
-    void theClausesOfASpreadTypeChangedAreRefused(@TempDir Path into) {
-        assertThatThrownBy(() -> linked(RULES,
-                RULES.replace("price >= 0", "price >= 1"), COPYING, into))
-                .hasMessageContaining("another form of the copy of the clauses of lib.rules.Priced");
-    }
-
-    /** What nothing here copied is the other build's to change. */
-    @Test
-    void aHelperNothingCopiedChangedLinks(@TempDir Path into) throws Exception {
-        assertThat(linked(RULES, RULES.replace("= n + 1", "= n + 2"), COPYING, into).library())
-                .exists();
+        assertThat(linked(before, after, reaching, into).library()).exists();
     }
 
     /**
@@ -269,10 +168,12 @@ class AnObjectIsHeldToWhatItWasBuiltAgainstTest {
         // The middle build was built against the first form of the base, and the top against the
         // middle; the base was then rebuilt alone. The top reaches nothing of the base itself, so
         // only what the middle's object was built against can say the two disagree.
-        byte[] middleObject = object(middle, ModulePath.of(Compiler.compileModules(List.of(base))));
+        Map<String, ClassFileImage> baseClasses = Compiler.compile(base);
+        Map<String, ClassFileImage> onThePath = new HashMap<>(baseClasses);
+        onThePath.putAll(Compiler.compileModules(List.of(middle), ModulePath.of(baseClasses)));
+        byte[] middleObject = object(middle, ModulePath.of(baseClasses));
         byte[] baseObject = object(rebuilt, null);
-        CheckedProgram program = Checked.of(List.of(top),
-                ModulePath.of(Compiler.compileModules(List.of(base, middle))));
+        CheckedProgram program = Checked.of(List.of(top), ModulePath.of(onThePath));
 
         assertThatThrownBy(() -> NativeCompiler.library(program,
                         List.of(middleObject, baseObject), into))

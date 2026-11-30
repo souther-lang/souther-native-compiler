@@ -727,4 +727,183 @@ mod tests {
             })
         );
     }
+
+    /// What the object of the one module `module` offers and assumed, read off a document of
+    /// `declarations`, `behaviors` and `copies` alone.
+    fn projected(module: &str, declarations: &str, behaviors: &str, copies: &str) -> Contract {
+        let document = format!(
+            r#"{{"transport":{},"declarations":[{declarations}],"behaviors":[{behaviors}],"modules":[{{"name":"{module}","publishes":[],"helpers":[],"values":[],"entries":[],"definitions":[],"examples":[],"unreproducible":[],"copies":{copies}}}]}}"#,
+            crate::transport::TRANSPORT_VERSION
+        );
+        let program = Program::read(&document).expect("the document reads");
+        Contract::of(&program, &BTreeMap::new())
+    }
+
+    const NO_COPIES: &str = r#"{"provides":[],"requires":[]}"#;
+
+    /// `lib.Customer` with `fields`, as its own build and as a build reaching it write it.
+    fn customer(by: &str, fields: &[(&str, &str)]) -> String {
+        let fields: Vec<String> = fields
+            .iter()
+            .enumerate()
+            .map(|(at, (name, scalar))| {
+                format!(
+                    r#"{{"name":"{name}","binding":{at},"codec":{{"is":"scalar","scalar":"{scalar}"}}}}"#
+                )
+            })
+            .collect();
+        let clauses = if by == "amodule" {
+            r#""invariants":[]"#
+        } else {
+            r#""headers":[]"#
+        };
+        format!(
+            r#"{{"module":"lib","name":"Customer","by":"{by}","is":"product","fields":[{}],{clauses}}}"#,
+            fields.join(",")
+        )
+    }
+
+    /// `lib.lookup`, taking `parameter` and answering what `ensures` says of it.
+    fn lookup_target(is: &str, parameter: &str, ensures: &str) -> String {
+        format!(
+            r#"{{"module":"lib","name":"lookup","is":"{is}","parameters":{{"named":[{{"name":"{parameter}","input":{{"is":"scalar","scalar":"INT"}}}}]}},"output":{{"is":"scalar","scalar":"INT"}},"ensures":{ensures},"requirements":[]}}"#
+        )
+    }
+
+    /// What `lib.o` offers, held against what `app.o` was built against.
+    fn holding(lib: Contract, app: Contract) -> Result<()> {
+        agree(&[
+            Linked {
+                named: "app.o",
+                contract: &app,
+            },
+            Linked {
+                named: "lib.o",
+                contract: &lib,
+            },
+        ])
+    }
+
+    #[test]
+    fn a_type_read_by_its_own_build_and_by_another_agrees() {
+        let fields = [("id", "INT"), ("name", "STRING")];
+        let lib = projected("lib", &customer("amodule", &fields), "", NO_COPIES);
+        let app = projected("app", &customer("onthepath", &fields), "", NO_COPIES);
+        holding(lib, app).expect("one declaration, read from its two sides");
+    }
+
+    #[test]
+    fn a_type_whose_fields_moved_is_refused() {
+        let lib = projected(
+            "lib",
+            &customer("amodule", &[("name", "STRING"), ("id", "INT")]),
+            "",
+            NO_COPIES,
+        );
+        let app = projected(
+            "app",
+            &customer("onthepath", &[("id", "INT"), ("name", "STRING")]),
+            "",
+            NO_COPIES,
+        );
+        let refused = holding(lib, app).expect_err("the fields moved");
+        assert!(
+            refused.to_string().contains(
+                "fields: built against (id: Int, name: String), offered (name: String, id: Int)"
+            ),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_sum_given_another_case_is_refused() {
+        let sum = |by: &str, cases: &str| {
+            format!(
+                r#"{{"module":"lib","name":"Shape","by":"{by}","is":"sum","cases":[{cases}],"form":{{"is":"enumeration"}}}}"#
+            )
+        };
+        let round = r#"{"is":"primitive","prim":"INT"}"#;
+        let flat = r#"{"is":"primitive","prim":"STRING"}"#;
+        let lib = projected(
+            "lib",
+            &sum("amodule", &format!("{round},{flat}")),
+            "",
+            NO_COPIES,
+        );
+        let app = projected("app", &sum("onthepath", round), "", NO_COPIES);
+        let refused = holding(lib, app).expect_err("a case was added");
+        assert!(
+            refused
+                .to_string()
+                .contains("cases: built against (Int), offered (Int, String)"),
+            "{refused}"
+        );
+    }
+
+    /// Where an answer is held, as its own build and another write it, and not what holds it or
+    /// what the parameter is called.
+    #[test]
+    fn a_behavior_agrees_by_where_its_answer_is_held_and_not_by_names() {
+        let callee = r#"{"at":"callee","contract":{"parameters":["n"],"rules":[]}}"#;
+        let lib = projected("lib", "", &lookup_target("body", "n", callee), NO_COPIES);
+        let app = projected(
+            "app",
+            "",
+            &lookup_target("elsewhere", "m", r#"{"at":"callee-elsewhere"}"#),
+            NO_COPIES,
+        );
+        holding(lib, app).expect("held at the callee on both sides");
+    }
+
+    #[test]
+    fn a_behavior_whose_answer_came_to_be_held_by_its_caller_is_refused() {
+        let crossing = r#"{"at":"crossing","contract":{"parameters":["n"],"rules":[]}}"#;
+        let lib = projected(
+            "lib",
+            "",
+            &lookup_target("injected", "n", crossing),
+            NO_COPIES,
+        );
+        let app = projected(
+            "app",
+            "",
+            &lookup_target("injected", "n", r#"{"at":"none"}"#),
+            NO_COPIES,
+        );
+        let refused = holding(lib, app).expect_err("the caller holds nothing");
+        assert!(
+            refused
+                .to_string()
+                .contains("answer held by: built against nothing, offered who calls"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_copy_of_another_content_is_refused() {
+        let constant = |content: &str| {
+            format!(
+                r#"{{"kind":"value","module":"lib","name":"limit","form":"constant","content":"{content}"}}"#
+            )
+        };
+        let lib = projected(
+            "lib",
+            "",
+            "",
+            &format!(r#"{{"provides":[{}],"requires":[]}}"#, constant("50")),
+        );
+        let app = projected(
+            "app",
+            "",
+            "",
+            &format!(r#"{{"provides":[],"requires":[{}]}}"#, constant("100")),
+        );
+        let refused = holding(lib, app).expect_err("the constant moved");
+        assert!(
+            refused.to_string().contains(
+                "another form of the copy of the value lib.limit than lib.o offers:\n    content: built against 100, offered 50"
+            ),
+            "{refused}"
+        );
+    }
 }
