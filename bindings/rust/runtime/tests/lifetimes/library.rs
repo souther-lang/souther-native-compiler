@@ -16,6 +16,7 @@ fn runtime() -> Runtime {
         ("INJECTION_UNBOUND", 0x7fff_fffd),
         ("INJECTION_PROTOCOL_VIOLATION", 0x7fff_fffe),
         ("HOST_EXCEPTION", 0x7fff_ffff),
+        ("RUN_NO_ROOM", 0x7fff_fffb),
     ];
     unsafe { Runtime::new(open, close, Statuses::new(STATUSES).unwrap()) }
 }

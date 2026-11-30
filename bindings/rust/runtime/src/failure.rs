@@ -17,6 +17,7 @@ pub struct Statuses {
     unbound: Status,
     protocol_violation: Status,
     host_exception: Status,
+    run_no_room: Status,
     named: &'static [(&'static str, Status)],
 }
 
@@ -39,6 +40,7 @@ impl Statuses {
             unbound: of("INJECTION_UNBOUND")?,
             protocol_violation: of("INJECTION_PROTOCOL_VIOLATION")?,
             host_exception: of("HOST_EXCEPTION")?,
+            run_no_room: of("RUN_NO_ROOM")?,
             named,
         })
     }
@@ -106,6 +108,7 @@ impl Statuses {
             it if it == self.host_exception => Err(Failure::ProtocolViolation),
             it if it == self.protocol_violation => Err(Failure::ProtocolViolation),
             it if it == self.unbound => Err(Failure::Unbound),
+            it if it == self.run_no_room => Err(Failure::RunNoRoom),
             it => Err(Failure::Abort(Abort {
                 status: it,
                 name: self
@@ -144,6 +147,11 @@ pub enum Failure {
     /// A value, a function value or what stands for a required behavior that another library's
     /// runtime made was handed to this one's, and the call was not made.
     Foreign,
+    /// The run had no room for the working width an exact answer is worked out at. It is the
+    /// run's own limit and not a reason the language gives: the answer exists, and the library had
+    /// no room to work it out. Only the call that answered it is over: the scopes open around it
+    /// stay open, what was made in them stays good, and the next call is made as any other.
+    RunNoRoom,
 }
 
 impl fmt::Display for Failure {
@@ -159,6 +167,9 @@ impl fmt::Display for Failure {
             ),
             Failure::Foreign => f.write_str(
                 "what another library made was handed to a call into this one, which was not made",
+            ),
+            Failure::RunNoRoom => f.write_str(
+                "the run had no room for the working width an exact answer is worked out at",
             ),
         }
     }
@@ -277,6 +288,7 @@ mod tests {
         ("INJECTION_UNBOUND", 1),
         ("INJECTION_PROTOCOL_VIOLATION", 2),
         ("HOST_EXCEPTION", 3),
+        ("RUN_NO_ROOM", 4),
     ];
 
     const WITH_NO_PLACE: &[(&str, Status)] = &[
@@ -284,6 +296,7 @@ mod tests {
         ("INJECTION_UNBOUND", 1),
         ("INJECTION_PROTOCOL_VIOLATION", 2),
         ("HOST_EXCEPTION", 3),
+        ("RUN_NO_ROOM", 4),
         ("REQUIRED_FORM_HAS_NO_PLACE", 7),
     ];
 
@@ -384,6 +397,22 @@ mod tests {
         let caught = Caught::Failed(Box::new(Mine));
         let answered = statuses.answered(0, Some(caught));
         assert!(matches!(answered, Err(Failure::Host(_))), "{answered:?}");
+    }
+
+    /// `RUN_NO_ROOM` is read by the manifest's own number and answers `Failure::RunNoRoom`, not an
+    /// `Abort` of an unnamed status; a manifest that does not name it is not one of a library of
+    /// this generation, and is refused as `UnnamedStatus`.
+    #[test]
+    fn run_no_room_is_the_manifests_own_status_and_is_not_an_abort() {
+        let statuses = Statuses::new(BASE).unwrap();
+        assert!(matches!(
+            statuses.answered(4, None),
+            Err(Failure::RunNoRoom)
+        ));
+        assert_eq!(
+            Statuses::new(&BASE[..4]).err(),
+            Some(UnnamedStatus("RUN_NO_ROOM"))
+        );
     }
 
     /// A manifest that never names `REQUIRED_FORM_HAS_NO_PLACE` — a library built before
