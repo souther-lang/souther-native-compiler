@@ -25,7 +25,7 @@ use crate::{Declared, POINTER, index, native_status};
 use anyhow::{Result, bail};
 use cranelift::codegen::ir::{self, AbiParam, types};
 use cranelift::codegen::isa::CallConv;
-use cranelift::module::{DataDescription, Linkage, Module};
+use cranelift::module::{Linkage, Module};
 use cranelift::object::ObjectModule;
 use object::{Object, ObjectSection};
 use souther_native_abi::{
@@ -715,8 +715,7 @@ impl Surface {
         };
         let written =
             serde_json::to_vec(&carried).expect("what an object carries is JSON whatever it holds");
-        let mut data = DataDescription::new();
-        data.define(written.into_boxed_slice());
+        let mut data = crate::data(written.into_boxed_slice());
         data.set_custom_section(match module.isa().triple().binary_format {
             BinaryFormat::Macho => "__DATA,__souther_host",
             _ => CARRIED,

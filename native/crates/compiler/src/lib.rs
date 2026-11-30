@@ -571,8 +571,7 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
     // A sum is skipped because nothing is ever tagged with one: an arm tests the leaves a case
     // resolved to, and a token nothing is tagged with would be a name in the table standing for a
     // value that cannot exist.
-    let mut token = DataDescription::new();
-    token.define(TOKEN.into());
+    let token = data(TOKEN.into());
     for declaration in &program.declarations {
         if matches!(declaration, Declaration::Sum { .. }) || declaration.by() != DeclaredBy::AModule
         {
@@ -2761,6 +2760,19 @@ fn machine_type(ty: &Ty) -> Lowered<types::Type> {
     }
 }
 
+/// What an object defines as a datum: `bytes`, aligned to a slot whatever they hold.
+///
+/// A datum holding an address the linker writes is read as a slot, and one placed at any byte
+/// leaves that address unaligned, which a linker warns of and a read that says its address is
+/// aligned does not check. A datum of bytes alone loses nothing by the alignment, so every datum is
+/// laid out here and none says its alignment again (`tests/data_sites.rs`).
+pub(crate) fn data(bytes: Box<[u8]>) -> DataDescription {
+    let mut laid = DataDescription::new();
+    laid.define(bytes);
+    laid.set_align(SLOT as u64);
+    laid
+}
+
 /// Has the object refer to the symbol the runtime of this object's generation defines
 /// ([`runtime_generation_symbol`]), so that linking it with a runtime of another generation is an
 /// undefined symbol. The calls generated code makes to the runtime are to names that carry no
@@ -2777,8 +2789,7 @@ fn refer_to_the_runtimes_generation(module: &mut ObjectModule) {
     ));
     let held =
         accepted(module.declare_data("souther$runtime_generation", Linkage::Local, false, false));
-    let mut laid = DataDescription::new();
-    laid.define(vec![0; SLOT as usize].into_boxed_slice());
+    let mut laid = data(vec![0; SLOT as usize].into_boxed_slice());
     let named = module.declare_data_in_data(generation, &mut laid);
     laid.write_data_addr(0, named, 0);
     accepted(module.define_data(held, &laid));
@@ -3333,8 +3344,7 @@ impl Stood {
                 false,
                 false,
             ));
-            let mut laid = DataDescription::new();
-            laid.define(vec![0; room_for_capability() as usize].into_boxed_slice());
+            let mut laid = data(vec![0; room_for_capability() as usize].into_boxed_slice());
             let code = module.declare_func_in_data(answering, &mut laid);
             laid.write_function_addr(CAPABILITY_INVOKE as u32, code);
             accepted(module.define_data(capability, &laid));
@@ -3346,8 +3356,8 @@ impl Stood {
             false,
             false,
         ));
-        let mut laid = DataDescription::new();
-        laid.define(vec![0; room_for_requirements(capabilities.len()) as usize].into_boxed_slice());
+        let mut laid =
+            data(vec![0; room_for_requirements(capabilities.len()) as usize].into_boxed_slice());
         for (at, capability) in capabilities.into_iter().enumerate() {
             let capability = module.declare_data_in_data(capability, &mut laid);
             laid.write_data_addr(requirement_at(at) as u32, capability, 0);

@@ -20,7 +20,7 @@ use cranelift::frontend::FunctionBuilder;
 use cranelift::module::{DataDescription, DataId, Module};
 use cranelift::object::ObjectModule;
 use notation199x::{NotAnImage, Pattern};
-use souther_native_abi::{PATTERN_IMAGE, PATTERN_LENGTH, SLOT};
+use souther_native_abi::{PATTERN_IMAGE, PATTERN_LENGTH};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -70,9 +70,6 @@ fn laid_out(image: &str) -> DataDescription {
     written[PATTERN_LENGTH as usize..PATTERN_IMAGE as usize]
         .copy_from_slice(&(image.len() as u64).to_ne_bytes());
     written[PATTERN_IMAGE as usize..].copy_from_slice(image.as_bytes());
-    let mut held = DataDescription::new();
-    held.define(written.into_boxed_slice());
-    // The room is read as slots, and an access that says its address is aligned is not checked.
-    held.set_align(SLOT as u64);
-    held
+    // The room is read as slots ([`crate::data`]).
+    crate::data(written.into_boxed_slice())
 }
