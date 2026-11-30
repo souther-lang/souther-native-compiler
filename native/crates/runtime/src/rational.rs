@@ -96,6 +96,27 @@ fn rational_of(ratio: &Ratio) -> *mut Rational {
     })
 }
 
+/// What the arena holds of a `Rational`, as it was written: the four slots and the bytes of the
+/// numerator and the denominator after them.
+///
+/// Each value has one form and [`rational_of`] writes it one way, so two of these are equal where
+/// the values are, and nothing need be built to say so.
+///
+/// # Safety
+///
+/// As [`ratio`].
+unsafe fn kept<'a>(at: *const Rational) -> &'a [u8] {
+    let at = at.cast::<u8>();
+    unsafe {
+        let numerator_length = at.add(SIGNED_NUMERATOR).cast::<i64>().read().unsigned_abs();
+        let denominator_length = at.add(DENOMINATOR_LENGTH).cast::<i64>().read() as u64;
+        std::slice::from_raw_parts(
+            at,
+            BYTES + numerator_length as usize + denominator_length as usize,
+        )
+    }
+}
+
 /// The value a `Rational` holds.
 ///
 /// # Safety
@@ -200,8 +221,8 @@ pub unsafe extern "C" fn souther_rational_compare(
 
 /// Whether two `Rational`s are one value: `==`, `!=`, and wherever a value holding one is compared.
 ///
-/// Each value is kept in one form, so two are equal where their forms are, and nothing is ordered:
-/// this never runs out of room, as [`souther_rational_compare`] may.
+/// Each value is kept in one form, so two are equal where what the arena holds of them is, and
+/// nothing is ordered or built: this never runs out of room, as [`souther_rational_compare`] may.
 ///
 /// # Safety
 ///
@@ -211,31 +232,30 @@ pub unsafe extern "C" fn souther_rational_equal(
     left: *const Rational,
     right: *const Rational,
 ) -> Bool {
-    Bool::from(unsafe { ratio(left) == ratio(right) })
+    Bool::from(unsafe { kept(left) == kept(right) })
 }
 
 /// A `Rational`'s hash, from the one form each value is kept in, so two that are equal hash alike:
 /// its sign, the bytes of its numerator and its denominator, and its powers of two and five, and
-/// never written out as text first.
+/// never written out as text first. Read where the arena holds them, which are the bytes the parts
+/// are written as, and nothing is built.
 ///
 /// # Safety
 ///
 /// As [`souther_rational_from_decimal`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn souther_rational_hash(at: *const Rational) -> Hash {
-    let value = unsafe { ratio(at) };
-    let (negative, numerator, denominator, twos, fives) = value.parts();
-    numerator.with_le_bytes(|numerator| {
-        denominator.with_le_bytes(|denominator| {
-            hash_of_parts(&[
-                &[u8::from(negative)],
-                numerator,
-                denominator,
-                &twos.to_le_bytes(),
-                &fives.to_le_bytes(),
-            ])
-        })
-    })
+    let held = unsafe { kept(at) };
+    let slot = |at: usize| i64::from_le_bytes(held[at..at + 8].try_into().expect("a slot"));
+    let signed = slot(SIGNED_NUMERATOR);
+    let numerator_length = signed.unsigned_abs() as usize;
+    hash_of_parts(&[
+        &[u8::from(signed < 0)],
+        &held[BYTES..BYTES + numerator_length],
+        &held[BYTES + numerator_length..],
+        &slot(TWOS).to_le_bytes(),
+        &slot(FIVES).to_le_bytes(),
+    ])
 }
 
 /// `+` and `Rational.add`, written through `out` where the sum is one a `Rational` holds.
@@ -463,6 +483,44 @@ mod tests {
                 souther_rational_hash(half),
                 souther_rational_hash(two_quarters)
             );
+        }
+        souther_scope_close(scope);
+    }
+
+    /// What is read of the arena is what the value's parts are written as: equality and the hash
+    /// read the one, and agree with the value the other is built back into, below nought, at nought
+    /// and over parts many bytes wide.
+    #[test]
+    fn what_the_arena_holds_is_the_value_compared_and_hashed() {
+        let scope = souther_scope_open();
+        let wide = ratio_of(1, 3)
+            .multiply(&Ratio::of_int(i64::MAX))
+            .and_then(|it| it.multiply(&Ratio::of_int(i64::MAX)))
+            .expect("a product has a place");
+        let values = [Ratio::ZERO, ratio_of(-7, 12), ratio_of(1, 3), wide];
+        for (at, one) in values.iter().enumerate() {
+            let kept_one = rational_of(one);
+            let (negative, numerator, denominator, twos, fives) = one.parts();
+            let built = numerator.with_le_bytes(|numerator| {
+                denominator.with_le_bytes(|denominator| {
+                    hash_of_parts(&[
+                        &[u8::from(negative)],
+                        numerator,
+                        denominator,
+                        &twos.to_le_bytes(),
+                        &fives.to_le_bytes(),
+                    ])
+                })
+            });
+            assert_eq!(unsafe { souther_rational_hash(kept_one) }, built, "{one:?}");
+            for (other_at, other) in values.iter().enumerate() {
+                let equal = unsafe { souther_rational_equal(kept_one, rational_of(other)) };
+                assert_eq!(
+                    equal,
+                    Bool::from(at == other_at),
+                    "{one:?} against {other:?}"
+                );
+            }
         }
         souther_scope_close(scope);
     }
