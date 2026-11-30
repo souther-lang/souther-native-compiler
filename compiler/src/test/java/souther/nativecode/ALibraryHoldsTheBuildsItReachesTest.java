@@ -119,22 +119,38 @@ class ALibraryHoldsTheBuildsItReachesTest {
             }
             """;
 
-    @Test
-    void aHostReachesBothBuildsThroughOneLibrary(@TempDir Path into) throws Exception {
-        byte[] before = NativeArtifacts.object(Checked.of(List.of(BUILT_BEFORE)));
-        NativeCompiler.Library library = NativeCompiler.library(program(), List.of(before), into);
+    /** The program, checked once for the class against the other build: no test changes it. */
+    private static final Fixture<CheckedProgram> BUILDING_BUILT =
+            Fixture.of(() -> ModulePath.of(Compiler.compile(BUILT_BEFORE)))
+                    .map(path -> Checked.of(List.of(BUILDING), path));
 
-        String declarations = Files.readString(library.declarations(), StandardCharsets.UTF_8);
-        assertThat(declarations)
-                .contains("souther" + Running.ABI + "_m_lib_m_money_t_Money_construct(")
-                .contains("souther" + Running.ABI + "_m_app_m_order_b_total(");
+    /** The program built for a host with the other build's object in it. */
+    private static final Fixture<NativeCompiler.Library> LIBRARY = Fixture.combine(
+            BUILDING_BUILT, Checked.fixture(BUILT_BEFORE).map(NativeArtifacts::object),
+            (program, before) -> NativeCompiler.library(program, List.of(before),
+                    Fixture.directory("money")));
 
+    /** {@code HARNESS} compiled against the library's header and linked with the library. */
+    private static final Fixture<Path> HOST = LIBRARY.map(library -> {
+        Path into = library.header().getParent();
         Path source = into.resolve("host.c");
         Files.writeString(source, Running.spelt(HARNESS), StandardCharsets.UTF_8);
         Path executable = into.resolve("host");
         said(List.of("cc", "-Wall", "-Werror", "-o", executable.toString(), source.toString(),
                 "-I", into.toString(), library.library().toString(),
                 "-Wl,-rpath," + library.library().getParent()));
+        return executable;
+    });
+
+    @Test
+    void aHostReachesBothBuildsThroughOneLibrary() throws Exception {
+        NativeCompiler.Library library = LIBRARY.get();
+        Path executable = HOST.get();
+
+        String declarations = Files.readString(library.declarations(), StandardCharsets.UTF_8);
+        assertThat(declarations)
+                .contains("souther" + Running.ABI + "_m_lib_m_money_t_Money_construct(")
+                .contains("souther" + Running.ABI + "_m_app_m_order_b_total(");
 
         // The surface the library says is the digest of the manifest and declarations written
         // beside it, which describe lib.money as well: worked out at the link, over every object in
@@ -154,18 +170,11 @@ class ALibraryHoldsTheBuildsItReachesTest {
      * module is missing before the linker is asked.
      */
     @Test
-    void aLibraryWithoutTheBuildItReachesIsRefused(@TempDir Path into) {
+    void aLibraryWithoutTheBuildItReachesIsRefused(@TempDir Path into) throws Exception {
+        CheckedProgram program = BUILDING_BUILT.get();
         assertThatThrownBy(
-                        () -> NativeCompiler.library(program(), List.of(), into))
+                        () -> NativeCompiler.library(program, List.of(), into))
                 .hasMessageContaining("no object linked holds the module lib.money");
-    }
-
-    /** The program, checked once for the class against the other build: no test changes it. */
-    private static final CheckedProgram PROGRAM = Checked.of(List.of(BUILDING),
-            ModulePath.of(Compiler.compile(BUILT_BEFORE)));
-
-    private static CheckedProgram program() {
-        return PROGRAM;
     }
 
     private static String said(List<String> command) throws Exception {

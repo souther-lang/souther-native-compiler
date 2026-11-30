@@ -510,24 +510,33 @@ class ARowHoldsWhereverItIsRunTest {
                 | "twice" : (21) -> 42
             """;
 
+    private static final Fixture<Running> APART = Running.fixture(PRICING, INVENTORY, PLAINLY);
+
     @Test
     void twoModulesNamingOneDependencyApartAreSuppliedApart() throws Exception {
-        assertEveryRowHolds(PRICING, INVENTORY, PLAINLY);
+        assertEveryRowHolds(APART);
     }
+
+    private static final List<Fixture<Running>> EVERY_KIND = List.of(
+            Running.fixture(ARITHMETIC),
+            Running.fixture(COMPARING),
+            Running.fixture(STOPPING),
+            Running.fixture(NAMING),
+            Running.fixture(SHAPES),
+            Running.fixture(HOLDING),
+            Running.fixture(ORDERING),
+            Running.fixture(STANDING),
+            Running.fixture(REACHING),
+            Running.fixture(DEPENDING),
+            Running.fixture(COUNTING, ONE, TWO));
+
+    private static final Fixture<List<Running>> EVERY_KIND_BUILT = Fixture.all(EVERY_KIND, it -> it);
 
     @Test
     void everyRowOfEveryBehaviorHoldsWhenTheNativeObjectAnswersIt() throws Exception {
-        assertEveryRowHolds(ARITHMETIC);
-        assertEveryRowHolds(COMPARING);
-        assertEveryRowHolds(STOPPING);
-        assertEveryRowHolds(NAMING);
-        assertEveryRowHolds(SHAPES);
-        assertEveryRowHolds(HOLDING);
-        assertEveryRowHolds(ORDERING);
-        assertEveryRowHolds(STANDING);
-        assertEveryRowHolds(REACHING);
-        assertEveryRowHolds(DEPENDING);
-        assertEveryRowHolds(COUNTING, ONE, TWO);
+        for (Running running : EVERY_KIND_BUILT.get()) {
+            assertEveryRowHolds(running);
+        }
     }
 
     /**
@@ -536,6 +545,7 @@ class ARowHoldsWhereverItIsRunTest {
      * person who wrote it.
      */
     @Test
+    @BuildsInTheTest("a program the checker refuses")
     void aRowStatingWhatTheJvmDoesNotAnswerIsNotAcceptedAtAll() {
         assertThatThrownBy(() -> Checked.of(List.of("""
                 module calculation
@@ -550,15 +560,7 @@ class ARowHoldsWhereverItIsRunTest {
                 .hasMessageContaining("41");
     }
 
-    /**
-     * A row whose answer is owed is run against what it states its behavior's dependencies answer,
-     * as the compile ran it. Whether its answer is owed and whether it needs something stood in for
-     * are two questions, and a run handed none of its stand-ins would stop at the first dependency
-     * rather than answer what the author owes.
-     */
-    @Test
-    void aRowWhoseAnswerIsOwedRunsWithWhatItStatesItsDependenciesAnswer() throws Exception {
-        CheckedProgram program = Checked.of(List.of("""
+    private static final Fixture<Running> OWING = Running.fixture("""
                 module owing
 
                 behavior lookUp : (a: Int) -> Int
@@ -573,29 +575,28 @@ class ARowHoldsWhereverItIsRunTest {
 
                 example twice
                     | "what the dependency answered, doubled, owed" : (1) -> <?>
-                """));
+                """);
+
+    /**
+     * A row whose answer is owed is run against what it states its behavior's dependencies answer,
+     * as the compile ran it. Whether its answer is owed and whether it needs something stood in for
+     * are two questions, and a run handed none of its stand-ins would stop at the first dependency
+     * rather than answer what the author owes.
+     */
+    @Test
+    void aRowWhoseAnswerIsOwedRunsWithWhatItStatesItsDependenciesAnswer() throws Exception {
+        Running running = OWING.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior twice = behaviorNamed(module, "twice");
         assertThat(twice.rows().getFirst().statement()).isInstanceOf(CheckedRow.AnswerOwed.class);
 
-        ObservedValue answered = Running.of(program).rowAnswering(module, twice, 0, List.of());
+        ObservedValue answered = running.rowAnswering(module, twice, 0, List.of());
 
         assertThat(answered).isEqualTo(new ObservedValue.Integer(42));
     }
 
-    /**
-     * A row of a behavior a host implements runs against whatever its entry is handed for it, and
-     * the row is asked whether that answer keeps it. The compile ran none of these rows, since
-     * nothing it holds answers the behavior, so it is the row that says whether the answer is the
-     * one it states and not the JVM's run.
-     *
-     * <p>What answers here is what the {@code fake} states, which the harness hands the entry as a
-     * capability: one input it agrees with the row about and one it does not, so the run is seen to
-     * be of what was handed rather than of anything the object holds.
-     */
-    @Test
-    void aRowOfAnInjectedBehaviorIsRunAgainstWhatItIsHanded() throws Exception {
-        CheckedProgram program = Checked.of(List.of("""
+    private static final Fixture<Running> HOSTING = Checked.fixture("""
                 module hosting
 
                 behavior lookUp : (a: Int) -> Int
@@ -614,13 +615,32 @@ class ARowHoldsWhereverItIsRunTest {
 
                 example twice
                     | "what the dependency answered, doubled" : (1) -> 42
-                """));
+                """).map(program -> Running.built(program, List.of(), List.of(),
+                        List.of(implementation(program))));
+
+    /** What the row of {@code twice} states its dependency answers, which the checker read. */
+    private static List<StandsIn> implementation(CheckedProgram program) {
+        CheckedBehavior twice = behaviorNamed(program.modules().getFirst(), "twice");
+        return ((CheckedRow.WithStandIns) twice.rows().getFirst().statement()).standsIn();
+    }
+
+    /**
+     * A row of a behavior a host implements runs against whatever its entry is handed for it, and
+     * the row is asked whether that answer keeps it. The compile ran none of these rows, since
+     * nothing it holds answers the behavior, so it is the row that says whether the answer is the
+     * one it states and not the JVM's run.
+     *
+     * <p>What answers here is what the {@code fake} states, which the harness hands the entry as a
+     * capability: one input it agrees with the row about and one it does not, so the run is seen to
+     * be of what was handed rather than of anything the object holds.
+     */
+    @Test
+    void aRowOfAnInjectedBehaviorIsRunAgainstWhatItIsHanded() throws Exception {
+        Running running = HOSTING.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior lookUp = behaviorNamed(module, "lookUp");
-        CheckedBehavior twice = behaviorNamed(module, "twice");
-        List<StandsIn> implementation =
-                ((CheckedRow.WithStandIns) twice.rows().getFirst().statement()).standsIn();
-        Running running = Running.of(program);
+        List<StandsIn> implementation = implementation(program);
 
         ObservedValue agreed = running.rowAnswering(module, lookUp, 0, implementation);
         ObservedValue differed = running.rowAnswering(module, lookUp, 1, implementation);
@@ -645,10 +665,13 @@ class ARowHoldsWhereverItIsRunTest {
      * which is the one thing a count of what it did compare could never tell it. Said as a switch
      * with no arm standing for the rest, so a way of arriving added later has to be answered here.
      */
-    static void assertEveryRowHolds(String... sources) throws Exception {
-        CheckedProgram program = Checked.of(List.of(sources));
+    static void assertEveryRowHolds(Fixture<Running> declared) throws Exception {
+        assertEveryRowHolds(declared.get());
+    }
+
+    static void assertEveryRowHolds(Running running) throws Exception {
+        CheckedProgram program = running.program();
         int asked = 0;
-        Running running = Running.of(program);
         for (CheckedModule module : program.modules()) {
             for (CheckedBehavior behavior : module.behaviors()) {
                 List<CheckedRow> rows = behavior.rows();

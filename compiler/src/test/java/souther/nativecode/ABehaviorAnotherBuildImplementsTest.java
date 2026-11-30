@@ -2,7 +2,6 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 import souther.compiler.Compiler;
-import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.program.CheckedImplementation;
@@ -118,10 +117,33 @@ class ABehaviorAnotherBuildImplementsTest {
             }
             """;
 
+    /** The build before, as a later compile reads it off the path. */
+    private static final Fixture<ModulePath> PATH =
+            Fixture.of(() -> ModulePath.of(Compiler.compile(BUILT_BEFORE)));
+
+    /**
+     * The module that was built before, as the build that built it checked it.
+     *
+     * <p>Off the path and not on it: what it is to the other compile is a dependency, and what it
+     * is to its own is the program being emitted. A compile handed both would be checking a module
+     * against a build of itself.
+     */
+    private static final Fixture<CheckedProgram> BUILT_BEFORE_BUILT = Checked.fixture(BUILT_BEFORE);
+
+    /** The object the build before emitted, which every run here links beside its own. */
+    private static final Fixture<byte[]> BUILT_BEFORE_OBJECT =
+            BUILT_BEFORE_BUILT.map(NativeArtifacts::object);
+
+    private static final Fixture<CheckedProgram> REACHING_IT_BUILT = checkedAgainst(REACHING_IT);
+    private static final Fixture<CheckedProgram> FORKING_ON_IT_BUILT = checkedAgainst(FORKING_ON_IT);
+    private static final Fixture<byte[]> FORKING_ON_IT_OBJECT =
+            FORKING_ON_IT_BUILT.map(NativeArtifacts::object);
+    private static final Fixture<Running> FORKING_ON_IT_RUNNING = linkedBeside(FORKING_ON_IT_BUILT);
+
     /** What the setup rests on, asserted rather than assumed. */
     @Test
-    void theModuleHoldingItIsNotOneThisCompileEmits() {
-        CheckedProgram program = compiled(REACHING_IT);
+    void theModuleHoldingItIsNotOneThisCompileEmits() throws Exception {
+        CheckedProgram program = REACHING_IT_BUILT.get();
 
         assertThat(program.modules().stream().map(CheckedModule::name).toList())
                 .containsExactly("app.uses");
@@ -130,8 +152,8 @@ class ABehaviorAnotherBuildImplementsTest {
     }
 
     @Test
-    void itCrossesWithTheSignatureACallerReachesItBy() {
-        String written = ProgramWriter.written(compiled(REACHING_IT));
+    void itCrossesWithTheSignatureACallerReachesItBy() throws Exception {
+        String written = ProgramWriter.written(REACHING_IT_BUILT.get());
 
         assertThat(written).contains("\"module\":\"lib.rates\",\"name\":\"spin\",\"is\":\"elsewhere\"");
         assertThat(written).contains("\"module\":\"lib.rates\",\"name\":\"tally\",\"is\":\"elsewhere\"");
@@ -147,10 +169,10 @@ class ABehaviorAnotherBuildImplementsTest {
      * each having a rule for it.
      */
     @Test
-    void aDeclarationOfAModuleReadOffThePathSaysSo() {
-        assertThat(ProgramWriter.written(compiled(REACHING_IT)))
+    void aDeclarationOfAModuleReadOffThePathSaysSo() throws Exception {
+        assertThat(ProgramWriter.written(REACHING_IT_BUILT.get()))
                 .contains("\"module\":\"lib.rates\",\"name\":\"Rate\",\"by\":\"onthepath\"");
-        assertThat(ProgramWriter.written(builtBefore()))
+        assertThat(ProgramWriter.written(BUILT_BEFORE_BUILT.get()))
                 .contains("\"module\":\"lib.rates\",\"name\":\"Rate\",\"by\":\"amodule\"");
     }
 
@@ -162,7 +184,7 @@ class ABehaviorAnotherBuildImplementsTest {
      */
     @Test
     void aValueOfADeclaredTypeCrossesOutOfTheObjectItWasBuiltIn() throws Exception {
-        assertThat(NativeCompiler.compile(compiled(REACHING_IT))).isNotEmpty();
+        assertThat(NativeCompiler.compile(REACHING_IT_BUILT.get())).isNotEmpty();
     }
 
     /**
@@ -178,9 +200,9 @@ class ABehaviorAnotherBuildImplementsTest {
      * alike, the run below would pass over an identity that had never been put to anything.
      */
     @Test
-    void theTwoDocumentsBringTheirDeclarationsInDifferentOrders() {
-        String before = ProgramWriter.written(builtBefore());
-        String forking = ProgramWriter.written(compiled(FORKING_ON_IT));
+    void theTwoDocumentsBringTheirDeclarationsInDifferentOrders() throws Exception {
+        String before = ProgramWriter.written(BUILT_BEFORE_BUILT.get());
+        String forking = ProgramWriter.written(FORKING_ON_IT_BUILT.get());
 
         assertThat(whereItStands(forking, "Round"))
                 .as("Round stands in one place in %s and another in %s", before, forking)
@@ -197,8 +219,8 @@ class ABehaviorAnotherBuildImplementsTest {
      */
     @Test
     void oneDeclarationIsOneNameTheLinkerResolves() throws Exception {
-        Map<String, String> home = named(builtBefore());
-        Map<String, String> naming = named(compiled(FORKING_ON_IT));
+        Map<String, String> home = named(BUILT_BEFORE_OBJECT.get());
+        Map<String, String> naming = named(FORKING_ON_IT_OBJECT.get());
         String token = "souther$type$lib.rates$Round";
 
         // Defined and offered, whichever section the format puts a byte of read-only data in:
@@ -222,11 +244,8 @@ class ABehaviorAnotherBuildImplementsTest {
      */
     @Test
     void aValueBuiltInOneObjectIsForkedOnInAnother() throws Exception {
-        CheckedProgram program = compiled(FORKING_ON_IT);
-        byte[] before = NativeArtifacts.object(builtBefore());
-
-        Running running = Running.of(program, List.of(before));
-        CheckedModule module = program.modules().getFirst();
+        Running running = FORKING_ON_IT_RUNNING.get();
+        CheckedModule module = running.program().modules().getFirst();
         var sized = module.behavior(new ValueName.Behavior("app.forks", "sized"));
 
         assertThat(running.answering(module, sized,
@@ -237,24 +256,25 @@ class ABehaviorAnotherBuildImplementsTest {
                 .isEqualTo(new ObservedValue.Integer(20));
     }
 
+    private static final Fixture<Running> PLAINLY = linkedBeside(checkedAgainst("""
+            module app.plainly exposing ( fourTimes )
+            import lib.rates ( twice )
+
+            behavior fourTimes : (base: Int) -> Int
+            let fourTimes (base) = twice(twice(base))
+            """));
+
     /**
      * What crosses over numbers alone crosses the same way. The object names the behavior and
      * defines nothing for it, so what answers it is settled by whoever links the two objects.
      */
     @Test
     void aBehaviorAnotherBuildImplementsOverNumbersAloneIsReached() throws Exception {
-        CheckedProgram program = compiled("""
-                module app.plainly exposing ( fourTimes )
-                import lib.rates ( twice )
-
-                behavior fourTimes : (base: Int) -> Int
-                let fourTimes (base) = twice(twice(base))
-                """);
-        byte[] before = NativeArtifacts.object(builtBefore());
+        Running running = PLAINLY.get();
+        CheckedProgram program = running.program();
 
         assertThat(ProgramWriter.written(program))
                 .contains("\"module\":\"lib.rates\",\"name\":\"twice\",\"is\":\"elsewhere\"");
-        Running running = Running.of(program, List.of(before));
         CheckedModule module = program.modules().getFirst();
         var fourTimes = module.behavior(new ValueName.Behavior("app.plainly", "fourTimes"));
 
@@ -262,6 +282,17 @@ class ABehaviorAnotherBuildImplementsTest {
                 List.of(new ObservedValue.Integer(3))))
                 .isEqualTo(new ObservedValue.Integer(12));
     }
+
+    private static final Fixture<Running> SAYING = linkedBeside(checkedAgainst("""
+            module app.says exposing ( twiceOver, agrees )
+            import lib.rates ( shout )
+
+            behavior twiceOver : (a: String) -> String
+            let twiceOver (a) = shout(shout(a))
+
+            behavior agrees : (a: String) -> Bool
+            let agrees (a) = shout(a) == (a ++ "!")
+            """));
 
     /**
      * Text made in one object and joined and compared in another.
@@ -273,19 +304,8 @@ class ABehaviorAnotherBuildImplementsTest {
      */
     @Test
     void textCrossesOutOfTheObjectItWasMadeIn() throws Exception {
-        CheckedProgram program = compiled("""
-                module app.says exposing ( twiceOver, agrees )
-                import lib.rates ( shout )
-
-                behavior twiceOver : (a: String) -> String
-                let twiceOver (a) = shout(shout(a))
-
-                behavior agrees : (a: String) -> Bool
-                let agrees (a) = shout(a) == (a ++ "!")
-                """);
-        byte[] before = NativeArtifacts.object(builtBefore());
-
-        Running running = Running.of(program, List.of(before));
+        Running running = SAYING.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         var twiceOver = module.behavior(new ValueName.Behavior("app.says", "twiceOver"));
         var agrees = module.behavior(new ValueName.Behavior("app.says", "agrees"));
@@ -298,6 +318,21 @@ class ABehaviorAnotherBuildImplementsTest {
                 .isEqualTo(new ObservedValue.Bool(true));
     }
 
+    private static final Fixture<Running> PRICING = linkedBeside(checkedAgainst("""
+            module app.prices exposing ( doubledPrice, samePrice )
+            import lib.rates ( Missing, priced )
+
+            behavior doubledPrice : (a: Decimal) -> String
+            let doubledPrice (a) = match priced(a) with
+                | Decimal as p -> String.fromDecimal(p * 2m)
+                | Missing -> "missing"
+
+            behavior samePrice : (a: Decimal) -> Bool
+            let samePrice (a) = match priced(a) with
+                | Decimal as p -> p == a * 1.1m
+                | Missing -> false
+            """));
+
     /**
      * A {@code Decimal} made in one object, carried as a case of a union, and forked on, worked
      * on and compared in another.
@@ -309,23 +344,8 @@ class ABehaviorAnotherBuildImplementsTest {
      */
     @Test
     void aDecimalMadeInOneObjectIsWorkedOnInAnother() throws Exception {
-        CheckedProgram program = compiled("""
-                module app.prices exposing ( doubledPrice, samePrice )
-                import lib.rates ( Missing, priced )
-
-                behavior doubledPrice : (a: Decimal) -> String
-                let doubledPrice (a) = match priced(a) with
-                    | Decimal as p -> String.fromDecimal(p * 2m)
-                    | Missing -> "missing"
-
-                behavior samePrice : (a: Decimal) -> Bool
-                let samePrice (a) = match priced(a) with
-                    | Decimal as p -> p == a * 1.1m
-                    | Missing -> false
-                """);
-        byte[] before = NativeArtifacts.object(builtBefore());
-
-        Running running = Running.of(program, List.of(before));
+        Running running = PRICING.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         var doubledPrice = module.behavior(new ValueName.Behavior("app.prices", "doubledPrice"));
         var samePrice = module.behavior(new ValueName.Behavior("app.prices", "samePrice"));
@@ -340,6 +360,21 @@ class ABehaviorAnotherBuildImplementsTest {
                 .isEqualTo(new ObservedValue.Bool(true));
     }
 
+    private static final Fixture<Running> DEADLINES = linkedBeside(checkedAgainst("""
+            module app.deadlines exposing ( spanOf, sameDay )
+            import lib.rates ( Missing, deadline )
+
+            behavior spanOf : (a: Date) -> Int
+            let spanOf (a) = match deadline(a) with
+                | Date as d -> Date.daysBetween(a, d)
+                | Missing -> -1
+
+            behavior sameDay : (a: Date) -> Bool
+            let sameDay (a) = match deadline(a) with
+                | Date as d -> d == Date.addDays(30, a)
+                | Missing -> false
+            """));
+
     /**
      * A {@code Date} made in one object, carried as a case of a union, and forked on and worked on
      * in another, for the reason a {@code Decimal} is: an address only the runtime reads behind,
@@ -348,23 +383,8 @@ class ABehaviorAnotherBuildImplementsTest {
      */
     @Test
     void aDateMadeInOneObjectIsWorkedOnInAnother() throws Exception {
-        CheckedProgram program = compiled("""
-                module app.deadlines exposing ( spanOf, sameDay )
-                import lib.rates ( Missing, deadline )
-
-                behavior spanOf : (a: Date) -> Int
-                let spanOf (a) = match deadline(a) with
-                    | Date as d -> Date.daysBetween(a, d)
-                    | Missing -> -1
-
-                behavior sameDay : (a: Date) -> Bool
-                let sameDay (a) = match deadline(a) with
-                    | Date as d -> d == Date.addDays(30, a)
-                    | Missing -> false
-                """);
-        byte[] before = NativeArtifacts.object(builtBefore());
-
-        Running running = Running.of(program, List.of(before));
+        Running running = DEADLINES.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         var spanOf = module.behavior(new ValueName.Behavior("app.deadlines", "spanOf"));
         var sameDay = module.behavior(new ValueName.Behavior("app.deadlines", "sameDay"));
@@ -379,6 +399,21 @@ class ABehaviorAnotherBuildImplementsTest {
                 .isEqualTo(new ObservedValue.Bool(true));
     }
 
+    private static final Fixture<Running> SIZING = linkedBeside(checkedAgainst("""
+            module app.sizes exposing ( doubled, told )
+            import lib.rates ( Missing, sizeOf, heldOf )
+
+            behavior doubled : (a: Int) -> Int
+            let doubled (a) = match sizeOf(a) with
+                | Int as n -> n * 2
+                | Missing -> -1
+
+            behavior told : (a: Int) -> Int
+            let told (a) = match heldOf(a) with
+                | Bool as b -> if b then 2 else 1
+                | Missing -> 0
+            """));
+
     /**
      * A primitive carried as a case of a union in one object, and forked on and read back out in
      * another.
@@ -390,23 +425,8 @@ class ABehaviorAnotherBuildImplementsTest {
      */
     @Test
     void aPrimitiveCarriedInOneObjectIsForkedOnInAnother() throws Exception {
-        CheckedProgram program = compiled("""
-                module app.sizes exposing ( doubled, told )
-                import lib.rates ( Missing, sizeOf, heldOf )
-
-                behavior doubled : (a: Int) -> Int
-                let doubled (a) = match sizeOf(a) with
-                    | Int as n -> n * 2
-                    | Missing -> -1
-
-                behavior told : (a: Int) -> Int
-                let told (a) = match heldOf(a) with
-                    | Bool as b -> if b then 2 else 1
-                    | Missing -> 0
-                """);
-        byte[] before = NativeArtifacts.object(builtBefore());
-
-        Running running = Running.of(program, List.of(before));
+        Running running = SIZING.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         var doubled = module.behavior(new ValueName.Behavior("app.sizes", "doubled"));
         var told = module.behavior(new ValueName.Behavior("app.sizes", "told"));
@@ -444,13 +464,12 @@ class ABehaviorAnotherBuildImplementsTest {
      * <p>The leading underscore Mach-O writes is taken off again, so what is asked about here is
      * the name the compiler gave.
      */
-    private static Map<String, String> named(CheckedProgram program)
+    private static Map<String, String> named(byte[] built)
             throws IOException, InterruptedException {
         Path into = Files.createTempDirectory("souther-native-table");
         try {
             Path object = into.resolve("program.o");
-            // The object of each program once, however many questions are asked of it.
-            Files.write(object, NativeArtifacts.object(program));
+            Files.write(object, built);
 
             Process nm = new ProcessBuilder("nm", object.toString())
                     .redirectErrorStream(true)
@@ -481,34 +500,14 @@ class ABehaviorAnotherBuildImplementsTest {
         }
     }
 
-    /** Each source checked against the build before once for the class, and the path once. */
-    private static final Once<String, CheckedProgram> COMPILED = new Once<>();
-
-    private static CheckedProgram compiled(String source) {
-        try {
-            return COMPILED.of(source, () -> Checked.of(List.of(source), PATH));
-        } catch (RuntimeException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
+    /** {@code source} checked against the build before, read off the path. */
+    private static Fixture<CheckedProgram> checkedAgainst(String source) {
+        return PATH.map(path -> Checked.of(List.of(source), path));
     }
 
-    /**
-     * The module that was built before, as the build that built it checked it.
-     *
-     * <p>Off the path and not on it: what it is to the other compile is a dependency, and what it
-     * is to its own is the program being emitted. A compile handed both would be checking a module
-     * against a build of itself.
-     */
-    private static CheckedProgram builtBefore() {
-        return Checked.of(List.of(BUILT_BEFORE));
-    }
-
-    private static final ModulePath PATH = path();
-
-    private static ModulePath path() {
-        Map<String, ClassFileImage> published = Compiler.compile(BUILT_BEFORE);
-        return ModulePath.of(published);
+    /** {@code program} linked with the object the build before emitted beside it. */
+    private static Fixture<Running> linkedBeside(Fixture<CheckedProgram> program) {
+        return Fixture.combine(program, BUILT_BEFORE_OBJECT,
+                (checked, before) -> Running.built(checked, List.of(before)));
     }
 }

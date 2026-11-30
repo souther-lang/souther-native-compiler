@@ -65,10 +65,13 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
                 | Missing -> 0
             """;
 
+    private static final Fixture<Running> HELD_WHERE_IT_ANSWERS_BUILT =
+            Running.fixture(HELD_WHERE_IT_ANSWERS);
+
     @Test
     void anAnswerThatKeepsWhatItsBehaviorDeclaresIsAnsweredAndOneThatDoesNotEndsTheRun()
             throws Exception {
-        assertEndsButItsNeighbourAnswers(HELD_WHERE_IT_ANSWERS, "shrink", 200L, 5L, 4L);
+        assertEndsButItsNeighbourAnswers(HELD_WHERE_IT_ANSWERS_BUILT, "shrink", 200L, 5L, 4L);
     }
 
     /**
@@ -78,7 +81,7 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
      */
     @Test
     void everyRuleIsHeldAndNotOnlyTheFirst() throws Exception {
-        assertEndsButItsNeighbourAnswers(HELD_WHERE_IT_ANSWERS, "bounded", -5L, 10L, 9L);
+        assertEndsButItsNeighbourAnswers(HELD_WHERE_IT_ANSWERS_BUILT, "bounded", -5L, 10L, 9L);
     }
 
     /**
@@ -87,8 +90,8 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
      */
     @Test
     void aRuleThatEndsWithoutAnAnswerEndsTheRunForItsOwnReason() throws Exception {
-        CheckedProgram program = Checked.of(List.of(HELD_WHERE_IT_ANSWERS));
-        Running running = Running.of(program);
+        Running running = HELD_WHERE_IT_ANSWERS_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior doubled = named(module, "doubled");
 
@@ -105,8 +108,8 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
      */
     @Test
     void aRuleOverACaseIsHeldOnlyWhereTheAnswerIsThatCase() throws Exception {
-        CheckedProgram program = Checked.of(List.of(HELD_WHERE_IT_ANSWERS));
-        Running running = Running.of(program);
+        Running running = HELD_WHERE_IT_ANSWERS_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior idOf = named(module, "idOf");
 
@@ -143,6 +146,11 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
             example twice
                 | "what the dependency answered, doubled" : (1) -> 42
             """;
+
+    /** Linked with what the row of {@code twice} stands in with, which every run here is handed. */
+    private static final Fixture<Running> HELD_WHERE_IT_CROSSES_IN_BUILT =
+            Checked.fixture(HELD_WHERE_IT_CROSSES_IN).map(program -> Running.built(program,
+                    List.of(), List.of(), List.of(standsIn(program.modules().getFirst(), "twice"))));
 
     /**
      * An answer supplied from outside is held as it crosses into a body that called for it. The
@@ -190,6 +198,11 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
                 | "nothing deep" : (0) -> 0
             """;
 
+    /** Both modules in one build, linked with what the row of {@code twice} stands in with. */
+    private static final Fixture<Running> DECLARING_AND_CALLING =
+            Checked.fixture(DECLARING_A_HELPER, CALLING_IT).map(program -> Running.built(program,
+                    List.of(), List.of(), List.of(standsIn(calling(program), "twice"))));
+
     /**
      * A rule is the module's that declares the behavior, and a helper it calls is that module's
      * copy, whichever module's code the answer crosses into.
@@ -200,7 +213,8 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
      */
     @Test
     void aRuleReachesTheHelpersOfTheModuleThatDeclaresIt() throws Exception {
-        CheckedProgram program = Checked.of(List.of(DECLARING_A_HELPER, CALLING_IT));
+        Running running = DECLARING_AND_CALLING.get();
+        CheckedProgram program = running.program();
         String written = ProgramWriter.written(program);
         assertThat(written)
                 .as("the rule calls the helper rather than holding it written out")
@@ -211,19 +225,10 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
         assertThat(written.substring(written.indexOf("{\"name\":\"app.calling\"")))
                 .as("the calling module, written last, holds none")
                 .doesNotContain("\"name\":\"depth\"");
-        CheckedModule calling = program.modules().stream()
-                .filter(it -> it.name().equals("app.calling"))
-                .findFirst()
-                .orElseThrow();
+        CheckedModule calling = calling(program);
         assertThat(calling.helpers()).noneMatch(it -> it.declares().toString().contains("depth"));
-        Running running = Running.of(program);
         CheckedBehavior twice = named(calling, "twice");
-        List<StandsIn> standIns = switch (twice.rows().getFirst().statement()) {
-            case CheckedRow.WithStandIns it -> it.standsIn();
-            case CheckedRow.SelfContained it -> throw new AssertionError("no stand-in: " + it);
-            case CheckedRow.AnswerOwed it -> throw new AssertionError("no stand-in: " + it);
-            case CheckedRow.NotReproducible it -> throw new AssertionError("not run: " + it.why());
-        };
+        List<StandsIn> standIns = standsIn(calling, "twice");
 
         assertThat(running.answeredOrEnded(calling, twice, given(1L), standIns))
                 .as("nought answered for something one deep")
@@ -243,6 +248,15 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
             """;
 
     /**
+     * {@code CALLING_IT} checked against the build of {@code DECLARING_A_HELPER}, linked with that
+     * build's object and with what the row of {@code twice} stands in with.
+     */
+    private static final Fixture<Running> CALLING_IT_BUILT = Fixture.combine(
+            checkedAgainst(CALLING_IT, DECLARING_A_HELPER), objectOf(DECLARING_A_HELPER),
+            (program, declaring) -> Running.built(program, List.of(declaring), List.of(),
+                    List.of(standsIn(program.modules().getFirst(), "twice"))));
+
+    /**
      * An answer a host supplies is held wherever it crosses in, in whichever build's code that is:
      * the behavior is another build's here, and the body that calls for it is this one's.
      *
@@ -252,24 +266,17 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
      */
     @Test
     void anAnswerFromOutsideIsHeldWhereAnotherBuildsBodyCallsForIt() throws Exception {
-        CheckedProgram program = Checked.of(List.of(CALLING_IT),
-                ModulePath.of(Compiler.compile(DECLARING_A_HELPER)));
-        byte[] declaring = NativeArtifacts.object(Checked.of(List.of(DECLARING_A_HELPER)));
+        Running running = CALLING_IT_BUILT.get();
+        CheckedProgram program = running.program();
         String written = ProgramWriter.written(program);
         assertThat(written).contains(
                 "\"module\":\"lib.declaring\",\"name\":\"lookUp\",\"is\":\"injected\"");
         assertThat(written).contains("\"ensures\":{\"at\":\"crossing-elsewhere\"}");
         assertThat(written).as("the rule and what it calls stay with the build that declares them")
                 .doesNotContain("\"name\":\"depth\"");
-        Running running = Running.of(program, List.of(declaring));
         CheckedModule calling = program.modules().getFirst();
         CheckedBehavior twice = named(calling, "twice");
-        List<StandsIn> standIns = switch (twice.rows().getFirst().statement()) {
-            case CheckedRow.WithStandIns it -> it.standsIn();
-            case CheckedRow.SelfContained it -> throw new AssertionError("no stand-in: " + it);
-            case CheckedRow.AnswerOwed it -> throw new AssertionError("no stand-in: " + it);
-            case CheckedRow.NotReproducible it -> throw new AssertionError("not run: " + it.why());
-        };
+        List<StandsIn> standIns = standsIn(calling, "twice");
 
         assertThat(running.answeredOrEnded(calling, twice, given(1L), standIns))
                 .as("nought answered for something one deep")
@@ -306,23 +313,25 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
                 | "nought doubled" : (0) -> 0
             """;
 
+    /**
+     * {@code STAGING_IT} checked against the build of {@code DECLARING_WHAT_A_HOST_ANSWERS}, linked
+     * with that build's object and with what the row of {@code twice} stands in with.
+     */
+    private static final Fixture<Running> STAGING_IT_BUILT = Fixture.combine(
+            checkedAgainst(STAGING_IT, DECLARING_WHAT_A_HOST_ANSWERS),
+            objectOf(DECLARING_WHAT_A_HOST_ANSWERS),
+            (program, declaring) -> Running.built(program, List.of(declaring), List.of(),
+                    List.of(standsIn(program.modules().getFirst(), "twice"))));
+
     /** The same answer of another build's behavior, crossing in where a composition here applies
      *  it as a stage. */
     @Test
     void anAnswerFromOutsideIsHeldWhereAnotherBuildsStageAppliesIt() throws Exception {
-        CheckedProgram program = Checked.of(List.of(STAGING_IT),
-                ModulePath.of(Compiler.compile(DECLARING_WHAT_A_HOST_ANSWERS)));
-        byte[] declaring =
-                NativeArtifacts.object(Checked.of(List.of(DECLARING_WHAT_A_HOST_ANSWERS)));
-        Running running = Running.of(program, List.of(declaring));
+        Running running = STAGING_IT_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule staging = program.modules().getFirst();
         CheckedBehavior looked = named(staging, "looked");
-        List<StandsIn> standIns = switch (named(staging, "twice").rows().getFirst().statement()) {
-            case CheckedRow.WithStandIns it -> it.standsIn();
-            case CheckedRow.SelfContained it -> throw new AssertionError("no stand-in: " + it);
-            case CheckedRow.AnswerOwed it -> throw new AssertionError("no stand-in: " + it);
-            case CheckedRow.NotReproducible it -> throw new AssertionError("not run: " + it.why());
-        };
+        List<StandsIn> standIns = standsIn(staging, "twice");
 
         assertThat(running.answeredOrEnded(staging, looked, given(5L), standIns))
                 .as("nought answered for five")
@@ -332,25 +341,29 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
                 .isEqualTo(new RunOutcome.Answered(new ObservedValue.Integer(0)));
     }
 
+    private static final Fixture<Running> SHRUNK = Fixture.combine(
+            checkedAgainst("""
+                    module app.uses exposing ( shrunk )
+                    import lib.held ( shrink )
+
+                    behavior shrunk : (n: Int) -> Int
+                    let shrunk (n) = shrink(n)
+                    """, DECLARED_ELSEWHERE),
+            objectOf(DECLARED_ELSEWHERE),
+            (program, before) -> Running.built(program, List.of(before)));
+
     /**
      * Another build's behavior with a body is held by that build's object, where it answers, and
      * a call from here reaches the place it is held. Nothing here runs its rule a second time.
      */
     @Test
     void anotherBuildsBehaviorIsHeldWhereThatBuildAnswersIt() throws Exception {
-        CheckedProgram program = Checked.of(List.of("""
-                module app.uses exposing ( shrunk )
-                import lib.held ( shrink )
-
-                behavior shrunk : (n: Int) -> Int
-                let shrunk (n) = shrink(n)
-                """), ModulePath.of(Compiler.compile(DECLARED_ELSEWHERE)));
-        byte[] before = NativeArtifacts.object(Checked.of(List.of(DECLARED_ELSEWHERE)));
+        Running running = SHRUNK.get();
+        CheckedProgram program = running.program();
 
         assertThat(ProgramWriter.written(program)).contains(
                 "\"module\":\"lib.held\",\"name\":\"shrink\",\"is\":\"elsewhere\"");
         assertThat(ProgramWriter.written(program)).contains("\"ensures\":{\"at\":\"callee-elsewhere\"}");
-        Running running = Running.of(program, List.of(before));
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior shrunk = named(module, "shrunk");
 
@@ -358,42 +371,6 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
                 .isEqualTo(new RunOutcome.Aborted(AbortKind.ENSURES_NOT_HELD));
         assertThat(running.answeredOrEnded(module, shrunk, given(5L)))
                 .isEqualTo(new RunOutcome.Answered(new ObservedValue.Integer(4)));
-    }
-
-    /**
-     * Rows over behaviors that declare what their answers owe hold natively, the way every other row
-     * does, where the answer is held at the callee and where it crosses in.
-     */
-    @Test
-    void everyRowOverABehaviorThatDeclaresWhatItsAnswerOwesHolds() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds("""
-                module rows
-
-                behavior shrink : (n: Int) -> Int
-                    ensures notAbove = value <= n
-
-                let shrink (n) = n - 1
-
-                data Found = { id: Int }
-                data Missing
-
-                behavior find : (id: Int) -> Found | Missing
-                    ensures Found -> value.id == id
-
-                let find (id) = if id > 0 then Found { id = id } else Missing
-
-                behavior idOf : (id: Int) -> Int
-                let idOf (id) = match find(id) with
-                    | Found as f -> f.id
-                    | Missing -> 0
-
-                example shrink
-                    | "one less" : (5) -> 4
-
-                example idOf
-                    | "found" : (3) -> 3
-                    | "missing" : (0) -> 0
-                """, HELD_WHERE_IT_CROSSES_IN, STOOD_IN_FOR_WHERE_IT_ANSWERS);
     }
 
     /**
@@ -424,11 +401,50 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
                 | "nought, which is not above five" : (5) -> 0
             """;
 
-    private static void assertEndsButItsNeighbourAnswers(String source, String behavior, long ends,
+    private static final Fixture<Running> ROWS = Running.fixture("""
+            module rows
+
+            behavior shrink : (n: Int) -> Int
+                ensures notAbove = value <= n
+
+            let shrink (n) = n - 1
+
+            data Found = { id: Int }
+            data Missing
+
+            behavior find : (id: Int) -> Found | Missing
+                ensures Found -> value.id == id
+
+            let find (id) = if id > 0 then Found { id = id } else Missing
+
+            behavior idOf : (id: Int) -> Int
+            let idOf (id) = match find(id) with
+                | Found as f -> f.id
+                | Missing -> 0
+
+            example shrink
+                | "one less" : (5) -> 4
+
+            example idOf
+                | "found" : (3) -> 3
+                | "missing" : (0) -> 0
+            """, HELD_WHERE_IT_CROSSES_IN, STOOD_IN_FOR_WHERE_IT_ANSWERS);
+
+    /**
+     * Rows over behaviors that declare what their answers owe hold natively, the way every other row
+     * does, where the answer is held at the callee and where it crosses in.
+     */
+    @Test
+    void everyRowOverABehaviorThatDeclaresWhatItsAnswerOwesHolds() throws Exception {
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(ROWS);
+    }
+
+    private static void assertEndsButItsNeighbourAnswers(Fixture<Running> declared,
+                                                         String behavior, long ends,
                                                          long answers, long answered)
             throws Exception {
-        CheckedProgram program = Checked.of(List.of(source));
-        Running running = Running.of(program);
+        Running running = declared.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior reached = named(module, behavior);
 
@@ -448,16 +464,11 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
     private static void assertCrossingEndsButItsNeighbourAnswers(String behavior, long ends,
                                                                  long answers, long answered)
             throws Exception {
-        CheckedProgram program = Checked.of(List.of(HELD_WHERE_IT_CROSSES_IN));
-        Running running = Running.of(program);
+        Running running = HELD_WHERE_IT_CROSSES_IN_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior reached = named(module, behavior);
-        List<StandsIn> standIns = switch (named(module, "twice").rows().getFirst().statement()) {
-            case CheckedRow.WithStandIns it -> it.standsIn();
-            case CheckedRow.SelfContained it -> throw new AssertionError("no stand-in: " + it);
-            case CheckedRow.AnswerOwed it -> throw new AssertionError("no stand-in: " + it);
-            case CheckedRow.NotReproducible it -> throw new AssertionError("not run: " + it.why());
-        };
+        List<StandsIn> standIns = standsIn(module, "twice");
 
         assertThat(running.answeredOrEnded(module, reached, given(ends), standIns))
                 .as("%s handed %s", behavior, ends)
@@ -466,6 +477,34 @@ class AnAnswerIsHeldToWhatItsBehaviorDeclaresTest {
                 .as("%s handed %s, which is the control the ending above is read against",
                         behavior, answers)
                 .isEqualTo(new RunOutcome.Answered(new ObservedValue.Integer(answered)));
+    }
+
+    /** What the first row of {@code behavior} stands in with, which the checker read. */
+    private static List<StandsIn> standsIn(CheckedModule module, String behavior) {
+        return switch (named(module, behavior).rows().getFirst().statement()) {
+            case CheckedRow.WithStandIns it -> it.standsIn();
+            case CheckedRow.SelfContained it -> throw new AssertionError("no stand-in: " + it);
+            case CheckedRow.AnswerOwed it -> throw new AssertionError("no stand-in: " + it);
+            case CheckedRow.NotReproducible it -> throw new AssertionError("not run: " + it.why());
+        };
+    }
+
+    private static CheckedModule calling(CheckedProgram program) {
+        return program.modules().stream()
+                .filter(it -> it.name().equals("app.calling"))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    /** {@code source} checked against the build of {@code against}, read off the path. */
+    private static Fixture<CheckedProgram> checkedAgainst(String source, String against) {
+        return Fixture.of(() -> ModulePath.of(Compiler.compile(against)))
+                .map(path -> Checked.of(List.of(source), path));
+    }
+
+    /** The object {@code source} is built to on its own, which a run links beside the program. */
+    private static Fixture<byte[]> objectOf(String source) {
+        return Checked.fixture(source).map(NativeArtifacts::object);
     }
 
     private static CheckedBehavior named(CheckedModule module, String behavior) {

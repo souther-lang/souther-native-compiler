@@ -2,6 +2,7 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,9 +28,25 @@ class AListIsWrittenAsAnArrayOfItsElementsTest {
             data Grid = { rows: List<List<Int>> }
             """;
 
+    private static final Fixture<Path> WIRE_BUILT = Checked.fixture(WIRE)
+            .map(program -> NativeArtifacts.executable(program, List.of(), harness()));
+
     @Test
     void aListIsReadAndWrittenAsAnArray() throws Exception {
-        String harness = new Decoding()
+        assertThat(AValueIsReadFromTheFormItIsWrittenInTest.ran(WIRE_BUILT.get())).isEqualTo("""
+                order: value {"number":1,"lines":[{"sku":"a","quantity":2},{"sku":"b","quantity":1}]}
+                order empty: value {"number":1,"lines":[]}
+                order bad line: issues [@/lines/2/quantity type_mismatch {"actual":{"string":"string"},"expected":{"string":"long"}}]
+                order every bad line: issues [@/lines/0/sku required] [@/lines/1 invariant_violation {"clause":{"string":"positive"},"module":{"string":"ordering"},"type":{"string":"OrderLine"}}] [@/lines/2 type_mismatch {"actual":{"string":"number"},"expected":{"string":"object"}}]
+                order lines object: issues [@/lines type_mismatch {"actual":{"string":"object"},"expected":{"string":"array"}}]
+                order no lines: issues [@/lines required]
+                grid: value {"rows":[[1,2],[],[3]]}
+                grid bad cell: issues [@/rows/1/1 type_mismatch {"actual":{"string":"boolean"},"expected":{"string":"long"}}]
+                """);
+    }
+
+    private static String harness() {
+        return new Decoding()
                 .type("ordering", "Order").type("ordering", "Grid")
                 .row("order", "Order",
                         "{\"number\":1,\"lines\":[{\"sku\":\"a\",\"quantity\":2},{\"sku\":\"b\",\"quantity\":1}]}")
@@ -44,17 +61,5 @@ class AListIsWrittenAsAnArrayOfItsElementsTest {
                 .row("grid", "Grid", "{\"rows\":[[1,2],[],[3]]}")
                 .row("grid bad cell", "Grid", "{\"rows\":[[1,2],[3,true]]}")
                 .harness();
-
-        assertThat(AValueIsReadFromTheFormItIsWrittenInTest.run(
-                Checked.of(List.of(WIRE)), harness)).isEqualTo("""
-                order: value {"number":1,"lines":[{"sku":"a","quantity":2},{"sku":"b","quantity":1}]}
-                order empty: value {"number":1,"lines":[]}
-                order bad line: issues [@/lines/2/quantity type_mismatch {"actual":{"string":"string"},"expected":{"string":"long"}}]
-                order every bad line: issues [@/lines/0/sku required] [@/lines/1 invariant_violation {"clause":{"string":"positive"},"module":{"string":"ordering"},"type":{"string":"OrderLine"}}] [@/lines/2 type_mismatch {"actual":{"string":"number"},"expected":{"string":"object"}}]
-                order lines object: issues [@/lines type_mismatch {"actual":{"string":"object"},"expected":{"string":"array"}}]
-                order no lines: issues [@/lines required]
-                grid: value {"rows":[[1,2],[],[3]]}
-                grid bad cell: issues [@/rows/1/1 type_mismatch {"actual":{"string":"boolean"},"expected":{"string":"long"}}]
-                """);
     }
 }

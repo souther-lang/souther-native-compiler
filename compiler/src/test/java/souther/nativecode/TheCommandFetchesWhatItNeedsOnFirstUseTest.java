@@ -91,7 +91,7 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
          * fetched serves the one this build made ({@link #serveTheDriverThisBuildMade}).
          */
         Map<String, String> serveGenerator() throws Exception {
-            byte[] jar = jar();
+            byte[] jar = JAR_BYTES.get();
             byte[] bundle = bundle(Map.of(NativeBundle.DRIVER, "#!/bin/sh\n",
                     NativeBundle.ARCHIVE, "archive", NativeBundle.REQUIREMENTS, "-lm\n"));
             files.put(JAR, jar);
@@ -106,8 +106,9 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
          * compiles with is one whose driver it fetches.
          */
         Map<String, String> serveTheDriverThisBuildMade() throws Exception {
-            files.put(bundleAt(), BUILT.bundle());
-            return Map.of(ReleaseChecksums.bundle(NativeBundle.platform()), BUILT.sha256());
+            Bundled built = BUILT.get();
+            files.put(bundleAt(), built.bundle());
+            return Map.of(ReleaseChecksums.bundle(NativeBundle.platform()), built.sha256());
         }
 
         /**
@@ -116,11 +117,12 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
          * takes a release from nothing kept to a finished library.
          */
         Map<String, String> serveTheReleaseThisBuildMade() throws Exception {
-            byte[] jar = jar();
+            byte[] jar = JAR_BYTES.get();
+            Bundled released = RELEASED.get();
             files.put(JAR, jar);
-            files.put(bundleAt(), RELEASED.bundle());
+            files.put(bundleAt(), released.bundle());
             return Map.of(ReleaseChecksums.generator("php"), Fetching.sha256(jar),
-                    ReleaseChecksums.bundle(NativeBundle.platform()), RELEASED.sha256());
+                    ReleaseChecksums.bundle(NativeBundle.platform()), released.sha256());
         }
 
         @Override
@@ -813,47 +815,30 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
      * runtime archive beside it stands in for the one a release holds: a driver writing an object
      * links nothing, and the archive is most of a bundle's bytes, hashed and unpacked each time.
      */
-    private static final Bundled BUILT = new Bundled(false);
+    private static final Fixture<Bundled> BUILT = Fixture.of(() -> Bundled.of(false));
 
     /** The same driver with the runtime this build made beside it, which linking a library reads. */
-    private static final Bundled RELEASED = new Bundled(true);
+    private static final Fixture<Bundled> RELEASED = Fixture.of(() -> Bundled.of(true));
 
-    private static final class Bundled {
-        private final boolean withTheRuntime;
-        private byte[] bundle;
-        private String sha256;
+    /** A bundle, zipped, and the checksum a release would carry for it. */
+    private record Bundled(byte[] bundle, String sha256) {
 
-        Bundled(boolean withTheRuntime) {
-            this.withTheRuntime = withTheRuntime;
-        }
-
-        synchronized byte[] bundle() throws IOException {
-            if (bundle == null) {
-                Path built = Repository.file("native", "target", "debug");
-                Map<String, byte[]> files = new LinkedHashMap<>();
-                files.put(NativeBundle.DRIVER,
-                        Files.readAllBytes(built.resolve(NativeBundle.DRIVER)));
-                files.put(NativeBundle.ARCHIVE, withTheRuntime
-                        ? Files.readAllBytes(built.resolve(NativeBundle.ARCHIVE))
-                        : bytes("archive"));
-                files.put(NativeBundle.REQUIREMENTS, withTheRuntime
-                        ? Files.readAllBytes(built.resolve(NativeBundle.REQUIREMENTS))
-                        : bytes("-lm\n"));
-                bundle = zip(files);
-            }
-            return bundle;
-        }
-
-        synchronized String sha256() throws IOException {
-            if (sha256 == null) {
-                sha256 = Fetching.sha256(bundle());
-            }
-            return sha256;
+        static Bundled of(boolean withTheRuntime) throws IOException {
+            Path built = Repository.file("native", "target", "debug");
+            Map<String, byte[]> files = new LinkedHashMap<>();
+            files.put(NativeBundle.DRIVER, Files.readAllBytes(built.resolve(NativeBundle.DRIVER)));
+            files.put(NativeBundle.ARCHIVE, withTheRuntime
+                    ? Files.readAllBytes(built.resolve(NativeBundle.ARCHIVE))
+                    : bytes("archive"));
+            files.put(NativeBundle.REQUIREMENTS, withTheRuntime
+                    ? Files.readAllBytes(built.resolve(NativeBundle.REQUIREMENTS))
+                    : bytes("-lm\n"));
+            byte[] bundle = zip(files);
+            return new Bundled(bundle, Fetching.sha256(bundle));
         }
     }
 
     /** A jar of the generator a test serves, found the way a real one is: through its service file. */
-    private static byte[] jar() throws IOException {
-        return GeneratorJar.of("php", FetchedGenerator.class).bytes();
-    }
+    private static final Fixture<byte[]> JAR_BYTES =
+            Fixture.of(() -> GeneratorJar.of("php", FetchedGenerator.class).bytes());
 }

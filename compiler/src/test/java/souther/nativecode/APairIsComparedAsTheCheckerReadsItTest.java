@@ -1,11 +1,9 @@
 package souther.nativecode;
 
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.program.CheckedBehavior;
 import souther.compiler.program.CheckedModule;
-import souther.compiler.program.CheckedProgram;
 import souther.nativecode.transport.ProgramWriter;
 
 import java.util.Arrays;
@@ -141,18 +139,11 @@ class APairIsComparedAsTheCheckerReadsItTest {
             }
             """;
 
-    private static CheckedProgram program;
-    private static Running running;
-    private static CheckedModule module;
-
-    @BeforeAll
-    static void build() throws Exception {
-        program = Checked.of(List.of(SOURCE));
-        running = Running.of(program);
-        module = program.modules().getFirst();
-    }
+    private static final Fixture<Running> SOURCE_BUILT = Running.fixture(SOURCE);
 
     private static RunOutcome run(String name, long... given) throws Exception {
+        Running running = SOURCE_BUILT.get();
+        CheckedModule module = running.program().modules().getFirst();
         CheckedBehavior behavior = module.behaviors().stream()
                 .filter(it -> it.name().name().equals(name))
                 .findFirst()
@@ -172,8 +163,8 @@ class APairIsComparedAsTheCheckerReadsItTest {
      * name it wears, and reads the literal as that, for this operator only.
      */
     @Test
-    void theCheckerOpensTheNewtypeBesideALiteral() {
-        assertThat(ProgramWriter.written(program))
+    void theCheckerOpensTheNewtypeBesideALiteral() throws Exception {
+        assertThat(ProgramWriter.written(SOURCE_BUILT.get().program()))
                 .contains("\"reading\":{\"is\":\"opened\",\"newtype\":{\"ref\":{\"is\":\"declared\","
                         + "\"declared\":\"comparing.Amount\"}},\"base\":{\"prim\":\"INT\"}}")
                 .contains("\"reading\":{\"is\":\"opened\",\"newtype\":{\"ref\":{\"is\":\"declared\","

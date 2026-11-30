@@ -1,13 +1,13 @@
 package souther.nativecode.transport;
 
+import souther.compiler.program.CheckedProgram;
+import souther.nativecode.Fixture;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,12 +35,14 @@ class AValueThatHandsOverAnotherValueCrossesTest {
             let ys = ks
             """;
 
+    private static final Fixture<CheckedProgram> MODULE_BUILT = Checked.fixture(MODULE);
+
     private static final Path FIXTURE =
             Repository.file("native", "crates", "compiler", "tests", "values.transport.json");
 
     @Test
-    void aValueNamingAnotherCrossesWithTheHandoverThatCarriesIt() {
-        String written = ProgramWriter.written(Checked.of(List.of(MODULE)));
+    void aValueNamingAnotherCrossesWithTheHandoverThatCarriesIt() throws Exception {
+        String written = ProgramWriter.written(MODULE_BUILT.get());
 
         assertThat(written).isEqualTo("""
                 {"transport":36,"declarations":[{"module":"m","name":"P","by":"amodule","is":"product",\
@@ -74,8 +76,8 @@ class AValueThatHandsOverAnotherValueCrossesTest {
     /** What the driver is tested against is this, written to a file rather than described there
      *  again — the same split every other transport fixture keeps. */
     @Test
-    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws IOException {
+    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws Exception {
         assertThat(Files.readString(FIXTURE, StandardCharsets.UTF_8).strip())
-                .isEqualTo(ProgramWriter.written(Checked.of(List.of(MODULE))));
+                .isEqualTo(ProgramWriter.written(MODULE_BUILT.get()));
     }
 }

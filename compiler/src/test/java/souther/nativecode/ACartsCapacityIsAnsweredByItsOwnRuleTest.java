@@ -1,9 +1,8 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
+import souther.compiler.program.CheckedProgram;
 import souther.nativecode.transport.ProgramWriter;
-
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -90,20 +89,23 @@ class ACartsCapacityIsAnsweredByItsOwnRuleTest {
                 | "the total over the limit" : (9999, 2) -> false
             """;
 
+    private static final Fixture<CheckedProgram> CART_CHECKED = Checked.fixture(CART);
+    private static final Fixture<Running> FITTING_BUILT = Running.fixture(FITTING);
+
     @Test
     void addingAnItemCompilesAsTheModelWritesIt() throws Exception {
-        assertThat(NativeCompiler.compile(Checked.of(List.of(CART)))).isNotEmpty();
+        assertThat(NativeCompiler.compile(CART_CHECKED.get())).isNotEmpty();
     }
 
     @Test
     void aCartAtTheLimitTakesTheItemAndOneOverItIsFull() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(FITTING);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(FITTING_BUILT);
     }
 
     /** The capacity is decided by the type's clause, which is the one place it is written. */
     @Test
-    void theCapacityIsAskedOfPendingItemAndWrittenNowhereElse() {
-        String written = ProgramWriter.written(Checked.of(List.of(CART)));
+    void theCapacityIsAskedOfPendingItemAndWrittenNowhereElse() throws Exception {
+        String written = ProgramWriter.written(CART_CHECKED.get());
 
         assertThat(written)
                 .contains("{\"core\":\"attempt\",\"declared\":\"com.example.cart.domain.PendingItem\"")

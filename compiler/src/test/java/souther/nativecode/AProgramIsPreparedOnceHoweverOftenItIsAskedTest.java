@@ -11,15 +11,14 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A program asked many questions is written out, handed to a harness and linked once, however the
- * questions are asked.
+ * A program asked many questions was written out, handed to a harness and linked before the first
+ * of them, once, and asking builds nothing more.
  *
  * <p>What is kept was always found again, so a test asking the same program thousands of questions
  * answered every one of them correctly while it wrote the program out and generated its harness for
  * each: the temporal oracle spent fourteen seconds of CI on it (#133). Nothing a question answers
  * says so, and a count of links does not either, since the link was found each time. So the
- * preparing is counted here, and asked through a Running made for every question, which is how
- * the helpers that make one per question ask.
+ * building is counted here, before the questions and after them.
  */
 class AProgramIsPreparedOnceHoweverOftenItIsAskedTest {
 
@@ -33,10 +32,14 @@ class AProgramIsPreparedOnceHoweverOftenItIsAskedTest {
             let lessened (n) = n - 1
             """;
 
+    private static final Fixture<Running> PREPARED = Running.fixture(SOURCE);
+
     @Test
-    void aProgramIsWrittenGeneratedForAndLinkedOnceForEveryQuestionAskedOfIt() throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE));
+    void aProgramIsWrittenCompiledAndLinkedOnceBeforeAnyQuestionIsAskedOfIt() throws Exception {
+        Running running = PREPARED.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
+        List<Integer> before = built(program);
 
         for (int n = 0; n < 50; n++) {
             for (String name : List.of("doubled", "lessened")) {
@@ -45,15 +48,20 @@ class AProgramIsPreparedOnceHoweverOftenItIsAskedTest {
                         .findFirst()
                         .orElseThrow();
                 long expected = name.equals("doubled") ? n * 2L : n - 1L;
-                assertThat(Running.of(program).answeredOrEnded(module, behavior,
+                assertThat(running.answeredOrEnded(module, behavior,
                         List.of(new ObservedValue.Integer(n))))
                         .isEqualTo(new RunOutcome.Answered(new ObservedValue.Integer(expected)));
             }
         }
 
-        assertThat(NativeArtifacts.writingsOf(program)).as("writings").isEqualTo(1);
-        assertThat(Running.harnessesOf(program)).as("harnesses").isEqualTo(1);
-        assertThat(NativeArtifacts.compilationsOf(program)).as("compilations").isEqualTo(1);
-        assertThat(NativeArtifacts.linksOf(program)).as("links").isEqualTo(1);
+        assertThat(before).as("writings, compilations and links before the first question")
+                .containsExactly(1, 1, 1);
+        assertThat(built(program)).as("writings, compilations and links after the last")
+                .isEqualTo(before);
+    }
+
+    private static List<Integer> built(CheckedProgram program) {
+        return List.of(NativeArtifacts.writingsOf(program), NativeArtifacts.compilationsOf(program),
+                NativeArtifacts.linksOf(program));
     }
 }

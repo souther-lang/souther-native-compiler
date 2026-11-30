@@ -58,6 +58,8 @@ class AValueIsBuiltOnlyWhereItsClausesHoldTest {
             let twice (n) = Positive(Positive(n).value * 2).value
             """;
 
+    private static final Fixture<Running> SOURCE_BUILT = Running.fixture(SOURCE);
+
     @Test
     void aValueWhoseClauseHoldsIsBuiltAndOneWhoseClauseDoesNotEndsTheRun() throws Exception {
         assertEndsButItsNeighbourAnswers("checked", List.of(0L), AbortKind.INVARIANT_NOT_HELD,
@@ -106,13 +108,7 @@ class AValueIsBuiltOnlyWhereItsClausesHoldTest {
                 List.of(MOST / 2), MOST / 2 * 2);
     }
 
-    /**
-     * Rows over types that state what their values owe hold natively, the way every other row does,
-     * a clause reading a field a spread took in among them.
-     */
-    @Test
-    void everyRowOverATypeThatStatesClausesHolds() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds("""
+    private static final Fixture<Running> ROWS_BUILT = Running.fixture("""
                 module rows
 
                 data Positive = Int
@@ -133,16 +129,17 @@ class AValueIsBuiltOnlyWhereItsClausesHoldTest {
                     | "apart" : (1, 5) -> 5
                     | "together" : (2, 2) -> 1
                 """);
-    }
 
     /**
-     * A clause may name a unit's value, which is built while the clause runs, and whatever the
-     * module says of the unit: kept, and named nowhere but in the clause, it is still there to be
-     * built.
+     * Rows over types that state what their values owe hold natively, the way every other row does,
+     * a clause reading a field a spread took in among them.
      */
     @Test
-    void aClauseThatNamesAUnitRuns() throws Exception {
-        CheckedProgram program = Checked.of(List.of("""
+    void everyRowOverATypeThatStatesClausesHolds() throws Exception {
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(ROWS_BUILT);
+    }
+
+    private static final Fixture<Running> READY_BUILT = Running.fixture("""
                 module ready exposing ( checked )
 
                 data Ready
@@ -159,8 +156,17 @@ class AValueIsBuiltOnlyWhereItsClausesHoldTest {
 
                 behavior checked : (n: Int) -> Int
                 let checked (n) = Positive(n).value
-                """));
-        Running running = Running.of(program);
+                """);
+
+    /**
+     * A clause may name a unit's value, which is built while the clause runs, and whatever the
+     * module says of the unit: kept, and named nowhere but in the clause, it is still there to be
+     * built.
+     */
+    @Test
+    void aClauseThatNamesAUnitRuns() throws Exception {
+        Running running = READY_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior checked = module.behaviors().getFirst();
 
@@ -173,8 +179,8 @@ class AValueIsBuiltOnlyWhereItsClausesHoldTest {
     private static void assertEndsButItsNeighbourAnswers(String behavior, List<Long> ends,
                                                          AbortKind with, List<Long> answers,
                                                          long answered) throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE));
-        Running running = Running.of(program);
+        Running running = SOURCE_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior reached = module.behaviors().stream()
                 .filter(it -> it.name().name().equals(behavior))

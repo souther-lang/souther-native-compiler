@@ -1,6 +1,7 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
+import souther.compiler.program.CheckedProgram;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -56,6 +57,14 @@ class AHostReachesAValueWithoutItsLayoutTest {
     private static final List<String> LAYOUT =
             List.of("SLOT", "WHICH", "HELD", "NOTHING", "field_at", "souther$type$");
 
+    private static final Fixture<CheckedProgram> SHOP_CHECKED = Checked.fixture(SHOP);
+
+    private static final Fixture<Path> SHOP_BUILT =
+            SHOP_CHECKED.map(program -> NativeArtifacts.executable(program, List.of(), harness()));
+
+    private static final Fixture<Set<String>> SHOP_DEFINED =
+            SHOP_CHECKED.map(program -> NativeArtifacts.built(program).defined());
+
     @Test
     void aHostBuildsHandsOverAndReadsAValueThroughTheObject() throws Exception {
         String harness = harness();
@@ -63,7 +72,7 @@ class AHostReachesAValueWithoutItsLayoutTest {
             assertThat(harness).as("the harness says nothing of the layout").doesNotContain(layout);
         }
 
-        Path run = NativeArtifacts.executable(Checked.of(List.of(SHOP)), List.of(), harness);
+        Path run = SHOP_BUILT.get();
         Process process = new ProcessBuilder(run.toString()).redirectErrorStream(true).start();
         String said = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(process.waitFor()).as(said).isZero();
@@ -92,7 +101,7 @@ class AHostReachesAValueWithoutItsLayoutTest {
      */
     @Test
     void aHostReachesWhatTheModulePublishesAndNothingItKeeps() throws Exception {
-        Set<String> defined = NativeArtifacts.built(Checked.of(List.of(SHOP))).defined();
+        Set<String> defined = SHOP_DEFINED.get();
 
         assertThat(defined).contains(
                 host("Money$construct"), host("Money$field$value"),

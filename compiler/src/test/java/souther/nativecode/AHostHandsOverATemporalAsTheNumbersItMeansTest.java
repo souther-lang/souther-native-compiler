@@ -1,7 +1,6 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -142,21 +141,25 @@ class AHostHandsOverATemporalAsTheNumbersItMeansTest {
             }
             """;
 
-    @Test
-    void aCProgramIncludingOnlyTheHeaderMakesATemporalOfItsNumbersAndReadsThemBack(
-            @TempDir Path into) throws Exception {
-        assertThat(HARNESS).doesNotContain("__asm__").doesNotContain("extern");
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(CALENDAR)), into);
+    /** {@link #HARNESS} compiled against the header of {@link #CALENDAR}'s library and linked. */
+    private static final Fixture<Path> HOST = Checked.fixture(CALENDAR).map(program -> {
+        Path into = Fixture.directory("calendar");
+        NativeCompiler.Library library = NativeCompiler.library(program, into);
         Path source = into.resolve("host.c");
         Files.writeString(source, Running.spelt(HARNESS), StandardCharsets.UTF_8);
         Path executable = into.resolve("host");
-
         said(List.of("cc", "-Wall", "-Werror", "-o", executable.toString(), source.toString(),
                 "-I", library.header().getParent().toString(), library.library().toString(),
                 "-Wl,-rpath," + library.library().getParent()));
+        return executable;
+    });
 
-        assertThat(said(List.of(executable.toString()))).isEqualTo("""
+    @Test
+    void aCProgramIncludingOnlyTheHeaderMakesATemporalOfItsNumbersAndReadsThemBack()
+            throws Exception {
+        assertThat(HARNESS).doesNotContain("__asm__").doesNotContain("extern");
+
+        assertThat(said(List.of(HOST.get().toString()))).isEqualTo("""
                 shifted: made 1 status 0 2026-3-2 from 2026-1-31
                 parsed: status 0 case 0 2024-2-29, status 0 case 1
                 made: case 0 2026-1-31

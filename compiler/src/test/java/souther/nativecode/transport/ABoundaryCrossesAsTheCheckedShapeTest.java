@@ -1,9 +1,9 @@
 package souther.nativecode.transport;
 
+import souther.compiler.program.CheckedProgram;
+import souther.nativecode.Fixture;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
-
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -49,12 +49,14 @@ class ABoundaryCrossesAsTheCheckedShapeTest {
             let lengthOf (n) = if n > 0 then n else NotFound
             """;
 
-    private static String written() {
-        return ProgramWriter.written(Checked.of(List.of(SHOP)));
+    private static final Fixture<CheckedProgram> SHOP_BUILT = Checked.fixture(SHOP);
+
+    private static String written() throws Exception {
+        return ProgramWriter.written(SHOP_BUILT.get());
     }
 
     @Test
-    void anAnswerOfADeclaredTypeCrossesAsTheNominalShapeTheCheckerSettled() {
+    void anAnswerOfADeclaredTypeCrossesAsTheNominalShapeTheCheckerSettled() throws Exception {
         assertThat(written()).contains(
                 "\"name\":\"openDoor\",\"is\":\"body\",\"parameters\":{\"named\":[{\"name\":\"n\",\"input\":{\"is\":\"scalar\",\"scalar\":\"INT\"}}]},"
                         + "\"output\":{\"is\":\"nominal\",\"named\":{\"is\":\"declared\",\"declared\":\"shop.Door\"}},"
@@ -62,7 +64,7 @@ class ABoundaryCrossesAsTheCheckedShapeTest {
     }
 
     @Test
-    void aFieldCarriesItsCodecShapeWithItsName() {
+    void aFieldCarriesItsCodecShapeWithItsName() throws Exception {
         assertThat(written()).contains(
                 "\"name\":\"Holder\",\"by\":\"amodule\",\"is\":\"product\",\"fields\":["
                         + "{\"name\":\"state\",\"binding\":0,\"codec\":{\"is\":\"named\",\"named\":{\"is\":\"declared\",\"declared\":\"shop.Closed\"}}},"
@@ -72,7 +74,7 @@ class ABoundaryCrossesAsTheCheckedShapeTest {
     }
 
     @Test
-    void aSumCarriesTheFormItsAlternativesTravelIn() {
+    void aSumCarriesTheFormItsAlternativesTravelIn() throws Exception {
         String written = written();
 
         assertThat(written).contains(
@@ -90,7 +92,7 @@ class ABoundaryCrossesAsTheCheckedShapeTest {
     }
 
     @Test
-    void anAnswerNobodyNamedCarriesItsCasesBesideItsType() {
+    void anAnswerNobodyNamedCarriesItsCasesBesideItsType() throws Exception {
         assertThat(written()).contains(
                 "\"name\":\"bill\",\"is\":\"body\",\"parameters\":{\"named\":[{\"name\":\"n\",\"input\":{\"is\":\"scalar\",\"scalar\":\"INT\"}}]},"
                         + "\"output\":{\"is\":\"cases\",\"type\":{\"union\":["
@@ -107,21 +109,23 @@ class ABoundaryCrossesAsTheCheckedShapeTest {
      * refuse the document over.
      */
     @Test
-    void aPrimitiveMemberOfAnAnswerCrossesAsTheCaseItIs() {
+    void aPrimitiveMemberOfAnAnswerCrossesAsTheCaseItIs() throws Exception {
         assertThat(written()).contains(
                 "\"cases\":[{\"is\":\"primitive\",\"prim\":\"INT\"},"
                         + "{\"is\":\"declared\",\"declared\":\"shop.NotFound\"}]");
     }
 
-    @Test
-    void aCollectionTypeCrossesWholeRatherThanRefusingTheDocument() {
-        String written = ProgramWriter.written(Checked.of(List.of("""
+    private static final Fixture<CheckedProgram> LISTS = Checked.fixture("""
                 module lists exposing ( none, Bag )
 
                 data Bag = { items: List<Int> }
 
                 behavior none : (n: Int) -> Bag
-                """)));
+                """);
+
+    @Test
+    void aCollectionTypeCrossesWholeRatherThanRefusingTheDocument() throws Exception {
+        String written = ProgramWriter.written(LISTS.get());
 
         assertThat(written).contains(
                 "{\"name\":\"items\",\"binding\":0,\"codec\":{\"is\":\"listof\","

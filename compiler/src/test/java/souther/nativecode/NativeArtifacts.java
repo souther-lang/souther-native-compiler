@@ -194,7 +194,7 @@ final class NativeArtifacts {
 
         synchronized Set<String> defined() throws IOException, InterruptedException {
             if (defined == null) {
-                defined = Set.copyOf(definedIn(bytes.copy()));
+                defined = Set.copyOf(Measured.stage("symbols", () -> definedIn(bytes.copy())));
             }
             return defined;
         }
@@ -253,13 +253,14 @@ final class NativeArtifacts {
      * {@link NativeCompiler#compile} itself, so that what it observes is not an earlier answer.
      */
     static byte[] object(CheckedProgram program) throws IOException, InterruptedException {
+        Fixture.notInATest("an object");
         return built(program).bytes().copy();
     }
 
     /** The program as the driver is handed it, written the first time it is asked for. */
     static String document(CheckedProgram program) {
         return DOCUMENTS.computeIfAbsent(program, it -> {
-            String document = ProgramWriter.written(it);
+            String document = Measured.quietly("document", () -> ProgramWriter.written(it));
             WRITTEN.computeIfAbsent(document, d -> new AtomicInteger()).incrementAndGet();
             return document;
         });
@@ -272,12 +273,13 @@ final class NativeArtifacts {
     }
 
     static Built built(CheckedProgram program) throws IOException, InterruptedException {
+        Fixture.notInATest("an object");
         String document = document(program);
         try {
             return OBJECTS.computeIfAbsent(document, ignored -> {
                 try {
                     COMPILED.computeIfAbsent(document, d -> new AtomicInteger()).incrementAndGet();
-                    byte[] bytes = NativeCompiler.driven(document);
+                    byte[] bytes = Measured.stage("compile", () -> NativeCompiler.driven(document));
                     return new Built(new Bytes(bytes));
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
@@ -301,6 +303,7 @@ final class NativeArtifacts {
     static Path executable(CheckedProgram program, List<Bytes> alongside, String harness,
                            List<RuntimeStandIn> runtime)
             throws IOException, InterruptedException {
+        Fixture.notInATest("an executable");
         String document = document(program);
         Linked key = new Linked(document, List.copyOf(alongside), harness, List.copyOf(runtime));
         Path already = EXECUTABLES.get(key);
@@ -330,6 +333,7 @@ final class NativeArtifacts {
      * compiled a document itself is asking about that document, and nothing else will ask again.
      */
     static Path linked(byte[] object, String harness) throws IOException, InterruptedException {
+        Fixture.notInATest("an executable");
         return link(new Bytes(object), List.of(), harness, List.of());
     }
 
@@ -370,7 +374,7 @@ final class NativeArtifacts {
         }
         command.add(RUNTIME.toString());
         command.addAll(requirements());
-        said(command);
+        Measured.stage("link", () -> said(command));
         return executable;
     }
 

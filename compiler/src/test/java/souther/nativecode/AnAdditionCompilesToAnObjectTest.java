@@ -1,10 +1,9 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
+import souther.compiler.program.CheckedProgram;
 
-import java.io.IOException;
 import java.util.Arrays;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -21,16 +20,17 @@ class AnAdditionCompilesToAnObjectTest {
     private static final byte[] MACH_O = {(byte) 0xcf, (byte) 0xfa, (byte) 0xed, (byte) 0xfe};
     private static final byte[] ELF = {0x7f, 'E', 'L', 'F'};
 
-    @Test
-    void aCheckedProgramCrossesToTheDriverAndAnObjectComesBack()
-            throws IOException, InterruptedException {
-        byte[] object = NativeCompiler.compile(Checked.of(List.of("""
+    private static final Fixture<CheckedProgram> ADDING = Checked.fixture("""
                 module calculation
 
                 behavior add : (a: Int, b: Int) -> Int
 
                 let add (a, b) = a + b
-                """)));
+                """);
+
+    @Test
+    void aCheckedProgramCrossesToTheDriverAndAnObjectComesBack() throws Exception {
+        byte[] object = NativeCompiler.compile(ADDING.get());
 
         assertThat(object).isNotEmpty();
         byte[] head = Arrays.copyOf(object, MACH_O.length);

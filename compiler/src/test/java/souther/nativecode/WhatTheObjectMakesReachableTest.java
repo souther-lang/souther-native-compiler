@@ -49,16 +49,41 @@ class WhatTheObjectMakesReachableTest {
                 | "nothing of it" : (0) -> 0
             """;
 
+    private static final Fixture<CheckedProgram> SURFACE_CHECKED = Checked.fixture(SURFACE);
+
+    private static final Fixture<Running> SURFACE_BUILT = SURFACE_CHECKED.map(Running::built);
+
+    private static final Fixture<byte[]> SURFACE_OBJECT =
+            SURFACE_CHECKED.map(NativeArtifacts::object);
+
     @Test
     void aNameTheModulePublishesIsInTheSymbolTableAndOneItKeepsIsLocalToTheObject()
             throws Exception {
-        Map<String, String> table = named(Checked.of(List.of(SURFACE)));
+        Map<String, String> table = named(SURFACE_OBJECT.get());
 
         assertThat(table)
                 .as("what the object carries: %s", table)
                 .containsEntry("souther" + Running.ABI + ".surfaced.shown", "T")
                 .containsEntry("souther" + Running.ABI + ".surfaced.hidden", "t");
     }
+
+    private static final Fixture<byte[]> SHAPED_OBJECT = Checked.fixture("""
+            module shaped exposing ( Open, made )
+
+            data Open = { n: Int }
+            data Closed = { n: Int }
+                invariant n >= 0
+            data Plain = { n: Int }
+            data Secret = String
+                invariant String.matches("[a-z]+", value)
+
+            behavior made : (n: Int) -> Open
+            let made (n) = {
+                let closed = Closed { n = n }
+                let plain = Plain { n = closed.n }
+                Open { n = plain.n }
+            }
+            """).map(NativeArtifacts::object);
 
     /**
      * A type is built through the object of the build that declares it, and what that object
@@ -71,23 +96,7 @@ class WhatTheObjectMakesReachableTest {
      */
     @Test
     void aTypeIsBuiltWhereTheModuleSaysAndNowhereItDoesNot() throws Exception {
-        Map<String, String> table = named(Checked.of(List.of("""
-                module shaped exposing ( Open, made )
-
-                data Open = { n: Int }
-                data Closed = { n: Int }
-                    invariant n >= 0
-                data Plain = { n: Int }
-                data Secret = String
-                    invariant String.matches("[a-z]+", value)
-
-                behavior made : (n: Int) -> Open
-                let made (n) = {
-                    let closed = Closed { n = n }
-                    let plain = Plain { n = closed.n }
-                    Open { n = plain.n }
-                }
-                """)));
+        Map<String, String> table = named(SHAPED_OBJECT.get());
 
         assertThat(table)
                 .as("what the object carries: %s", table)
@@ -106,9 +115,9 @@ class WhatTheObjectMakesReachableTest {
      */
     @Test
     void everyRowOfAKeptBehaviorHoldsAllTheSame() throws Exception {
-        CheckedProgram program = Checked.of(List.of(SURFACE));
+        Running running = SURFACE_BUILT.get();
+        CheckedProgram program = running.program();
         int asked = 0;
-        Running running = Running.of(program);
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior kept = behaviorOf(module, "hidden");
         List<CheckedRow> rows = kept.rows();
@@ -131,8 +140,8 @@ class WhatTheObjectMakesReachableTest {
      */
     @Test
     void reachingAKeptBehaviorItselfSaysThatIsWhatTheModuleDecided() throws Exception {
-        CheckedProgram program = Checked.of(List.of(SURFACE));
-        Running running = Running.of(program);
+        Running running = SURFACE_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior kept = behaviorOf(module, "hidden");
 
@@ -145,7 +154,7 @@ class WhatTheObjectMakesReachableTest {
     /** The row entries the object carries, which are reached whatever the module publishes. */
     @Test
     void theObjectCarriesAnEntryForEveryRowItWasHandedValuesFor() throws Exception {
-        Map<String, String> table = named(Checked.of(List.of(SURFACE)));
+        Map<String, String> table = named(SURFACE_OBJECT.get());
 
         assertThat(table)
                 .containsEntry("souther" + Running.ABI + ".surfaced.hidden$example$0", "T")
@@ -159,7 +168,7 @@ class WhatTheObjectMakesReachableTest {
      */
     @Test
     void aBoundaryIsOfferedWhereTheEntryItRunsIsReachedFromOutside() throws Exception {
-        Map<String, String> table = named(Checked.of(List.of(SURFACE)));
+        Map<String, String> table = named(SURFACE_OBJECT.get());
 
         assertThat(table)
                 .as("what the object carries: %s", table)
@@ -180,13 +189,12 @@ class WhatTheObjectMakesReachableTest {
      * is the same convention in both formats this builds for. The leading underscore Mach-O writes
      * is taken off again, so what is asked about here is the name the compiler gave.
      */
-    private static Map<String, String> named(CheckedProgram program)
+    private static Map<String, String> named(byte[] compiled)
             throws IOException, InterruptedException {
         Path into = Files.createTempDirectory("souther-native-table");
         try {
             Path object = into.resolve("program.o");
-            // The object of each program once, however many questions are asked of it.
-            Files.write(object, NativeArtifacts.object(program));
+            Files.write(object, compiled);
 
             Process nm = new ProcessBuilder("nm", object.toString())
                     .redirectErrorStream(true)

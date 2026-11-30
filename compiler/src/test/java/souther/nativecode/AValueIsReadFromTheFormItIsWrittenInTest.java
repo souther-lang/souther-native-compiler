@@ -95,9 +95,14 @@ class AValueIsReadFromTheFormItIsWrittenInTest {
             .row("ratio past", "Ratio", "{\"top\":4611686018427387904,\"bottom\":4}")
             .row("tag", "Tag", "\"x\\\"y\"");
 
+    private static final Fixture<CheckedProgram> WIRE_CHECKED = Checked.fixture(WIRE);
+
+    private static final Fixture<Path> ROWS_BUILT =
+            WIRE_CHECKED.map(program -> NativeArtifacts.executable(program, List.of(), ROWS.harness()));
+
     @Test
     void aDocumentIsReadAsTheLanguageWritesAValueAndEveryMistakeInItIsAnswered() throws Exception {
-        String said = run(Checked.of(List.of(WIRE)), ROWS.harness());
+        String said = ran(ROWS_BUILT.get());
 
         assertThat(said).isEqualTo("""
                 line: value {"price":3,"quantity":2,"note":"gift wrap","gift":true}
@@ -138,12 +143,24 @@ class AValueIsReadFromTheFormItIsWrittenInTest {
                 """.formatted(overflow()));
     }
 
+    private static final Fixture<Path> CONSTRUCTED = WIRE_CHECKED.map(program ->
+            NativeArtifacts.executable(program, List.of(), constructed()));
+
     /**
      * A value read and a value a host built with the type's constructor are one kind of value:
      * each is written back the same way, and each is read by the same readers.
      */
     @Test
     void aValueReadIsTheValueTheConstructorBuilds() throws Exception {
+        assertThat(ran(CONSTRUCTED.get())).isEqualTo("""
+                built: {"price":3,"quantity":2,"note":"gift wrap","gift":true}
+                read quantity: 2
+                read: value {"price":3,"quantity":2,"note":"gift wrap","gift":true}
+                """);
+    }
+
+    /** A harness building a line through the constructors, then reading one. */
+    private static String constructed() {
         String built = """
                     extern uint32_t money(int64_t, const void **) __asm__("%1$s");
                     extern uint32_t line(Value, int64_t, uint8_t, Value, uint8_t, uint8_t,
@@ -175,16 +192,20 @@ class AValueIsReadFromTheFormItIsWrittenInTest {
                 Decoding.symbol("wire", "Money", "construct"),
                 Decoding.symbol("wire", "Line", "construct"),
                 Decoding.symbol("wire", "Line", "field$quantity"));
-        String harness = new Decoding().type("wire", "Line").first(built)
+        return new Decoding().type("wire", "Line").first(built)
                 .row("read", "Line", "{\"price\":3,\"quantity\":2,\"note\":\"gift wrap\",\"gift\":true}")
                 .harness();
-
-        assertThat(run(Checked.of(List.of(WIRE)), harness)).isEqualTo("""
-                built: {"price":3,"quantity":2,"note":"gift wrap","gift":true}
-                read quantity: 2
-                read: value {"price":3,"quantity":2,"note":"gift wrap","gift":true}
-                """);
     }
+
+    private static final Fixture<Set<String>> SHOP_DEFINED = Checked.fixture("""
+                module shop exposing ( Money, Partial, Kind )
+
+                data Money = Int
+                data Partial = { count: Int, opened: Set<Int>, counted: Map<String, Int> }
+                data Big
+                data Small
+                data Kind = Big | Small
+                """).map(program -> NativeArtifacts.built(program).defined());
 
     /**
      * A decoder and an encoder for every published type, which the checker holds to having a form,
@@ -193,15 +214,7 @@ class AValueIsReadFromTheFormItIsWrittenInTest {
      */
     @Test
     void whatAHostReadsAndWritesIsWhatTheModulePublishesWithAForm() throws Exception {
-        Set<String> defined = NativeArtifacts.built(Checked.of(List.of("""
-                module shop exposing ( Money, Partial, Kind )
-
-                data Money = Int
-                data Partial = { count: Int, opened: Set<Int>, counted: Map<String, Int> }
-                data Big
-                data Small
-                data Kind = Big | Small
-                """))).defined();
+        Set<String> defined = SHOP_DEFINED.get();
 
         assertThat(defined).contains(
                 Decoding.symbol("shop", "Money", "decode"), Decoding.symbol("shop", "Money", "encode"),
@@ -212,6 +225,24 @@ class AValueIsReadFromTheFormItIsWrittenInTest {
                 Running.PREFIX + "souther" + Running.ABI + ".shop$read$Partial");
     }
 
+    private static final String DISCRIMINATED = "\"tag\":\"type\",\"contents\":\"value\"";
+
+    /**
+     * The program written with its alternatives under two other keys, compiled from that document
+     * and linked with a harness reading under them.
+     */
+    private static final Fixture<Path> REKEYED = WIRE_CHECKED.map(program -> {
+        byte[] object = NativeCompiler.driven(ProgramWriter.written(program).replace(DISCRIMINATED,
+                "\"tag\":\"kind\",\"contents\":\"body\""));
+        String harness = new Decoding().type("wire", "Rank")
+                .row("manager", "Rank", "{\"kind\":\"Manager\",\"body\":3}")
+                .row("staff", "Rank", "{\"kind\":\"Staff\"}")
+                .row("spelt as today", "Rank", "{\"type\":\"Manager\",\"value\":3}")
+                .row("empty", "Rank", "{\"kind\":\"Manager\",\"value\":3}")
+                .harness();
+        return NativeArtifacts.linked(object, harness);
+    });
+
     /**
      * The keys a set of alternatives travels under are the ones the program carries, read the way
      * they are written. The language writes {@code type} and {@code value} today and nothing else,
@@ -220,22 +251,10 @@ class AValueIsReadFromTheFormItIsWrittenInTest {
      */
     @Test
     void theKeysASetOfAlternativesTravelsUnderAreTheOnesTheProgramCarries() throws Exception {
-        String written = ProgramWriter.written(Checked.of(List.of(WIRE)));
-        String discriminated = "\"tag\":\"type\",\"contents\":\"value\"";
-        assertThat(written).contains(discriminated);
-        byte[] object = NativeCompiler.driven(written.replace(discriminated,
-                "\"tag\":\"kind\",\"contents\":\"body\""));
+        String written = ProgramWriter.written(WIRE_CHECKED.get());
+        assertThat(written).contains(DISCRIMINATED);
 
-        String harness = new Decoding().type("wire", "Rank")
-                .row("manager", "Rank", "{\"kind\":\"Manager\",\"body\":3}")
-                .row("staff", "Rank", "{\"kind\":\"Staff\"}")
-                .row("spelt as today", "Rank", "{\"type\":\"Manager\",\"value\":3}")
-                .row("empty", "Rank", "{\"kind\":\"Manager\",\"value\":3}")
-                .harness();
-        Process process = new ProcessBuilder(NativeArtifacts.linked(object, harness).toString())
-                .redirectErrorStream(true).start();
-        String said = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertThat(process.waitFor()).as(said).isZero();
+        String said = ran(REKEYED.get());
 
         assertThat(said).isEqualTo("""
                 manager: value {"kind":"Manager","body":3}
@@ -257,13 +276,12 @@ class AValueIsReadFromTheFormItIsWrittenInTest {
         }
     }
 
-    static String run(CheckedProgram program, String harness) throws Exception {
-        return run(program, List.of(), harness);
-    }
-
-    static String run(CheckedProgram program, List<NativeArtifacts.Bytes> alongside, String harness)
-            throws Exception {
-        Path run = NativeArtifacts.executable(program, alongside, harness);
+    /**
+     * What an executable a fixture linked printed, where it ended well. Linking it is the
+     * fixture's: {@code NativeArtifacts.executable(program, alongside, harness)} in a
+     * {@link Fixture}, so that a test runs it and builds nothing.
+     */
+    static String ran(Path run) throws Exception {
         Process process = new ProcessBuilder(run.toString()).redirectErrorStream(true).start();
         String said = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(process.waitFor()).as(said).isZero();

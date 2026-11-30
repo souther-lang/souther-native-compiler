@@ -1,13 +1,13 @@
 package souther.nativecode.transport;
 
 import org.junit.jupiter.api.Test;
+import souther.compiler.program.CheckedProgram;
 import souther.nativecode.Checked;
+import souther.nativecode.Fixture;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,19 +30,21 @@ class AFoldOfAnEmptyListIsHandedAFunctionNoCallReachesTest {
             let kept (a) = List.fold((acc, x) -> acc, a, [])
             """;
 
+    private static final Fixture<CheckedProgram> MODULE_BUILT = Checked.fixture(MODULE);
+
     private static final Path FIXTURE =
             Repository.file("native", "crates", "compiler", "tests", "folding_empty.transport.json");
 
     @Test
-    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws IOException {
+    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws Exception {
         assertThat(Files.readString(FIXTURE, StandardCharsets.UTF_8).strip())
-                .isEqualTo(ProgramWriter.written(Checked.of(List.of(MODULE))));
+                .isEqualTo(ProgramWriter.written(MODULE_BUILT.get()));
     }
 
     /** The function crosses as the block it is, taking what has no value. */
     @Test
-    void theFunctionCrossesAsABlockOverWhatHasNoValue() {
-        assertThat(ProgramWriter.written(Checked.of(List.of(MODULE))))
+    void theFunctionCrossesAsABlockOverWhatHasNoValue() throws Exception {
+        assertThat(ProgramWriter.written(MODULE_BUILT.get()))
                 .contains("{\"fn\":{\"takes\":[{\"prim\":\"INT\"},{\"nothing\":{}}]");
     }
 }

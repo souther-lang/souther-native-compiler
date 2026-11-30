@@ -1,15 +1,14 @@
 package souther.nativecode.transport;
 
+import souther.nativecode.Fixture;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
 import souther.compiler.program.CheckedProgram;
 import souther.nativecode.NativeCompiler;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,6 +38,8 @@ class AHelperCrossesUnderTheReferenceItIsReachedByTest {
             let spelt (a) = String.length(List.fold((acc, x) -> acc ++ "ab", "", [a]))
             """;
 
+    private static final Fixture<CheckedProgram> FOLDING_BUILT = Checked.fixture(FOLDING);
+
     /**
      * The document the driver's specialization is tested against is this one, for the reason every
      * fixture of the driver's is one the writer wrote.
@@ -46,8 +47,8 @@ class AHelperCrossesUnderTheReferenceItIsReachedByTest {
     private static final Path FIXTURE =
             Repository.file("native", "crates", "compiler", "tests", "folding.transport.json");
 
-    private static String written() {
-        return ProgramWriter.written(Checked.of(List.of(FOLDING)));
+    private static String written() throws Exception {
+        return ProgramWriter.written(FOLDING_BUILT.get());
     }
 
     private static final String FOLD_FROM =
@@ -58,7 +59,7 @@ class AHelperCrossesUnderTheReferenceItIsReachedByTest {
      * spelling of it: the library's operation under the alias it publishes it as.
      */
     @Test
-    void aHelperTheLibraryDeclaresCrossesAsTheReferenceItIsReachedBy() {
+    void aHelperTheLibraryDeclaresCrossesAsTheReferenceItIsReachedBy() throws Exception {
         assertThat(written())
                 .contains("\"helpers\":[{\"reached\":" + FOLD_FROM + ",")
                 .contains("\"reaches\":{\"is\":\"helper\",\"reached\":" + FOLD_FROM + "}")
@@ -69,9 +70,7 @@ class AHelperCrossesUnderTheReferenceItIsReachedByTest {
      * A module reaches a helper it declares as its own and one another module declares under that
      * module's name, and holds a copy of each under the reference it reaches it by.
      */
-    @Test
-    void aHelperOfAnotherModuleCrossesUnderThatModulesName() {
-        CheckedProgram program = Checked.of(List.of("""
+    private static final Fixture<CheckedProgram> COUNTING = Checked.fixture("""
                 module lib.walk exposing ( count )
 
                 partial let count (n: Int, acc: Int): Int = if n == 0 then acc else count(n - 1, acc + 1)
@@ -81,7 +80,11 @@ class AHelperCrossesUnderTheReferenceItIsReachedByTest {
 
                 behavior counted : (n: Int) -> Int
                 let counted (n) = count(n, 0)
-                """));
+                """);
+
+    @Test
+    void aHelperOfAnotherModuleCrossesUnderThatModulesName() throws Exception {
+        CheckedProgram program = COUNTING.get();
 
         assertThat(ProgramWriter.written(program))
                 .contains("{\"reached\":{\"is\":\"ofmodule\",\"module\":\"lib.walk\","
@@ -95,7 +98,7 @@ class AHelperCrossesUnderTheReferenceItIsReachedByTest {
      * {@code 'acc} and then an {@code 'a}.
      */
     @Test
-    void aTypeVariableCrossesAsANumberOfItsHelper() {
+    void aTypeVariableCrossesAsANumberOfItsHelper() throws Exception {
         assertThat(written()).contains("""
                 "parameters":[{"name":"step","type":{"fn":{"takes":[{"var":0},{"var":1}],\
                 "answers":{"var":0}}}},{"name":"seed","type":{"var":0}},\
@@ -104,7 +107,7 @@ class AHelperCrossesUnderTheReferenceItIsReachedByTest {
 
     /** A call of it carries the types it was settled at, which is what binds each variable. */
     @Test
-    void aCallOfItCarriesTheTypesItWasSettledAt() {
+    void aCallOfItCarriesTheTypesItWasSettledAt() throws Exception {
         assertThat(written()).contains("""
                 "reaches":{"is":"helper","reached":{"is":"library","alias":"List","name":"foldFrom"}},"arguments":[{"core":"block",""")
                 .contains("""
@@ -112,7 +115,7 @@ class AHelperCrossesUnderTheReferenceItIsReachedByTest {
     }
 
     @Test
-    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws IOException {
+    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws Exception {
         assertThat(Files.readString(FIXTURE, StandardCharsets.UTF_8).strip()).isEqualTo(written());
     }
 }

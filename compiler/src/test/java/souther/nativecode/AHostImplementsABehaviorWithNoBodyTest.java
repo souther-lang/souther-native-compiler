@@ -165,10 +165,12 @@ class AHostImplementsABehaviorWithNoBodyTest {
             echo "repeated: ", $grown < 64 * 1024 ? "steady" : "grew $grown bytes", "\\n";
             """;
 
+    private static final Fixture<NativeCompiler.Library> PRICING_BUILT = Checked.fixture(PRICING)
+            .map(program -> NativeCompiler.library(program, Fixture.directory("pricing")));
+
     @Test
     void phpImplementsABehaviorWithAClosure(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(PRICING)), into);
+        NativeCompiler.Library library = PRICING_BUILT.get();
 
         assertThat(Files.readString(library.declarations(), StandardCharsets.UTF_8))
                 .contains(Running.spelt("typedef souther_status (*souther@_m_pricing_b_lookUp_implementation)")
@@ -280,23 +282,22 @@ class AHostImplementsABehaviorWithNoBodyTest {
             }
             """;
 
+    private static final Fixture<NativeCompiler.Library> SHOP_BUILT = Checked.fixture(SHOP)
+            .map(program -> NativeCompiler.library(program, Fixture.directory("shop")));
+
+    /** {@link #WORDS} compiled against the header of {@link #SHOP}'s library and linked. */
+    private static final Fixture<Path> WORDS_BUILT = SHOP_BUILT.map(library -> host(library, WORDS));
+
     @Test
-    void textATruthAndAValueCrossToAnImplementationAndBack(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(SHOP)), into);
+    void textATruthAndAValueCrossToAnImplementationAndBack() throws Exception {
+        NativeCompiler.Library library = SHOP_BUILT.get();
         assertThat(Files.readString(library.declarations(), StandardCharsets.UTF_8))
                 .contains(Running.spelt("typedef souther_status (*souther@_m_shop_b_priceOf_implementation)")
                         + "(void *, souther_string, uint8_t, souther_value *);")
                 .contains(Running.spelt("typedef souther_status (*souther@_m_shop_b_isCheap_implementation)")
                         + "(void *, souther_value, uint8_t *);");
 
-        Path source = into.resolve("host.c");
-        Files.writeString(source, Running.spelt(WORDS), StandardCharsets.UTF_8);
-        Path executable = into.resolve("host");
-        said(List.of("cc", "-Wall", "-Werror", "-o", executable.toString(), source.toString(),
-                "-I", into.toString(), library.library().toString(),
-                "-Wl,-rpath," + library.library().getParent()));
-        assertThat(said(List.of(executable.toString()))).isEqualTo("""
+        assertThat(said(List.of(WORDS_BUILT.get().toString()))).isEqualTo("""
                 gift 0 700
                 plain 0 200
                 refused 1 -1
@@ -353,6 +354,30 @@ class AHostImplementsABehaviorWithNoBodyTest {
             }
             """;
 
+    /** What {@link #PORT} publishes, which the two builds requiring its behavior are checked against. */
+    private static final Fixture<Map<String, ClassFileImage>> PORT_PUBLISHED =
+            Fixture.of(() -> Compiler.compile(PORT));
+
+    private static final Fixture<byte[]> PORT_OBJECT =
+            Checked.fixture(PORT).map(NativeArtifacts::object);
+
+    private static final Fixture<byte[]> SECOND_OBJECT = PORT_PUBLISHED.map(published ->
+            NativeArtifacts.object(Checked.of(List.of(SECOND), ModulePath.of(published))));
+
+    private static final Fixture<CheckedProgram> FIRST_CHECKED = PORT_PUBLISHED.map(published ->
+            Checked.of(List.of(FIRST), ModulePath.of(published)));
+
+    private static final Fixture<List<byte[]>> PORT_AND_SECOND =
+            Fixture.combine(PORT_OBJECT, SECOND_OBJECT, (port, second) -> List.of(port, second));
+
+    /** The library of {@link #FIRST}, with the objects of {@link #PORT} and {@link #SECOND} in it. */
+    private static final Fixture<NativeCompiler.Library> BOTH_LIBRARY = Fixture.combine(
+            FIRST_CHECKED, PORT_AND_SECOND, (first, alongside) -> NativeCompiler.library(first,
+                    alongside, Fixture.directory("both")));
+
+    /** {@link #BOTH} compiled against the header of that library and linked. */
+    private static final Fixture<Path> BOTH_BUILT = BOTH_LIBRARY.map(library -> host(library, BOTH));
+
     /**
      * Two builds requiring one behavior with no body, and the build that declares it: the declaring
      * build's object makes the capability a host's implementation is handed over as, and the others
@@ -360,13 +385,9 @@ class AHostImplementsABehaviorWithNoBodyTest {
      * many objects reach it, and nothing defines the behavior under a symbol of its own.
      */
     @Test
-    void theBuildThatDeclaresItAnswersItForEveryBuildThatCallsIt(@TempDir Path into)
-            throws Exception {
-        Map<String, ClassFileImage> published = Compiler.compile(PORT);
-        byte[] port = NativeArtifacts.object(Checked.of(List.of(PORT)));
-        byte[] second = NativeArtifacts.object(
-                Checked.of(List.of(SECOND), ModulePath.of(published)));
-        CheckedProgram first = Checked.of(List.of(FIRST), ModulePath.of(published));
+    void theBuildThatDeclaresItAnswersItForEveryBuildThatCallsIt() throws Exception {
+        byte[] port = PORT_OBJECT.get();
+        byte[] second = SECOND_OBJECT.get();
 
         String symbol = "souther" + Running.ABI + ".lib.port.lookUp";
         String implement = "souther" + Running.ABI + "_m_lib_m_port_b_lookUp_implement";
@@ -374,20 +395,25 @@ class AHostImplementsABehaviorWithNoBodyTest {
         assertThat(symbols(second, true)).doesNotContain(symbol, implement);
         assertThat(symbols(second, false)).doesNotContain(symbol, implement);
 
-        NativeCompiler.Library library =
-                NativeCompiler.library(first, List.of(port, second), into);
+        NativeCompiler.Library library = BOTH_LIBRARY.get();
         assertThat(symbols(Files.readAllBytes(library.object()), true))
                 .doesNotContain(symbol, implement);
         String declarations = Files.readString(library.declarations(), StandardCharsets.UTF_8);
         assertThat(declarations.split(implement + "\\(", -1)).hasSize(2);
 
+        assertThat(said(List.of(BOTH_BUILT.get().toString()))).isEqualTo("0 42 0 63\n");
+    }
+
+    /** {@code harness} compiled against {@code library}'s header and linked with it. */
+    private static Path host(NativeCompiler.Library library, String harness) throws Exception {
+        Path into = Fixture.directory("host");
         Path source = into.resolve("host.c");
-        Files.writeString(source, Running.spelt(BOTH), StandardCharsets.UTF_8);
+        Files.writeString(source, Running.spelt(harness), StandardCharsets.UTF_8);
         Path executable = into.resolve("host");
         said(List.of("cc", "-Wall", "-Werror", "-o", executable.toString(), source.toString(),
-                "-I", into.toString(), library.library().toString(),
+                "-I", library.header().getParent().toString(), library.library().toString(),
                 "-Wl,-rpath," + library.library().getParent()));
-        assertThat(said(List.of(executable.toString()))).isEqualTo("0 42 0 63\n");
+        return executable;
     }
 
     /** What an object defines, or, with {@code undefined}, what it names and leaves to another. */

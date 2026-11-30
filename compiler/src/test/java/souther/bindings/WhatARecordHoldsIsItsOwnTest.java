@@ -4,11 +4,11 @@ import souther.nativecode.ManifestReader;
 
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import souther.nativecode.Documents;
+import souther.nativecode.Fixture;
 import souther.nativecode.NativeCompiler;
 
-import java.nio.file.Path;
+import java.nio.file.Files;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -72,21 +72,18 @@ class WhatARecordHoldsIsItsOwnTest {
             """;
 
     /** The library of {@link #EVERYTHING}, built once for the class: no test changes it. */
-    @TempDir
-    static Path built;
+    private static final Fixture<NativeCompiler.Library> EVERYTHING_BUILT =
+            Checked.fixture(EVERYTHING).map(program -> NativeCompiler.library(program,
+                    souther.nativecode.Fixture.directory("everything")));
 
-    private static NativeCompiler.Library everything;
-
-    @org.junit.jupiter.api.BeforeAll
-    static void build() throws Exception {
-        everything = NativeCompiler.library(Checked.of(List.of(EVERYTHING)), built);
-    }
+    private static final Fixture<NativeCompiler.Library> FUNCTIONS = Fixture.of(() ->
+            Documents.library(Documents.FUNCTIONS,
+                    souther.nativecode.Fixture.directory("functions").resolve("functions")));
 
     @Test
-    void everyCollectionARecordHoldsIsItsOwn(@TempDir Path into) throws Exception {
-        Manifest manifest = ManifestReader.read(everything.manifest());
-        Manifest functions = ManifestReader.read(Documents.library(Documents.FUNCTIONS,
-                into.resolve("functions")).manifest());
+    void everyCollectionARecordHoldsIsItsOwn() throws Exception {
+        Manifest manifest = ManifestReader.read(EVERYTHING_BUILT.get().manifest());
+        Manifest functions = ManifestReader.read(FUNCTIONS.get().manifest());
         Owning owning = new Owning();
         owning.walk(manifest.cases());
         owning.walk(manifest.modules());
@@ -101,8 +98,8 @@ class WhatARecordHoldsIsItsOwnTest {
 
     /** The manifest's own collections are its own too, and cannot be changed through. */
     @Test
-    void aManifestAnswersNothingItCanBeChangedThrough(@TempDir Path into) throws Exception {
-        Manifest manifest = ManifestReader.read(everything.manifest());
+    void aManifestAnswersNothingItCanBeChangedThrough() throws Exception {
+        Manifest manifest = ManifestReader.read(EVERYTHING_BUILT.get().manifest());
 
         assertThat(List.of(manifest.cases(), manifest.modules(), manifest.statuses().keySet(),
                 manifest.outcomes().keySet())).allSatisfy(held -> assertThat(held).isNotEmpty());

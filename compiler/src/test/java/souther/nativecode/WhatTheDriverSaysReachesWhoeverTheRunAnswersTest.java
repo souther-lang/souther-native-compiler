@@ -11,7 +11,6 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -28,13 +27,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class WhatTheDriverSaysReachesWhoeverTheRunAnswersTest {
 
-    private static final CheckedProgram PROGRAM = Checked.of(List.of("""
+    private static final Fixture<CheckedProgram> PROGRAM = Checked.fixture("""
             module calculation exposing ( add )
 
             behavior add : (a: Int, b: Int) -> Int
 
             let add (a, b) = a + b
-            """));
+            """);
 
     @Test
     void whatADriverThatWroteItsObjectSaysBesideItIsSaid(@TempDir Path into) throws Exception {
@@ -45,7 +44,7 @@ class WhatTheDriverSaysReachesWhoeverTheRunAnswersTest {
                 """);
         ByteArrayOutputStream said = new ByteArrayOutputStream();
 
-        byte[] object = NativeCompiler.compile(PROGRAM, driver, saying(said));
+        byte[] object = NativeCompiler.compile(PROGRAM.get(), driver, saying(said));
 
         assertThat(new String(object, StandardCharsets.UTF_8)).isEqualTo("the object");
         assertThat(said.toString(StandardCharsets.UTF_8))
@@ -66,7 +65,7 @@ class WhatTheDriverSaysReachesWhoeverTheRunAnswersTest {
                 """);
         ByteArrayOutputStream said = new ByteArrayOutputStream();
 
-        byte[] object = NativeCompiler.compile(PROGRAM, driver, saying(said));
+        byte[] object = NativeCompiler.compile(PROGRAM.get(), driver, saying(said));
 
         assertThat(new String(object, StandardCharsets.UTF_8)).isEqualTo("the object");
         assertThat(said.toString(StandardCharsets.UTF_8))
@@ -81,7 +80,7 @@ class WhatTheDriverSaysReachesWhoeverTheRunAnswersTest {
                 """);
         ByteArrayOutputStream said = new ByteArrayOutputStream();
 
-        NativeCompiler.compile(PROGRAM, driver, saying(said));
+        NativeCompiler.compile(PROGRAM.get(), driver, saying(said));
 
         assertThat(said.toString(StandardCharsets.UTF_8)).isEmpty();
     }
@@ -93,8 +92,9 @@ class WhatTheDriverSaysReachesWhoeverTheRunAnswersTest {
                 echo 'could not put the build in place: no room' >&2
                 exit 1
                 """);
+        CheckedProgram program = PROGRAM.get();
 
-        assertThatThrownBy(() -> NativeCompiler.compile(PROGRAM, driver,
+        assertThatThrownBy(() -> NativeCompiler.compile(program, driver,
                 saying(new ByteArrayOutputStream())))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("could not put the build in place: no room");

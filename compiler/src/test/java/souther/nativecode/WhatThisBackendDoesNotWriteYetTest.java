@@ -4,8 +4,6 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.program.CheckedProgram;
 import souther.nativecode.transport.ProgramWriter;
 
-import java.util.List;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -29,6 +27,8 @@ class WhatThisBackendDoesNotWriteYetTest {
 
             let widen (a) = a
             """;
+
+    private static final Fixture<CheckedProgram> OVER_A_SET_BUILT = Checked.fixture(OVER_A_SET);
 
     /**
      * The smallest document that reaches a lowering this driver does not have: two values of the
@@ -61,19 +61,13 @@ class WhatThisBackendDoesNotWriteYetTest {
      * halves meet at for it.
      */
     @Test
-    void aSetCrossesWhole() {
-        String written = ProgramWriter.written(Checked.of(List.of(OVER_A_SET)));
+    void aSetCrossesWhole() throws Exception {
+        String written = ProgramWriter.written(OVER_A_SET_BUILT.get());
 
         assertThat(written).contains("\"set\":");
     }
 
-    /**
-     * A row's entry calls what computes each of its inputs, so a row stating a temporal is a row
-     * the object runs: its input is made from the text the checker read the literal as.
-     */
-    @Test
-    void aRowStatingADateIsWrittenWithTheDayItStates() {
-        CheckedProgram program = Checked.of(List.of("""
+    private static final Fixture<CheckedProgram> DATED = Checked.fixture("""
                 module owing
 
                 data Due = { on: Date, label: String }
@@ -83,7 +77,15 @@ class WhatThisBackendDoesNotWriteYetTest {
 
                 example labelled
                     | "a date" : (Due { on = Date("2026-07-25"), label = "rent" }) -> "rent"
-                """));
+                """);
+
+    /**
+     * A row's entry calls what computes each of its inputs, so a row stating a temporal is a row
+     * the object runs: its input is made from the text the checker read the literal as.
+     */
+    @Test
+    void aRowStatingADateIsWrittenWithTheDayItStates() throws Exception {
+        CheckedProgram program = DATED.get();
 
         assertThat(ProgramWriter.written(program))
                 .contains("\"core\":\"temporal\",\"count\":"

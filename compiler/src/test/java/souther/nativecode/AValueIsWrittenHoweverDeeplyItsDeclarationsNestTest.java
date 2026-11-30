@@ -44,9 +44,12 @@ class AValueIsWrittenHoweverDeeplyItsDeclarationsNestTest {
             let sameHeld (held) = held
             """;
 
+    private static final Fixture<Path> DEEP_BUILT = Checked.fixture(DEEP)
+            .map(program -> NativeArtifacts.executable(program, List.of(), harness()));
+
     @Test
     void aValueNestedPastWhatItsStackHoldsAFrameAtEachLevelOfIsWrittenWhole() throws Exception {
-        Path run = NativeArtifacts.executable(Checked.of(List.of(DEEP)), List.of(), harness());
+        Path run = DEEP_BUILT.get();
         // The stack a process's main thread starts with is the limit it is executed under.
         Process process = new ProcessBuilder("/bin/sh", "-c", "ulimit -s 64 && exec \"$0\"",
                 run.toString()).redirectErrorStream(true).start();

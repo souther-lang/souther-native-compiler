@@ -1,11 +1,9 @@
 package souther.nativecode;
 
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.program.CheckedBehavior;
 import souther.compiler.program.CheckedModule;
-import souther.compiler.program.CheckedProgram;
 
 import java.util.List;
 
@@ -78,17 +76,11 @@ class AHelperCallingItselfLastRunsInOneFrameTest {
             let notLast (n) = depth(n)
             """;
 
-    private static Running running;
-    private static CheckedModule module;
-
-    @BeforeAll
-    static void build() throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE));
-        running = Running.of(program);
-        module = program.modules().getFirst();
-    }
+    private static final Fixture<Running> SOURCE_BUILT = Running.fixture(SOURCE);
 
     private static RunOutcome run(String name, long argument) throws Exception {
+        Running running = SOURCE_BUILT.get();
+        CheckedModule module = running.program().modules().getFirst();
         CheckedBehavior behavior = module.behaviors().stream()
                 .filter(it -> it.name().name().equals(name))
                 .findFirst()
@@ -101,9 +93,17 @@ class AHelperCallingItselfLastRunsInOneFrameTest {
         return new RunOutcome.Answered(new ObservedValue.Integer(value));
     }
 
+    /**
+     * How deep a recursion has to go for a call that took a frame each time to end the run: a
+     * frame is at least its return address and the caller's frame pointer, sixteen bytes, and the
+     * 8 MiB a process's stack is by default on the hosts these tests run on holds 524,288 of them.
+     * A million is past that whatever the frame is, and no deeper than it has to be.
+     */
+    private static final long PAST_THE_STACK = 1_000_000;
+
     @Test
-    void aRecursionTenMillionDeepAnswers() throws Exception {
-        assertThat(run("counted", 10_000_000)).isEqualTo(answered(10_000_000));
+    void aRecursionAMillionDeepAnswers() throws Exception {
+        assertThat(run("counted", PAST_THE_STACK)).isEqualTo(answered(PAST_THE_STACK));
     }
 
     /**
@@ -122,7 +122,7 @@ class AHelperCallingItselfLastRunsInOneFrameTest {
      *  answers from are all where the helper answers. */
     @Test
     void aCallUnderALetAMatchAndAnIfIsStillLast() throws Exception {
-        assertThat(run("through", 5_000_000)).isEqualTo(answered(10_000_000));
+        assertThat(run("through", PAST_THE_STACK)).isEqualTo(answered(2 * PAST_THE_STACK));
     }
 
     /**
@@ -131,8 +131,8 @@ class AHelperCallingItselfLastRunsInOneFrameTest {
      */
     @Test
     void aCallInEitherBranchOfAnAttemptedConstructionIsStillLast() throws Exception {
-        assertThat(run("settled", 10_000_000)).isEqualTo(answered(10_000_000));
-        assertThat(run("climbed", 10_000_000)).isEqualTo(answered(10_000_000));
+        assertThat(run("settled", PAST_THE_STACK)).isEqualTo(answered(PAST_THE_STACK));
+        assertThat(run("climbed", PAST_THE_STACK)).isEqualTo(answered(PAST_THE_STACK));
     }
 
     /** A fold over a list of 2^20 elements, each the number handed in. */
