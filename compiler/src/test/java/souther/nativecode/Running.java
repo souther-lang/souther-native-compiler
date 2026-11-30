@@ -367,6 +367,70 @@ final class Running {
         record RanOutOfRoom() implements BoundaryOutcome {}
     }
 
+    /** What questions asked in one scope came to, before the scope closed and as it closed. */
+    private record InOneScope(List<BoundaryOutcome> outcomes, List<JsonNode> again,
+                              boolean closed) {}
+
+    /** One question: a behavior of the module, and what it is handed. */
+    record Question(String behavior, List<ObservedValue> inputs) {
+
+        Question {
+            inputs = List.copyOf(inputs);
+        }
+    }
+
+    /**
+     * What questions asked in one scope, opened before the first and closed after the last, came
+     * to: what each answered or why it did not, and whether, just before the scope closed, every
+     * answer written in it still read as it was written, and the scope closed.
+     *
+     * <p>For what a run owes past a call that ended: that the scope it was made in and what was
+     * made there are as they were. Asked one at a time, each question opens a scope of its own,
+     * and the next is asked of the same process and never of the same scope.
+     */
+    ScopeAnswered inOneScope(CheckedModule module, List<Question> questions)
+            throws IOException, InterruptedException {
+        List<List<String>> asked = new ArrayList<>();
+        List<Type> answers = new ArrayList<>();
+        for (Question question : questions) {
+            CheckedBehavior behavior = module.behaviors().stream()
+                    .filter(it -> it.name().name().equals(question.behavior()))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("no behavior " + question.behavior()));
+            published(module, behavior);
+            List<Type> takes = behavior.signature().takes();
+            List<String> words = new ArrayList<>();
+            words.add(module.name() + "." + behavior.name().name());
+            for (int at = 0; at < question.inputs().size(); at++) {
+                words.add(written(question.inputs().get(at), takes.get(at)));
+            }
+            asked.add(words);
+            answers.add(behavior.signature().answers());
+        }
+        InOneScope ran = Serving.of(linked(List.of())).askInOneScope(asked);
+        List<RunOutcome> outcomes = new ArrayList<>();
+        List<JsonNode> written = new ArrayList<>();
+        for (int at = 0; at < ran.outcomes().size(); at++) {
+            BoundaryOutcome outcome = ran.outcomes().get(at);
+            outcomes.add(observed(outcome, answers.get(at)));
+            if (outcome instanceof BoundaryOutcome.Answered it) {
+                written.add(it.written());
+            }
+        }
+        return new ScopeAnswered(outcomes, ran.again().equals(written), ran.closed());
+    }
+
+    /**
+     * What {@link #inOneScope} came to: each question's outcome, whether every answer written in
+     * the scope read as it was written just before it closed, and whether it closed.
+     */
+    record ScopeAnswered(List<RunOutcome> outcomes, boolean keptAsWritten, boolean closed) {
+
+        ScopeAnswered {
+            outcomes = List.copyOf(outcomes);
+        }
+    }
+
     private static RunOutcome observed(BoundaryOutcome outcome, Type answers) {
         return switch (outcome) {
             case BoundaryOutcome.Answered it ->
@@ -529,6 +593,44 @@ final class Running {
             return new BoundaryOutcome.Aborted(abortKindOf(said));
         }
 
+        /**
+         * Each question asked in one scope, which is closed after the last: what each came to,
+         * every answer written read again just before the scope closed, and whether it closed.
+         */
+        synchronized InOneScope askInOneScope(List<List<String>> questions) throws IOException {
+            asking.write(OPEN);
+            asking.newLine();
+            asking.flush();
+            String opened = answering.readLine();
+            if (!OPEN.equals(opened)) {
+                throw failed(List.of(OPEN), opened);
+            }
+            List<BoundaryOutcome> outcomes = new ArrayList<>();
+            for (List<String> question : questions) {
+                outcomes.add(ask(question));
+            }
+            asking.write(CLOSE);
+            asking.newLine();
+            asking.flush();
+            String counted = answering.readLine();
+            if (counted == null || !counted.strip().matches("[0-9]+")) {
+                throw failed(List.of(CLOSE), counted);
+            }
+            List<JsonNode> again = new ArrayList<>();
+            for (int at = Integer.parseInt(counted.strip()); at > 0; at--) {
+                String value = answering.readLine();
+                if (value == null) {
+                    throw failed(List.of(CLOSE), counted);
+                }
+                again.add(JSON.readTree(value));
+            }
+            String closed = answering.readLine();
+            if (closed == null || !closed.strip().matches("[01]")) {
+                throw failed(List.of(CLOSE), closed);
+            }
+            return new InOneScope(outcomes, again, closed.strip().equals("1"));
+        }
+
         /** The harness failing, with whatever it wrote before it did, and dropped. */
         private AssertionError failed(List<String> words, @Nullable String first) throws IOException {
             RUNNING.remove(executable, this);
@@ -556,6 +658,20 @@ final class Running {
      * begins with a letter.
      */
     private static final String SERVE = "--serve";
+
+    /**
+     * What a serving harness is asked to open a scope that every question after it is asked in,
+     * until {@link #CLOSE}: a question then opens and closes no scope of its own, and every answer
+     * it writes stays where it was written. No entry is called this, as none is called
+     * {@link #SERVE}. Answered with itself.
+     */
+    private static final String OPEN = "open";
+
+    /**
+     * What a serving harness is asked to close the scope {@link #OPEN} opened: it writes how many
+     * answers were written in it, each of them again as it stands now, and whether the scope closed.
+     */
+    private static final String CLOSE = "close";
 
     /**
      * What a row's entry answers where a stand-in the row states is asked for what the row states
@@ -837,9 +953,16 @@ final class Running {
                 extern int64_t souther_string_length(const uint8_t *);
                 extern const uint8_t *souther_string_bytes(const uint8_t *);
 
+                /* The scope every question is asked in until it is closed, where the one asking
+                   opened one, and nought where each question opens and closes its own; and every
+                   answer written in it, read again before it closes. */
+                static int64_t held = 0;
+                static const uint8_t *kept[ASKED];
+                static int keeping = 0;
+
                 %s
                 static int run(int argc, char **argv) {
-                    int64_t scope = souther_scope_open();
+                    int64_t scope = held != 0 ? held : souther_scope_open();
                     const uint8_t *answered;
                     uint32_t status;
                 %s
@@ -851,8 +974,16 @@ final class Running {
                         fwrite(souther_string_bytes(answered), 1,
                                 (size_t) souther_string_length(answered), stdout);
                         printf("\\n");
+                        if (held != 0) {
+                            if (keeping == ASKED) {
+                                return 2;
+                            }
+                            kept[keeping++] = answered;
+                        }
                     }
-                    souther_scope_close(scope);
+                    if (held == 0) {
+                        souther_scope_close(scope);
+                    }
                     return 0;
                 }
 
@@ -866,6 +997,29 @@ final class Running {
                     char *line = NULL;
                     size_t room = 0;
                     while (getline(&line, &room, stdin) != -1) {
+                        /* A scope every question until the next close is asked in. */
+                        if (strcmp(line, "%s\\n") == 0 && held == 0) {
+                            held = souther_scope_open();
+                            keeping = 0;
+                            printf("%s\\n");
+                            fflush(stdout);
+                            continue;
+                        }
+                        /* Every answer written in it read again, where it still stands, and then
+                           whether the scope closed. */
+                        if (strcmp(line, "%s\\n") == 0 && held != 0) {
+                            printf("%%d\\n", keeping);
+                            for (int at = 0; at < keeping; at++) {
+                                fwrite(souther_string_bytes(kept[at]), 1,
+                                        (size_t) souther_string_length(kept[at]), stdout);
+                                printf("\\n");
+                            }
+                            printf("%%u\\n", souther_scope_close(held));
+                            held = 0;
+                            keeping = 0;
+                            fflush(stdout);
+                            continue;
+                        }
                         /* Words a space apart, an empty one kept: the empty text is written as
                            nothing. */
                         char *asked[ASKED];
@@ -899,7 +1053,10 @@ final class Running {
                 declared,
                 reaching,
                 chosen,
-                SERVE);
+                SERVE,
+                OPEN,
+                OPEN,
+                CLOSE);
     }
 
     /** What `standIns` states `dependency` answers, and null where it states nothing of it. */

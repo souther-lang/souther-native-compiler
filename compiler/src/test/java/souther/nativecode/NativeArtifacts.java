@@ -103,25 +103,73 @@ final class NativeArtifacts {
         }
 
         /**
-         * {@code object} with every reference to {@link #symbol} written as {@link #standing}: the
-         * name whole, as the symbol table spells it, and not where it is the start of a longer one.
+         * {@code object} with the symbol {@link #symbol} named {@link #standing} instead, where its
+         * symbol table names it and nowhere else: text the program holds that spells the same
+         * name is left as it is.
          */
         byte[] pointedAway(byte[] object) {
-            byte[] name = symbol.getBytes(StandardCharsets.US_ASCII);
-            byte[] standing = standing().getBytes(StandardCharsets.US_ASCII);
+            Names names = Names.of(object);
+            byte[] name = (names.prefix() + symbol).getBytes(StandardCharsets.US_ASCII);
+            byte[] standing = (names.prefix() + standing()).getBytes(StandardCharsets.US_ASCII);
             int written = 0;
-            for (int at = 1; at + name.length < object.length; at++) {
-                byte before = object[at - 1];
-                if ((before == 0 || before == '_') && object[at + name.length] == 0
+            // Each name in the table starts after the nought that ends the one before it, the
+            // first after the nought the table starts with.
+            for (int at = names.from() + 1; at + name.length < names.to(); at++) {
+                if (object[at - 1] == 0 && object[at + name.length] == 0
                         && Arrays.equals(object, at, at + name.length, name, 0, name.length)) {
                     System.arraycopy(standing, 0, object, at, standing.length);
                     written++;
                 }
             }
-            if (written == 0) {
-                throw new AssertionError("the program calls no " + symbol);
+            if (written != 1) {
+                throw new AssertionError("the program's symbol table names " + symbol + " "
+                        + written + " times, and not once");
             }
             return object;
+        }
+    }
+
+    /**
+     * Where an object's symbol table keeps the names of its symbols, and what a name is written
+     * with before it: Mach-O's string table, after `LC_SYMTAB`, each name after an underscore, and
+     * ELF's, the section the symbol table's `sh_link` names, each name as it is. These two are the
+     * formats the tests link on (`tests/support/mod.rs` refuses any other host), and anything else
+     * is refused here.
+     */
+    private record Names(int from, int to, String prefix) {
+
+        static Names of(byte[] object) {
+            java.nio.ByteBuffer read = java.nio.ByteBuffer.wrap(object)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            if (read.getInt(0) == 0xfeedfacf) {
+                int commands = read.getInt(16);
+                int at = 32;
+                for (int command = 0; command < commands; command++) {
+                    if (read.getInt(at) == 0x2) {
+                        int from = read.getInt(at + 16);
+                        return new Names(from, from + read.getInt(at + 20), "_");
+                    }
+                    at += read.getInt(at + 4);
+                }
+                throw new AssertionError("a Mach-O object with no LC_SYMTAB");
+            }
+            if (read.getInt(0) == 0x464c457f && object[4] == 2 && object[5] == 1) {
+                long sections = read.getLong(0x28);
+                int size = Short.toUnsignedInt(read.getShort(0x3a));
+                int count = Short.toUnsignedInt(read.getShort(0x3c));
+                for (int section = 0; section < count; section++) {
+                    int header = Math.toIntExact(sections + (long) section * size);
+                    if (read.getInt(header + 4) == 2) {
+                        int names = Math.toIntExact(
+                                sections + (long) read.getInt(header + 0x28) * size);
+                        int from = Math.toIntExact(read.getLong(names + 0x18));
+                        return new Names(from, from + Math.toIntExact(read.getLong(names + 0x20)),
+                                "");
+                    }
+                }
+                throw new AssertionError("an ELF object with no symbol table");
+            }
+            throw new AssertionError("an object neither 64-bit Mach-O nor 64-bit little-endian ELF");
         }
     }
 
