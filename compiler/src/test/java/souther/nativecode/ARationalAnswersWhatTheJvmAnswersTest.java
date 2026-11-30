@@ -157,6 +157,12 @@ class ARationalAnswersWhatTheJvmAnswersTest {
                 | Some r -> render(r)
                 | None -> "empty"
 
+            behavior sortedCount : (a: Int, b: Int, c: Int) -> Int
+            let sortedCount (a, b, c) = List.length(List.sort([a / 3, b / 3, c / 3]))
+
+            behavior held : (a: Int, b: Int, c: Int, d: Int) -> Bool
+            let held (a, b, c, d) = List.contains(a / b, [c / d])
+
             behavior picked : (n: Int, a: Int, b: Int) -> String
             let picked (n, a, b) = match pick(n, a, b) with
                 | Int as i -> String.fromInt(i)
@@ -331,6 +337,13 @@ class ARationalAnswersWhatTheJvmAnswersTest {
                 | "the last" : (1, 2, 3) -> "1"
                 | "below nought" : (-1, -2, -4) -> "repeating"
 
+            example sortedCount
+                | "three" : (3, 1, 2) -> 3
+
+            example held
+                | "one value written two ways" : (1, 2, 2, 4) -> true
+                | "another value" : (1, 2, 1, 3) -> false
+
             example least
                 | "the first" : (1, 2, 3) -> "repeating"
                 | "below nought" : (-3, -6, -2) -> "-2"
@@ -434,6 +447,43 @@ class ARationalAnswersWhatTheJvmAnswersTest {
     }
 
     /** A program checked once and asked as many questions as a test has. */
+    /**
+     * A run that had no room to work an answer out answers {@code RUN_NO_ROOM} from wherever
+     * generated code asked for it, and goes on answering the next question.
+     *
+     * <p>No input a test can afford brings the runtime to that: ordering two {@code Rational}s runs
+     * out of room only for two values that close at exponents that far apart. So the program's
+     * calls of the order and of the rounding to an {@code Int} are pointed at C functions answering
+     * {@code SETTLED_NO_ROOM}, and what is held is what generated code does with it: an order, a
+     * sort and an extreme of a list end the run as no room, and so does a rounding whose contract
+     * names a reason, which it ends for only where there was no place for the answer
+     * ({@link #aWholeNumberNoIntHoldsEndsTheRun}). An equality asks no order and answers, from the
+     * one run that has just answered no room five times. The program is the one every other test
+     * here asks, so only the stand-ins are linked anew.
+     */
+    @Test
+    void whatHadNoRoomAnswersThatAndTheRunGoesOn() throws Exception {
+        String parameters = "const void *a, const void *b, int64_t *c";
+        String noRoom = "return 2;";
+        Asked rationals = new Asked(RATIONALS)
+                .standingIn("souther_rational_compare", parameters, noRoom)
+                .standingIn("souther_rational_to_int", parameters, noRoom);
+        RunOutcome ranOut = new RunOutcome.RanOutOfRoom();
+        assertThat(rationals.outcome("below", integer(1), integer(1), integer(2))).isEqualTo(ranOut);
+        assertThat(rationals.outcome("compared", integer(1), integer(2), integer(1), integer(3)))
+                .isEqualTo(ranOut);
+        assertThat(rationals.outcome("sortedCount", integer(3), integer(1), integer(2)))
+                .isEqualTo(ranOut);
+        assertThat(rationals.outcome("greatest", integer(3), integer(1), integer(2)))
+                .isEqualTo(ranOut);
+        assertThat(rationals.outcome("rounded", integer(0), integer(1), integer(2)))
+                .isEqualTo(ranOut);
+        assertThat(rationals.outcome("sameRatio", integer(1), integer(2), integer(2), integer(4)))
+                .isEqualTo(answered(new ObservedValue.Bool(true)));
+        assertThat(rationals.outcome("held", integer(1), integer(2), integer(1), integer(3)))
+                .isEqualTo(answered(new ObservedValue.Bool(false)));
+    }
+
     private static final class Asked {
 
         private final CheckedProgram program;
@@ -442,6 +492,17 @@ class ARationalAnswersWhatTheJvmAnswersTest {
         Asked(String source) {
             this.program = Checked.of(List.of(source));
             this.running = Running.of(program);
+        }
+
+        private Asked(CheckedProgram program, Running running) {
+            this.program = program;
+            this.running = running;
+        }
+
+        /** The same program, its calls of the runtime's {@code symbol} answered by {@code body}. */
+        Asked standingIn(String symbol, String parameters, String body) {
+            return new Asked(program,
+                    running.withRuntimeStandIn(symbol, parameters, "uint8_t", body));
         }
 
         RunOutcome outcome(String behavior, ObservedValue... handed) throws Exception {
