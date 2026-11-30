@@ -2,6 +2,8 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -203,12 +205,13 @@ class ARefusedProgramIsReportedWhereItIsWrongTest {
     }
 
     /**
-     * A row is held to the step limit among the properties of the run, and not to the JVM's. The
-     * JVM running this names none, so a check that read it in place of the run's would let the row
-     * come back in both runs below.
+     * A row is held to the step limit among the properties of the run, and not to the JVM's, for an
+     * object file and for a library alike. The JVM running this names none, so a check that read it
+     * in place of the run's would let the row come back in both runs below.
      */
-    @Test
-    void aRowIsHeldToTheStepLimitItsRunNames(@TempDir Path room) throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"-o", "--library"})
+    void aRowIsHeldToTheStepLimitItsRunNames(String writing, @TempDir Path room) throws Exception {
         Path source = Files.writeString(room.resolve("limits.sou"), """
                 module limits
 
@@ -225,14 +228,17 @@ class ARefusedProgramIsReportedWhereItIsWrongTest {
                   | "counts down": (N(200)) -> Out(0)
                 """);
 
-        Ran spare = run(Map.of(), "-o", room.resolve("spare.o").toString(), source.toString());
+        Path spareInto = room.resolve("spare");
+        Ran spare = run(Map.of(), writing, spareInto.toString(), source.toString());
         assertThat(spare.ended()).as("the control: with steps to spare\n" + spare.said()).isZero();
+        assertThat(spareInto).exists();
 
+        Path heldInto = room.resolve("held");
         Ran held = run(Map.of("souther.example.step.limit", "100"),
-                "-o", room.resolve("held.o").toString(), source.toString());
+                writing, heldInto.toString(), source.toString());
         assertThat(held.ended()).isEqualTo(1);
         assertThat(held.said()).contains("E1910");
-        assertThat(room.resolve("held.o")).doesNotExist();
+        assertThat(heldInto).doesNotExist();
     }
 
     private record Ran(int ended, String printed, String said) {

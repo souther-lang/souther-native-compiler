@@ -301,19 +301,22 @@ public final class Main implements TargetCommand {
         }
 
         try {
+            // Checked once, on the run's terms, whatever is written of it: a program is the same
+            // program for an object file and for a library, and one refused is refused before any
+            // driver or generator is started for it.
+            CheckedProgram program = command.checked(read, environment.compileTerms());
             switch (build) {
                 case Output.ObjectFile object -> {
                     byte[] written;
                     try (Holding held = Holding.saying(problems)) {
-                        written = NativeCompiler.compile(
-                                command.checked(read, environment.compileTerms()),
+                        written = NativeCompiler.compile(program,
                                 driver(held, fetching, environment), environment);
                     }
                     put(object.into(), written);
                     out.println("wrote " + object.into().named() + " from " + sources(read));
                 }
                 case Output.Library library -> {
-                    return written(command, library, read, fetching, environment);
+                    return written(library, read, program, fetching, environment);
                 }
             }
         } catch (GeneratorFailed e) {
@@ -346,8 +349,8 @@ public final class Main implements TargetCommand {
      * go of on every way out, whatever was thrown: a generator closed, and a directory not put in
      * place dropped.
      */
-    private static int written(Command command, Output.Library library, CompilationSources read,
-                               Fetching fetching, Environment environment)
+    private static int written(Output.Library library, CompilationSources read,
+                               CheckedProgram program, Fetching fetching, Environment environment)
             throws IOException, GeneratorFailed, InterruptedException {
         PrintStream out = environment.out();
         PrintStream problems = environment.err();
@@ -378,8 +381,7 @@ public final class Main implements TargetCommand {
             StagedDirectory libraryStaged = StagedDirectory.beside(library.into().place());
             held.hold(libraryStaged, libraryStaged::abandon);
             NativeCompiler.Library built = NativeCompiler.library(
-                    command.checked(read, environment.compileTerms()), alongside,
-                    libraryStaged.staging(), driver, environment);
+                    program, alongside, libraryStaged.staging(), driver, environment);
             replaceableBy(libraryStaged.target(), built);
             BindingInput input = new BindingInput(ManifestReader.read(built.manifest()),
                     Declarations.at(built.declarations()));
