@@ -24,9 +24,15 @@ import java.util.Set;
  * named: a name is unique where the classes of a package and the fields of a class are.
  *
  * <p>What a plan built is its own, and let go of when it finishes: a scenario a later plan does not
- * declare is refused there, rather than run on what an earlier one built.
+ * declare is refused there, rather than run on what an earlier one built. One plan uses a suite at
+ * a time, since a suite builds into one directory: a plan started while another still uses one of
+ * its suites has each of that suite's scenarios refused, and builds nothing there.
  */
 public final class HostsBuilt implements TestExecutionListener {
+
+    /** The suites a plan running uses, which no other plan may until it finishes. */
+    private static final java.util.Set<HostSuite> IN_USE =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private final Map<TestPlan, Map<HostSuite, Map<HostSuite.Scenario, String>>> built =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -53,15 +59,27 @@ public final class HostsBuilt implements TestExecutionListener {
                         .put(scenario, name);
             }
         }
-        suites.forEach(HostSuite::build);
-        built.put(plan, suites);
+        Map<HostSuite, Map<HostSuite.Scenario, String>> held = new LinkedHashMap<>();
+        suites.forEach((suite, scenarios) -> {
+            if (IN_USE.add(suite)) {
+                held.put(suite, scenarios);
+                suite.build(scenarios);
+            } else {
+                suite.refuse(scenarios, "this suite is in use by another plan running in this"
+                        + " JVM, and builds into one directory for one plan at a time");
+            }
+        });
+        built.put(plan, held);
     }
 
     @Override
     public void testPlanExecutionFinished(TestPlan plan) {
         Map<HostSuite, Map<HostSuite.Scenario, String>> suites = built.remove(plan);
         if (suites != null) {
-            suites.forEach((suite, scenarios) -> suite.forget(scenarios.keySet()));
+            suites.forEach((suite, scenarios) -> {
+                suite.forget(scenarios.keySet());
+                IN_USE.remove(suite);
+            });
         }
     }
 

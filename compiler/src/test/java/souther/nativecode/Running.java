@@ -148,8 +148,9 @@ final class Running implements AutoCloseable {
 
     /**
      * The process serving each executable, started the first time it is asked something and owned
-     * by this Running, which stops each when it is closed: one Running's processes are no other's,
-     * and none outlives the plan that built it.
+     * by this Running, which stops each when it is closed and waits for it to have ended: one
+     * Running's processes are no other's, and none outlives the plan that built it. A Running a
+     * test builds for itself is the test's to close.
      */
     private final Map<Path, Serving> serving = new java.util.HashMap<>();
     private boolean closed;
@@ -205,6 +206,7 @@ final class Running implements AutoCloseable {
     static Running built(CheckedProgram program, List<byte[]> alongside,
                          List<NativeArtifacts.RuntimeStandIn> runtime,
                          List<List<StandsIn>> standingIn) throws IOException, InterruptedException {
+        Fixture.building("a Running");
         if (standingIn.isEmpty()) {
             throw new IllegalArgumentException("a Running built for no set of stand-ins answers"
                     + " nothing; a run with none is the set List.of()");
@@ -238,12 +240,17 @@ final class Running implements AutoCloseable {
         return new Running(program, executables, kib);
     }
 
-    /** Stops every process this started. */
+    /** Stops every process this started, and waits for each to have ended. */
     @Override
     public synchronized void close() {
         closed = true;
         serving.values().forEach(Serving::stop);
         serving.clear();
+    }
+
+    /** The processes this has started and not let go of, for a test holding it to stopping them. */
+    synchronized List<ProcessHandle> processes() {
+        return serving.values().stream().map(it -> it.process.toHandle()).toList();
     }
 
     /** The process serving {@code executable}, started where none is, or none still runs. */
@@ -625,8 +632,24 @@ final class Running implements AutoCloseable {
             return process.isAlive();
         }
 
+        /**
+         * Ended, and waited for: the harness is told there is nothing more to ask by the end of
+         * what it reads, which it ends on, and is ended where it has not within a second.
+         */
         void stop() {
-            process.destroy();
+            try {
+                asking.close();
+            } catch (IOException e) {
+                // Ended below all the same.
+            }
+            try {
+                if (!process.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)) {
+                    process.destroyForcibly().waitFor();
+                }
+            } catch (InterruptedException e) {
+                process.destroyForcibly();
+                Thread.currentThread().interrupt();
+            }
         }
 
         /** One question, recorded as the stage it is. */

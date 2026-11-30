@@ -216,6 +216,18 @@ public abstract class HostSuite {
     }
 
     /**
+     * Builds nothing for {@code scenarios}, and tells each test that runs one the plan using this
+     * suite has not built why: a suite builds into one directory for one plan at a time, and a
+     * second plan beside the first would empty it under the first's hosts. One the first built is
+     * left as it is, and run on what it built.
+     */
+    final void refuse(Map<Scenario, String> scenarios, String why) {
+        Program refused = new Program(null, new AssertionError(why));
+        scenarios.forEach((scenario, name) ->
+                ready.putIfAbsent(scenario, new Ready(name, List.of(), refused)));
+    }
+
+    /**
      * The build directory of the module the suite is a test of: where the workspace stands from one
      * run to the next, at one path, since a toolchain's cache is keyed by the paths it built from,
      * and a workspace written somewhere new each run is built cold each run.

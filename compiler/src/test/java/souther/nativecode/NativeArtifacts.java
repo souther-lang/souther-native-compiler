@@ -18,9 +18,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 /**
  * What the tests build, built once per what it is built from.
  *
- * <p>Each stage is decided by its own inputs and by nothing after it. An object is decided by the
- * transport document; an executable by the object, the objects linked beside it, and the C source
- * of the harness; which entry a run reaches is decided when it runs and is in neither. So the
+ * <p>Each stage is decided by its own inputs and by nothing after it, under the one toolchain
+ * this build made: the driver, the runtime's archive and what it is linked with are read where
+ * this build left them, and are not in any key, so they are taken not to change while the JVM
+ * runs. Beside that, an object is decided by the transport document; an executable by the object,
+ * the objects linked beside it, and the C source of the harness; which entry a run reaches is
+ * decided when it runs and is in neither. So the
  * object is kept under the document itself, and the executable under the document, the bytes
  * beside it and the harness source itself. Nothing is reduced to a digest or to a description of
  * what the harness says, because a key that describes has to be told each time the harness learns
@@ -203,10 +206,9 @@ final class NativeArtifacts {
     }
 
     /**
-     * Each object, under the document it was compiled from; each executable, under everything it
-     * was linked of. What each is is decided by those and by nothing else, so each is kept for as
-     * long as the JVM runs and handed to whichever plan asks: it never changes, and nothing a
-     * plan counts or starts is kept with it. One being made is made once however many ask
+     * Each object, under the document it was compiled from; each executable, under what it was
+     * linked of beside the toolchain. Each is kept for as long as the JVM runs and handed to
+     * whichever plan asks: it never changes, and nothing a plan starts is kept with it. One being made is made once however many ask
      * ({@link Kept}).
      */
     private static final Kept<String, Built> OBJECTS = Kept.every();
@@ -247,6 +249,7 @@ final class NativeArtifacts {
      * {@link NativeCompiler#compile} itself, so that what it observes is not an earlier answer.
      */
     static byte[] object(CheckedProgram program) throws IOException, InterruptedException {
+        Fixture.building("an object");
         return built(program).bytes().copy();
     }
 
@@ -256,11 +259,12 @@ final class NativeArtifacts {
      * document is, which a plan counts too.
      */
     static Built built(CheckedProgram program) throws IOException, InterruptedException {
+        Fixture.building("an object");
         String document = Measured.quietly("document", () -> ProgramWriter.written(program));
-        Fixture.count(WRITTEN + document);
+        counted(WRITTEN, document);
         try {
             return OBJECTS.of(document, it -> {
-                Fixture.count(COMPILED + it);
+                counted(COMPILED, it);
                 return new Built(it, new Bytes(Measured.stage("compile",
                         () -> NativeCompiler.driven(it))));
             });
@@ -274,6 +278,7 @@ final class NativeArtifacts {
     /** The executable the linker makes of these, which is one wherever and however often asked. */
     static Path executable(CheckedProgram program, List<Bytes> alongside, String harness)
             throws IOException, InterruptedException {
+        Fixture.building("an executable");
         return executable(built(program), alongside, harness, List.of());
     }
 
@@ -284,11 +289,13 @@ final class NativeArtifacts {
      */
     static Path executable(Built object, List<Bytes> alongside, String harness,
                            List<RuntimeStandIn> runtime) throws IOException, InterruptedException {
+        Fixture.building("an executable");
+        counted(ASKED, object.document());
         Linked key = new Linked(object.document(), List.copyOf(alongside), harness,
                 List.copyOf(runtime));
         try {
             return EXECUTABLES.of(key, it -> {
-                Fixture.count(LINKED + it.document());
+                counted(LINKED, it.document());
                 return link(object.bytes(), it.alongside(), it.harness(), it.runtime());
             });
         } catch (IOException | InterruptedException | RuntimeException e) {
@@ -303,23 +310,47 @@ final class NativeArtifacts {
      * compiled a document itself is asking about that document, and nothing else will ask again.
      */
     static Path linked(byte[] object, String harness) throws IOException, InterruptedException {
+        Fixture.building("an executable");
         return link(new Bytes(object), List.of(), harness, List.of());
     }
 
-    /** What a plan counts, each followed by the program's document. */
+    /**
+     * How many times each program was written out, compiled and linked in this JVM, by its
+     * document: kept as long as what it counts is, since an object compiled for one plan is the
+     * object every later plan is handed.
+     */
+    private static final java.util.concurrent.ConcurrentMap<String, AtomicInteger> COUNTED =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     private static final String WRITTEN = "written ";
     private static final String COMPILED = "compiled ";
+    private static final String ASKED = "asked ";
     private static final String LINKED = "linked ";
 
-    /**
-     * How many times this program was written out, compiled and linked while the plan that
-     * declared {@code in} built, for a test holding each to be once however many fixtures asked.
-     */
-    static List<Integer> builtIn(Fixture<?> in, CheckedProgram program) {
-        String document = ProgramWriter.written(program);
-        return List.of(Fixture.counted(in, WRITTEN + document),
-                Fixture.counted(in, COMPILED + document), Fixture.counted(in, LINKED + document));
+    private static void counted(String what, String document) {
+        COUNTED.computeIfAbsent(what + document, it -> new AtomicInteger()).incrementAndGet();
     }
+
+    /**
+     * How many times this program has been written out, compiled, asked for as an executable and
+     * linked in this JVM, for a test holding a build to happening once however many ask, and
+     * asking a question of it to do none of them: an executable found where it was kept is
+     * counted as asked for all the same, so a question that went looking for one is seen to.
+     */
+    static Builds builds(CheckedProgram program) {
+        String document = ProgramWriter.written(program);
+        return new Builds(count(WRITTEN + document), count(COMPILED + document),
+                count(ASKED + document), count(LINKED + document));
+    }
+
+    private static int count(String key) {
+        AtomicInteger count = COUNTED.get(key);
+        return count == null ? 0 : count.get();
+    }
+
+    /** How many times one program was written out, compiled, asked for linked, and linked. */
+    record Builds(int writings, int compilations, int executablesAsked, int links) {}
+
 
     private static Path link(Bytes object, List<Bytes> alongside, String harness,
                              List<RuntimeStandIn> runtime)

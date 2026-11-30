@@ -1,6 +1,7 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.platform.launcher.Launcher;
 import org.junit.platform.launcher.LauncherDiscoveryRequest;
 import org.junit.platform.launcher.core.LauncherConfig;
@@ -26,7 +27,10 @@ import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass
  * plan of tests a launcher runs here with {@link FixturesBuilt}, for what JUnit's side of it does:
  * which classes are built for, when, what each test is told, and what is let go of when the plan
  * ends. The classes that launcher runs are below, and run by nothing else.
+ *
+ * <p>Alone, since a plan started here is the one asked until it ends, by whatever test asks.
  */
+@Isolated
 class AFixtureIsBuiltBeforeTheTestsAndOnlyReadByThemTest {
 
     @Test
@@ -70,7 +74,7 @@ class AFixtureIsBuiltBeforeTheTestsAndOnlyReadByThemTest {
         try (Fixture.Plan plan = Fixture.Plan.built(List.of(declared), 1)) {
             assertThatThrownBy(() -> plan.valueOf(undeclared))
                     .isInstanceOf(AssertionError.class)
-                    .hasMessageContaining("no static field");
+                    .hasMessageContaining("the plan running does not declare");
             assertThat(made).hasValue(1);
         }
     }
@@ -92,8 +96,9 @@ class AFixtureIsBuiltBeforeTheTestsAndOnlyReadByThemTest {
         launched(Declaring.class);
 
         assertThat(Declaring.opened.closed).isTrue();
+        // Refused by the plan this one was started in, or for want of any where it was the only.
         assertThatThrownBy(Declaring.COUNTED::get).isInstanceOf(AssertionError.class)
-                .hasMessageContaining("no plan running declares");
+                .hasMessageMatching(".*(no plan is running|the plan running does not declare).*");
     }
 
     @Test
@@ -121,14 +126,60 @@ class AFixtureIsBuiltBeforeTheTestsAndOnlyReadByThemTest {
         });
     }
 
-    /** {@code type}'s tests, run as a plan of their own with fixtures built as surefire's are. */
-    private static TestExecutionSummary launched(Class<?> type) {
+    @Test
+    void aValueTwoFixturesAnswerIsClosedOnce() {
+        Aliasing.OPEN_CLOSES.set(0);
+
+        launched(Aliasing.class);
+
+        assertThat(Aliasing.OPEN_CLOSES).hasValue(1);
+    }
+
+    @Test
+    void aClassThatCannotBeLoadedLeavesTheOthersBuiltFor() {
+        Declaring.MADE.set(0);
+
+        TestExecutionSummary ran = launched(Broken.class, Declaring.class);
+
+        assertThat(Declaring.MADE).hasValue(1);
+        assertThat(ran.getTestsSucceededCount()).as("the class that loads").isEqualTo(1);
+    }
+
+    @Test
+    void aTestThatBuildsWithoutSayingSoIsStoppedWhereItDoesIt() {
+        assertThatThrownBy(() -> Fixture.building("a checked program"))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("aTestThatBuildsWithoutSayingSoIsStoppedWhereItDoesIt")
+                .hasMessageContaining("@BuildsInTheTest");
+    }
+
+    @Test
+    @BuildsInTheTest("that a test saying so may build")
+    void aTestSayingSoMayBuild() {
+        Fixture.building("a checked program");
+    }
+
+    @Test
+    void aPlanBuildsOnItsOwnThreadsWhateverTheTestAskingIt() throws Exception {
+        Fixture<Integer> building = Fixture.of(() -> {
+            Fixture.building("a checked program");
+            return 1;
+        });
+
+        try (Fixture.Plan plan = Fixture.Plan.built(List.of(building), 1)) {
+            assertThat(plan.valueOf(building)).isEqualTo(1);
+        }
+    }
+
+    /** {@code types}' tests, run as a plan of their own with fixtures built as surefire's are. */
+    private static TestExecutionSummary launched(Class<?>... types) {
         Launcher launcher = LauncherFactory.create(LauncherConfig.builder()
                 .enableTestExecutionListenerAutoRegistration(false)
                 .addTestExecutionListeners(new FixturesBuilt())
                 .build());
         LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
-                .selectors(selectClass(type)).build();
+                .selectors(java.util.Arrays.stream(types)
+                        .map(it -> selectClass(it)).toList()).build();
         SummaryGeneratingListener summary = new SummaryGeneratingListener();
         launcher.execute(request, summary);
         return summary.getSummary();
@@ -167,6 +218,34 @@ class AFixtureIsBuiltBeforeTheTestsAndOnlyReadByThemTest {
         @Test
         void asks() throws Exception {
             COUNTED.get();
+        }
+    }
+
+    /** A class two of whose fixtures answer one value that holds something open. */
+    static final class Aliasing {
+        static final AtomicInteger OPEN_CLOSES = new AtomicInteger();
+        static final Fixture<AutoCloseable> OPEN = Fixture.of(() -> OPEN_CLOSES::incrementAndGet);
+        static final Fixture<AutoCloseable> ALIAS = OPEN.map(it -> it);
+
+        @Test
+        void asks() throws Exception {
+            assertThat(ALIAS.get()).isSameAs(OPEN.get());
+        }
+    }
+
+    /** A class whose static initializer fails, which a plan reads the fixtures of. */
+    static final class Broken {
+        static final Fixture<String> NEVER = Fixture.of(() -> "never");
+
+        static {
+            if (NEVER != null) {
+                throw new IllegalStateException("a class that cannot be loaded");
+            }
+        }
+
+        @Test
+        void asks() throws Exception {
+            NEVER.get();
         }
     }
 

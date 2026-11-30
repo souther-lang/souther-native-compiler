@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.Instruction;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.instruction.InvokeDynamicInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
@@ -27,35 +28,47 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * No test of this module builds anything but what it says it asks about. Every way a test can
- * reach a build is followed through the classes the tests were compiled to: a call of a helper, of
- * a helper's helper, of a lambda or a method reference wherever it is run, on whatever thread. A
- * lambda made as a {@link Fixture}'s making function is where that stops, since it is run before
- * the tests and not by them. A test, or a class, that says building is its point
- * ({@link BuildsInTheTest}) is not followed.
+ * No test of this module builds anything but what it says it asks about, as far as the calls its
+ * bytecode names say. Followed from what JUnit runs of a class: each test, each method run before
+ * or after one, the constructor of a class with any of those, which JUnit calls for every test and
+ * which holds its fields' initializers, and each class's static initializer, which runs as
+ * {@link FixturesBuilt} reads the fixtures declared and would build one at a time, with nothing
+ * beside it. Followed through every static, special and virtual call to the method the call names,
+ * or the one a superclass of the tests' declares, and through every lambda and method reference to
+ * what it runs, wherever and on whatever thread it is run. A lambda or a method reference handed
+ * straight to {@link Fixture#of}, {@link Fixture#map}, {@link Fixture#combine} or
+ * {@link Fixture#all} is where it stops, since that is run before the tests and not by them; one
+ * made of a fixture's interfaces and run anywhere else is followed as any other. A test, or a
+ * class, that says building is its point ({@link BuildsInTheTest}) is not followed.
  *
- * <p>Followed from where JUnit starts what a class runs: each test and each method run before or
- * after one, and each class's static initializer, which runs as {@link FixturesBuilt} reads the
- * fixtures declared and would build one at a time, with nothing beside it.
- *
- * <p>Read off the bytecode and not the sources, so a call written any way at all is a call: a
- * rule over the text would have to know every spelling a call can have, and a guard at run time
- * would have to sit on every path that builds and every thread a test starts.
+ * <p>Not followed: a call through an interface, or a virtual call that an override chosen as the
+ * program runs answers, and anything reflection reaches. Where such a way leads to one of the tests'
+ * own helpers that build, {@link Fixture#building} stops it as it runs; where it leads straight to
+ * the compiler, the driver or the command, nothing does, and a test written that way is this
+ * check's to be extended for. What builds is named by its class and not each method by name where
+ * every method the class publishes builds, so a method added there is a build already.
  */
 class EveryTestBuildsOnlyWhatItAsksOfTest {
 
     /**
-     * What builds, by the class that has it and its name: a program checked, an object compiled,
-     * a library or an executable linked, and the command, which does all of them.
+     * What builds, by the class that has it and its name, or {@code *} for every method of a class
+     * whose methods all build or ready what does, so that one added to it later is a build
+     * already: a program checked, an object compiled, a library or an executable linked, the
+     * driver fetched, and the command, which does all of them. The tests' own helpers are named
+     * method by method, since they hold other methods too, and are held as they run as well
+     * ({@link Fixture#building}).
      */
     static final Map<String, Set<String>> BUILDS = Map.of(
             "souther/nativecode/Checked", Set.of("of"),
             "souther/compiler/program/CheckedProgram", Set.of("of"),
-            "souther/compiler/Compiler", Set.of("compile"),
-            "souther/nativecode/NativeCompiler", Set.of("compile", "library", "driven"),
+            "souther/compiler/Compiler", Set.of("*"),
+            "souther/nativecode/NativeCompiler", Set.of("*"),
             "souther/nativecode/NativeArtifacts", Set.of("object", "built", "executable", "linked"),
             "souther/nativecode/Running", Set.of("built"),
-            "souther/nativecode/Main", Set.of("run"));
+            "souther/nativecode/Main", Set.of("*"));
+
+    /** The factories a fixture's making is handed to, which run it before the tests. */
+    private static final Set<String> FACTORIES = Set.of("of", "map", "combine", "all");
 
     /** What JUnit runs of a class: its tests, and what it runs before and after them. */
     private static final Set<String> STARTED = Set.of(
@@ -90,6 +103,9 @@ class EveryTestBuildsOnlyWhatItAsksOfTest {
 
         assertThat(reached(classes).keySet()).containsExactlyInAnyOrder(
                 Type.internal(Examples.class) + ".inTheTest",
+                Type.internal(Examples.class) + ".<init>",
+                Type.internal(Examples.class) + ".throughAMakingRunHere",
+                Type.internal(Examples.class) + ".throughAnyMethodOfTheCompiler",
                 Type.internal(Examples.class) + ".throughAHelper",
                 Type.internal(Examples.class) + ".onAThreadOfItsOwn",
                 Type.internal(Examples.class) + ".beforeAll",
@@ -109,6 +125,11 @@ class EveryTestBuildsOnlyWhatItAsksOfTest {
         }
 
         static final Fixture<Object> DECLARED = Fixture.of(() -> Checked.of(List.of("module m")));
+
+        static final Fixture<Object> MAPPED = DECLARED.map(it -> Checked.of(List.of("module n")));
+
+        /** Run by JUnit's constructing the class for every test, which is a build each time. */
+        private final Object initialized = Checked.of(List.of("module m"));
 
         @BeforeAll
         static void beforeAll() {
@@ -135,6 +156,18 @@ class EveryTestBuildsOnlyWhatItAsksOfTest {
         @Test
         void throughAFixture() throws Exception {
             DECLARED.get();
+            MAPPED.get();
+        }
+
+        @Test
+        void throughAMakingRunHere() throws Exception {
+            Fixture.Making<Object> making = () -> Checked.of(List.of("module m"));
+            making.make();
+        }
+
+        @Test
+        void throughAnyMethodOfTheCompiler() {
+            souther.compiler.Compiler.compileWithWarnings("module m");
         }
 
         @Test
@@ -162,12 +195,9 @@ class EveryTestBuildsOnlyWhatItAsksOfTest {
      */
     static Map<String, String> reached(Map<String, ClassModel> classes) {
         Map<String, MethodModel> methods = new HashMap<>();
-        Map<String, String> classOf = new HashMap<>();
         for (ClassModel type : classes.values()) {
             for (MethodModel method : type.methods()) {
-                String key = key(type.thisClass().asInternalName(), method);
-                methods.put(key, method);
-                classOf.put(key, type.thisClass().asInternalName());
+                methods.put(key(type.thisClass().asInternalName(), method), method);
             }
         }
         Map<String, String> reached = new LinkedHashMap<>();
@@ -176,8 +206,11 @@ class EveryTestBuildsOnlyWhatItAsksOfTest {
             if (saysSo(type, classes)) {
                 continue;
             }
+            boolean tested = type.methods().stream()
+                    .anyMatch(it -> annotations(it).stream().anyMatch(STARTED::contains));
             for (MethodModel method : type.methods()) {
                 boolean started = method.methodName().equalsString("<clinit>")
+                        || (tested && method.methodName().equalsString("<init>"))
                         || annotations(method).stream().anyMatch(STARTED::contains);
                 if (!started || annotations(method).contains(SAYS_SO)) {
                     continue;
@@ -206,11 +239,16 @@ class EveryTestBuildsOnlyWhatItAsksOfTest {
             if (method == null || method.code().isEmpty()) {
                 continue;
             }
-            for (var element : method.code().orElseThrow()) {
+            List<Instruction> code = method.code().orElseThrow().elementStream()
+                    .filter(it -> it instanceof Instruction)
+                    .map(it -> (Instruction) it).toList();
+            for (int index = 0; index < code.size(); index++) {
+                Instruction element = code.get(index);
                 String next = switch (element) {
                     case InvokeInstruction call -> called(call.owner().asInternalName(),
                             call.name().stringValue(), call.type().stringValue(), classes);
-                    case InvokeDynamicInstruction made -> madeOf(made);
+                    case InvokeDynamicInstruction made -> madeOf(made,
+                            index + 1 < code.size() ? code.get(index + 1) : null);
                     default -> null;
                 };
                 if (next == null || cameFrom.containsKey(next)) {
@@ -236,7 +274,7 @@ class EveryTestBuildsOnlyWhatItAsksOfTest {
      */
     private static String called(String owner, String name, String descriptor,
                                  Map<String, ClassModel> classes) {
-        if (BUILDS.getOrDefault(owner, Set.of()).contains(name)) {
+        if (builds(owner, name)) {
             return owner + "." + name + descriptor;
         }
         for (String at = owner; at != null && classes.containsKey(at); ) {
@@ -253,11 +291,16 @@ class EveryTestBuildsOnlyWhatItAsksOfTest {
     }
 
     /**
-     * What a lambda or a method reference runs, where it is made as anything but a fixture's
-     * making function: it is run wherever it is handed, a thread among them.
+     * What a lambda or a method reference runs, where it is not made as a fixture's making and
+     * handed straight, by {@code then}, to what makes a fixture of it: anything else is run
+     * wherever it is handed, a thread among them, and a making held on to may be run anywhere.
      */
-    private static String madeOf(InvokeDynamicInstruction made) {
-        if (MAKING.contains(made.typeSymbol().returnType().descriptorString())) {
+    private static String madeOf(InvokeDynamicInstruction made,
+                                 Instruction then) {
+        if (MAKING.contains(made.typeSymbol().returnType().descriptorString())
+                && then instanceof InvokeInstruction handed
+                && handed.owner().asInternalName().equals("souther/nativecode/Fixture")
+                && FACTORIES.contains(handed.name().stringValue())) {
             return null;
         }
         for (var argument : made.bootstrapArgs()) {
@@ -273,7 +316,12 @@ class EveryTestBuildsOnlyWhatItAsksOfTest {
     private static boolean builds(String method) {
         String owner = method.substring(0, method.lastIndexOf('.', method.indexOf('(')));
         String name = method.substring(owner.length() + 1, method.indexOf('('));
-        return BUILDS.getOrDefault(owner, Set.of()).contains(name);
+        return builds(owner, name);
+    }
+
+    private static boolean builds(String owner, String name) {
+        Set<String> named = BUILDS.getOrDefault(owner, Set.of());
+        return named.contains(name) || (named.contains("*") && !name.startsWith("<"));
     }
 
     /** Whether {@code type}, or a class it is nested in, says building is its tests' point. */

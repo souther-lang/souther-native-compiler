@@ -33,6 +33,7 @@ public final class Checked {
 
     /** These sources checked, as {@link CheckedProgram#of} checks them. */
     public static CheckedProgram of(List<String> sources) {
+        Fixture.building("a checked program");
         try {
             return CHECKED.of(List.copyOf(sources),
                     it -> Measured.quietly("check", () -> CheckedProgram.of(it)));
@@ -48,6 +49,7 @@ public final class Checked {
      * depends on those builds as well, and a path is not a value two tests write alike.
      */
     public static CheckedProgram of(List<String> sources, ModulePath path) {
+        Fixture.building("a checked program");
         return Measured.quietly("check", () -> CheckedProgram.of(sources, path));
     }
 }

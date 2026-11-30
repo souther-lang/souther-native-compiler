@@ -29,23 +29,27 @@ class WhatIsBeingMadeIsMadeOnceHoweverManyAskTest {
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch let = new CountDownLatch(1);
         AtomicInteger made = new AtomicInteger();
+        Kept.Making<String, String> held = key -> {
+            made.incrementAndGet();
+            started.countDown();
+            assertThat(let.await(10, TimeUnit.SECONDS)).isTrue();
+            return key;
+        };
         CompletableFuture<String> first = CompletableFuture.supplyAsync(() -> made("held", kept,
-                key -> {
-                    made.incrementAndGet();
-                    started.countDown();
-                    assertThat(let.await(10, TimeUnit.SECONDS)).isTrue();
-                    return key;
-                }));
+                held));
         assertThat(started.await(10, TimeUnit.SECONDS)).isTrue();
 
         for (String key : new String[] {"a", "b", "c"}) {
             kept.of(key, it -> it);
         }
-        CompletableFuture<String> again = CompletableFuture.supplyAsync(() -> made("held", kept,
-                key -> {
-                    made.incrementAndGet();
-                    return key;
-                }));
+        CompletableFuture<String> again = new CompletableFuture<>();
+        Thread asking = Thread.ofPlatform().start(() -> again.complete(made("held", kept, held)));
+        // Blocked before the one being made is let go: waiting on it, or, were it being made a
+        // second time, waiting to be let go as the first is, which the count below then says.
+        while (asking.getState() != Thread.State.WAITING
+                && asking.getState() != Thread.State.TIMED_WAITING && !again.isDone()) {
+            Thread.onSpinWait();
+        }
         let.countDown();
 
         assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo("held");

@@ -54,6 +54,10 @@ final class Kept<K, V> {
     /**
      * The value of {@code key}: the one kept, the one being made, waited for, or one made now by
      * {@code making}, on the asking thread. What making it threw is thrown, as it was thrown.
+     *
+     * <p>What was made is put among what is kept by the making itself, as it ends, and by nothing
+     * else: a task runs once, so a value is put there once, and never after a later making of the
+     * same key has begun. One waiting for it only reads what it made.
      */
     V of(K key, Making<K, V> making) throws Exception {
         FutureTask<V> task;
@@ -62,26 +66,35 @@ final class Kept<K, V> {
             if (kept != null) {
                 return kept;
             }
-            task = this.making.computeIfAbsent(key,
-                    it -> new FutureTask<>(() -> making.make(it)));
+            task = this.making.computeIfAbsent(key, it -> new FutureTask<>(() -> made(it, making)));
         }
         task.run();
         try {
-            V value = task.get();
-            synchronized (this) {
-                made.put(key, value);
-                this.making.remove(key, task);
-            }
-            return value;
+            return task.get();
         } catch (ExecutionException failed) {
-            synchronized (this) {
-                this.making.remove(key, task);
-            }
             switch (failed.getCause()) {
                 case Exception it -> throw it;
                 case Error it -> throw it;
                 default -> throw failed;
             }
         }
+    }
+
+    /** {@code key} made, and then kept and no longer being made, or failed and kept nowhere. */
+    private V made(K key, Making<K, V> making) throws Exception {
+        V value;
+        try {
+            value = making.make(key);
+        } catch (Exception | Error failed) {
+            synchronized (this) {
+                this.making.remove(key);
+            }
+            throw failed;
+        }
+        synchronized (this) {
+            made.put(key, value);
+            this.making.remove(key);
+        }
+        return value;
     }
 }

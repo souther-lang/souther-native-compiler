@@ -94,6 +94,11 @@ public final class SoutherBindingTest {
                 built.declarations()), built.library(), built.header());
     }
 
+    /**
+     * {@code sources} checked: the program kept, the one being checked, waited for, or one checked
+     * now. What was checked is kept by the check itself, as it ends, and by nothing else, so it is
+     * never put there after a later check of the same sources has begun.
+     */
     private static CheckedProgram checked(List<String> sources) {
         FutureTask<CheckedProgram> task;
         synchronized (CHECKED) {
@@ -102,20 +107,12 @@ public final class SoutherBindingTest {
                 return kept;
             }
             task = CHECKING.computeIfAbsent(sources,
-                    it -> new FutureTask<>(() -> checkedNow(it)));
+                    it -> new FutureTask<>(() -> checkedAndKept(it)));
         }
         task.run();
         try {
-            CheckedProgram checked = task.get();
-            synchronized (CHECKED) {
-                CHECKED.put(sources, checked);
-                CHECKING.remove(sources, task);
-            }
-            return checked;
+            return task.get();
         } catch (ExecutionException failed) {
-            synchronized (CHECKED) {
-                CHECKING.remove(sources, task);
-            }
             switch (failed.getCause()) {
                 case RuntimeException it -> throw it;
                 case Error it -> throw it;
@@ -125,6 +122,23 @@ public final class SoutherBindingTest {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(e);
         }
+    }
+
+    private static CheckedProgram checkedAndKept(List<String> sources) {
+        CheckedProgram checked;
+        try {
+            checked = checkedNow(sources);
+        } catch (RuntimeException | Error failed) {
+            synchronized (CHECKED) {
+                CHECKING.remove(sources);
+            }
+            throw failed;
+        }
+        synchronized (CHECKED) {
+            CHECKED.put(sources, checked);
+            CHECKING.remove(sources);
+        }
+        return checked;
     }
 
     private static CheckedProgram checkedNow(List<String> sources) {

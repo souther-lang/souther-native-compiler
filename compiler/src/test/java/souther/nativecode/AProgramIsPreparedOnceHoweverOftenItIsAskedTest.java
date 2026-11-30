@@ -11,8 +11,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A program asked many questions was written out, handed to a harness and linked before the first
- * of them, once, and asking builds nothing more.
+ * A program asked many questions was compiled and linked once, before the first of them, and
+ * asking builds nothing more.
  *
  * <p>What is kept was always found again, so a test asking the same program thousands of questions
  * answered every one of them correctly while it wrote the program out and generated its harness for
@@ -35,11 +35,11 @@ class AProgramIsPreparedOnceHoweverOftenItIsAskedTest {
     private static final Fixture<Running> PREPARED = Running.fixture(SOURCE);
 
     @Test
-    void aProgramIsWrittenCompiledAndLinkedOnceBeforeAnyQuestionIsAskedOfIt() throws Exception {
+    void aProgramIsCompiledAndLinkedOnceAndAskingItBuildsNothing() throws Exception {
         Running running = PREPARED.get();
         CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
-        List<Integer> before = built(program);
+        NativeArtifacts.Builds before = NativeArtifacts.builds(program);
 
         for (int n = 0; n < 50; n++) {
             for (String name : List.of("doubled", "lessened")) {
@@ -54,16 +54,26 @@ class AProgramIsPreparedOnceHoweverOftenItIsAskedTest {
             }
         }
 
-        // Written once for the one Running this plan built. Compiled and linked at most once:
-        // an object and an executable are kept for the JVM, so a plan run again finds them.
-        assertThat(before.getFirst()).as("writings before the first question").isEqualTo(1);
-        assertThat(before.subList(1, 3)).as("compilations and links before the first question")
-                .allSatisfy(it -> assertThat(it).isLessThanOrEqualTo(1));
-        assertThat(built(program)).as("writings, compilations and links after the last")
+        // Once in the JVM, however many plans have run in it: what is compiled and linked is kept
+        // for as long as it runs. Written once for each Running built of it, which is a plan's.
+        assertThat(before.compilations()).as("compilations").isEqualTo(1);
+        assertThat(before.links()).as("links").isEqualTo(1);
+        assertThat(before.writings()).as("writings").isPositive();
+        assertThat(NativeArtifacts.builds(program)).as("what a hundred questions built")
                 .isEqualTo(before);
     }
 
-    private static List<Integer> built(CheckedProgram program) {
-        return NativeArtifacts.builtIn(PREPARED, program);
+    /** A Running closed has stopped every process it started, and none is left running. */
+    @Test
+    void aRunningClosedHasEndedEveryProcessItStarted() throws Exception {
+        Running own = PREPARED.get().withStackOf(8192);
+        CheckedModule module = own.program().modules().getFirst();
+        CheckedBehavior doubled = module.behaviors().getFirst();
+        own.answeredOrEnded(module, doubled, List.of(new ObservedValue.Integer(1)));
+        List<ProcessHandle> started = own.processes();
+
+        own.close();
+
+        assertThat(started).isNotEmpty().noneMatch(ProcessHandle::isAlive);
     }
 }

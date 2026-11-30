@@ -20,8 +20,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Test classes run at once (the surefire configuration in the root pom), so a class that changes
  * what every class in the JVM sees is marked {@code @Isolated} and runs with nothing beside it: one
- * that sets or clears a system property, or reads the temporary directory, where any command that
- * loads a generator's jar leaves and removes copies. A class that reaches such a change through a
+ * that sets or clears a system property, reads the temporary directory, where any command that
+ * loads a generator's jar leaves and removes copies, or launches a plan of tests, whose fixtures
+ * are the ones every test asks until it ends. A class that reaches such a change through a
  * helper of the test sources, or a helper of a helper, is held to the same.
  *
  * <p>Without this, the class added next that clears a property would pass alone and fail some runs
@@ -30,7 +31,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ATestThatChangesWhatTheWholeJvmSeesRunsAloneTest {
 
     private static final Pattern CHANGES = Pattern.compile(
-            "System\\.(?:setProperty|clearProperty)\\(|\"java\\.io\\.tmpdir\"");
+            "System\\.(?:setProperty|clearProperty)\\(|\"java\\.io\\.tmpdir\"|LauncherFactory\\.create\\(");
 
     private static final Pattern ISOLATED = Pattern.compile("^@Isolated\\s*$", Pattern.MULTILINE);
 

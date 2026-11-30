@@ -79,10 +79,10 @@ class AnEntryIsChosenWhenTheRunStartsTest {
         assertThat(second.rowAnswering(module, behavior(module, "second"), 0, List.of()))
                 .isEqualTo(new ObservedValue.Integer(6));
 
-        // Two Runnings of the program, and at most one compile and one link for the plan: what is
-        // kept is kept for the JVM, so a plan run again compiles and links nothing.
+        // Two Runnings of the program, one compile and one link in the JVM, and nothing more for
+        // any question either asks.
         assertThat(before).as("compilations and links before the first question")
-                .allSatisfy(it -> assertThat(it).isLessThanOrEqualTo(1));
+                .containsExactly(1, 1);
         assertThat(built(program)).as("compilations and links after the last").isEqualTo(before);
     }
 
@@ -98,7 +98,8 @@ class AnEntryIsChosenWhenTheRunStartsTest {
     }
 
     private static List<Integer> built(CheckedProgram program) {
-        return NativeArtifacts.builtIn(FIRST, program).subList(1, 3);
+        NativeArtifacts.Builds builds = NativeArtifacts.builds(program);
+        return List.of(builds.compilations(), builds.links());
     }
 
     private static CheckedBehavior behavior(CheckedModule module, String name) {

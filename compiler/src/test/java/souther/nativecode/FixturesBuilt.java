@@ -25,8 +25,12 @@ import java.util.concurrent.ConcurrentHashMap;
  * ends. A class that is not about to run has nothing built for it.
  *
  * <p>One plan of fixtures for each plan of tests, and only for as long as it runs: what a plan
- * built, counted and started is let go of with it, so a plan launched again in the same JVM, or
- * inside a test of another, builds its own.
+ * built and started is let go of with it, so a plan launched again in the same JVM, or inside a
+ * test of another, builds its own. What fails to be let go of is said as JUnit says what a
+ * listener threw, as a warning of the run, since no test is left to be told.
+ *
+ * <p>A class whose static initializer fails has nothing built for it, and is told why as JUnit
+ * loads it to run its tests; the fixtures of every other class are built all the same.
  */
 public final class FixturesBuilt implements TestExecutionListener {
 
@@ -36,23 +40,35 @@ public final class FixturesBuilt implements TestExecutionListener {
     public void testPlanExecutionStarted(TestPlan plan) {
         Set<Fixture<?>> declared = new LinkedHashSet<>();
         for (Class<?> type : classes(plan)) {
-            for (Field field : type.getDeclaredFields()) {
-                if (field.getType() != Fixture.class || !Modifier.isStatic(field.getModifiers())) {
-                    continue;
-                }
-                field.setAccessible(true);
-                try {
-                    declared.add(Objects.requireNonNull((Fixture<?>) field.get(null),
-                            () -> type.getName() + "." + field.getName() + " declares nothing"));
-                } catch (IllegalAccessException e) {
-                    throw new IllegalStateException(e);
-                }
+            try {
+                declared.addAll(declaredBy(type));
+            } catch (LinkageError failed) {
+                // A class whose static initializer fails has nothing built for it, and is told why
+                // when JUnit loads it to run its tests; every other class is built for as ever.
             }
         }
         if (!declared.isEmpty()) {
             plans.put(plan, Fixture.Plan.built(declared,
                     Runtime.getRuntime().availableProcessors()).run());
         }
+    }
+
+    /** The fixtures {@code type}'s static fields hold, which reading initializes it. */
+    private static List<Fixture<?>> declaredBy(Class<?> type) {
+        List<Fixture<?>> declared = new ArrayList<>();
+        for (Field field : type.getDeclaredFields()) {
+            if (field.getType() != Fixture.class || !Modifier.isStatic(field.getModifiers())) {
+                continue;
+            }
+            field.setAccessible(true);
+            try {
+                declared.add(Objects.requireNonNull((Fixture<?>) field.get(null),
+                        () -> type.getName() + "." + field.getName() + " declares nothing"));
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return declared;
     }
 
     @Override

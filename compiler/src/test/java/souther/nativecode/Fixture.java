@@ -12,7 +12,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -34,9 +33,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * another while it is being built, and none can be built of itself.
  *
  * <p>{@link #get} builds nothing and waits for nothing: it is what the plan running built, or what
- * kept it from being built, thrown to the test asking, or a refusal where no plan running declared
- * it. A test whose point is the building does that itself and says so ({@link BuildsInTheTest}),
- * which {@link EveryTestBuildsOnlyWhatItAsksOfTest} holds every test to.
+ * kept it from being built, thrown to the test asking, or a refusal where the plan running does
+ * not declare it. A test whose point is the building does that itself and says so
+ * ({@link BuildsInTheTest}): {@link EveryTestBuildsOnlyWhatItAsksOfTest} holds the tests to it as
+ * they are written, and {@link #building} the tests' own helpers as they run.
  *
  * <p>Nothing here knows what is built. What a program, an object or a run is, and what each is
  * built of, are said by {@link Checked}, {@link NativeArtifacts} and {@link Running}.
@@ -97,32 +97,114 @@ public final class Fixture<T> {
     }
 
     /**
-     * What the plan running that declared this built, or what kept it from being built, thrown as
-     * it was thrown. Neither builds nor waits.
+     * What the plan running built, or what kept it from being built, thrown as it was thrown.
+     * Neither builds nor waits.
      */
     @SuppressWarnings("unchecked")
     public T get() throws Exception {
-        return (T) Plan.holding(this).valueOf(this);
+        return (T) Plan.running().valueOf(this);
     }
 
     /**
-     * How many times {@code what} was counted while the plan running that declared {@code in} was
-     * building: for a test holding a build to happening once, however many fixtures ask for it.
-     * What a plan counted is its own, and starts at nought.
+     * Refuses to build {@code what} where a test of this module runs that does not say its point
+     * is the building. Called where the tests' own helpers build, so that a way to one of them the
+     * check of the bytecode does not follow, a call through an interface among them, is stopped
+     * where it is taken.
+     *
+     * <p>Read off the stack, and not off what JUnit says is running: building is the plan's on a
+     * thread the plan builds on, and a test's where a frame of what JUnit runs of a class of this
+     * module is on the stack, a test, a method run around tests, a test class's constructor or a
+     * class's static initializer. One that says building is its point, by its method or its class,
+     * may; one that does not is refused. Where none is on the stack, as on a thread a test started
+     * or for a test of another module reaching these helpers through the test jar, nothing is
+     * refused here, and what is held is held by the check of the bytecode alone.
      */
-    public static int counted(Fixture<?> in, String what) {
-        return Plan.holding(in).counted(what);
+    static void building(String what) {
+        if (Plan.BUILDING.get() != null) {
+            return;
+        }
+        String refused = WALKER.walk(frames -> {
+            String started = null;
+            for (StackWalker.StackFrame frame : frames.toList()) {
+                Class<?> type = frame.getDeclaringClass();
+                if (!OF_THIS_MODULE.get(type)) {
+                    continue;
+                }
+                java.lang.reflect.Executable method = executable(frame);
+                if (says(type) || (method != null
+                        && method.isAnnotationPresent(BuildsInTheTest.class))) {
+                    return null;
+                }
+                if (started == null && (method == null || startedByJUnit(method))) {
+                    started = type.getSimpleName() + "." + frame.getMethodName();
+                }
+            }
+            return started;
+        });
+        if (refused != null) {
+            throw new AssertionError(refused + " builds " + what + " while it runs: declare it as"
+                    + " a static Fixture of its class, or mark the test @BuildsInTheTest where"
+                    + " building it is the test's point");
+        }
     }
 
+    private static final StackWalker WALKER =
+            StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
+
+    /** Whether a class is one of this module's tests' classes, which are where this one is. */
+    private static final ClassValue<Boolean> OF_THIS_MODULE = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            // The JDK's own classes are loaded from no place a class of the tests is.
+            ClassLoader loader = type.getClassLoader();
+            return loader != null && loader != ClassLoader.getPlatformClassLoader()
+                    && souther.bindings.Classes.of(type)
+                    .equals(souther.bindings.Classes.of(Fixture.class));
+        }
+    };
+
+    private static final java.util.Set<String> STARTED_BY_JUNIT = java.util.Set.of(
+            "org.junit.jupiter.api.Test", "org.junit.jupiter.params.ParameterizedTest",
+            "org.junit.jupiter.api.RepeatedTest", "org.junit.jupiter.api.TestFactory",
+            "org.junit.jupiter.api.TestTemplate", "org.junit.jupiter.api.BeforeAll",
+            "org.junit.jupiter.api.BeforeEach", "org.junit.jupiter.api.AfterEach",
+            "org.junit.jupiter.api.AfterAll");
+
     /**
-     * Counts {@code what} once for the plan building on this thread, and for nothing where no plan
-     * is building on it: a test that builds for itself is asking about that build, and counts it
-     * itself if it needs to.
+     * Whether JUnit runs {@code method}: a test, a method run around tests, or the constructor of a
+     * class with any of those.
      */
-    static void count(String what) {
-        Plan plan = Plan.BUILDING.get();
-        if (plan != null) {
-            plan.counts.computeIfAbsent(what, it -> new AtomicInteger()).incrementAndGet();
+    private static boolean startedByJUnit(java.lang.reflect.Executable method) {
+        if (method instanceof java.lang.reflect.Constructor<?> made) {
+            return java.util.Arrays.stream(made.getDeclaringClass().getDeclaredMethods())
+                    .anyMatch(Fixture::startedByJUnit);
+        }
+        return java.util.Arrays.stream(method.getAnnotations())
+                .anyMatch(it -> STARTED_BY_JUNIT.contains(it.annotationType().getName()));
+    }
+
+    /** Whether {@code type}, or a class it is nested in, says building is its tests' point. */
+    private static boolean says(Class<?> type) {
+        for (Class<?> at = type; at != null; at = at.getEnclosingClass()) {
+            if (at.isAnnotationPresent(BuildsInTheTest.class)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The method or constructor a frame is of, or null for a class's static initializer. */
+    private static java.lang.reflect.Executable executable(StackWalker.StackFrame frame) {
+        Class<?>[] taking = frame.getMethodType().parameterArray();
+        try {
+            return switch (frame.getMethodName()) {
+                case "<clinit>" -> null;
+                case "<init>" -> frame.getDeclaringClass().getDeclaredConstructor(taking);
+                default -> frame.getDeclaringClass().getDeclaredMethod(frame.getMethodName(),
+                        taking);
+            };
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -143,25 +225,27 @@ public final class Fixture<T> {
 
     /**
      * What one plan built: every fixture it was handed and every one those are made of, each once,
-     * and each after what it is made of; what it counted while it built; and the directory it
-     * built into. All of it is the plan's, and none of it another's: a plan that ends closes every
-     * value it made that holds something open, and removes its directory.
+     * and each after what it is made of, and the directory it built into. All of it is the plan's:
+     * a plan that ends closes each value a fixture's making answered that holds something open,
+     * once however many fixtures answered it, and removes its directory. What such a value holds
+     * inside it is its own to close, and a list of them is not closed for them.
      *
-     * <p>Plans run beside each other where each declares fixtures of its own, as a plan a test
-     * launches for itself does. A fixture two plans running declare is asked of neither, rather
-     * than of whichever happened to be found.
+     * <p>One plan is asked at a time: the one started last of those running. A plan started inside
+     * a test, as a test of what JUnit does with fixtures starts one, is asked until it ends, and the
+     * one it was started in again after; so a test that starts one runs alone, which
+     * {@link ATestThatChangesWhatTheWholeJvmSeesRunsAloneTest} holds it to, and no other test asks
+     * while it does.
      */
     static final class Plan implements AutoCloseable {
 
-        /** Every plan whose tests are running, which {@link Fixture#get} asks. */
-        private static final Set<Plan> RUNNING = ConcurrentHashMap.newKeySet();
+        /** The plans running, the one asked on top. */
+        private static final java.util.Deque<Plan> RUNNING = new java.util.ArrayDeque<>();
 
         /** The plan building on a thread of its own pool, and on no other thread. */
         private static final ThreadLocal<Plan> BUILDING = new ThreadLocal<>();
 
         private final Map<Fixture<?>, CompletableFuture<Object>> built = new IdentityHashMap<>();
         private final List<Fixture<?>> order = new ArrayList<>();
-        private final Map<String, AtomicInteger> counts = new ConcurrentHashMap<>();
         private final AtomicInteger directories = new AtomicInteger();
         private volatile Path directory;
 
@@ -201,8 +285,21 @@ public final class Fixture<T> {
 
         /** This plan, asked by the tests running from now until it is closed. */
         Plan run() {
-            RUNNING.add(this);
+            synchronized (RUNNING) {
+                RUNNING.push(this);
+            }
             return this;
+        }
+
+        /** The plan the tests running ask, or a refusal where none is running. */
+        private static Plan running() {
+            synchronized (RUNNING) {
+                Plan plan = RUNNING.peek();
+                if (plan == null) {
+                    throw new AssertionError("no plan is running, so nothing was built for one");
+                }
+                return plan;
+            }
         }
 
         /**
@@ -236,25 +333,11 @@ public final class Fixture<T> {
             return made;
         }
 
-        /** The one plan running that declares {@code fixture}, or a refusal saying why there is none. */
-        private static Plan holding(Fixture<?> fixture) {
-            List<Plan> holding = RUNNING.stream().filter(it -> it.built.containsKey(fixture))
-                    .toList();
-            if (holding.size() == 1) {
-                return holding.getFirst();
-            }
-            throw new AssertionError(holding.isEmpty()
-                    ? "a fixture no plan running declares, in a static field of a class it runs or"
-                            + " in one such a fixture is made of"
-                    : "a fixture " + holding.size() + " plans running declare, so that neither is"
-                            + " the one asked");
-        }
-
         Object valueOf(Fixture<?> fixture) throws Exception {
             CompletableFuture<Object> made = built.get(fixture);
             if (made == null) {
-                throw new AssertionError("a fixture no static field of a class in this plan"
-                        + " declares, and none it declares is made of");
+                throw new AssertionError("a fixture the plan running does not declare, in a"
+                        + " static field of a class it runs or in one such a fixture is made of");
             }
             if (!made.isDone()) {
                 throw new AssertionError("a fixture still being built when a test asked for it");
@@ -275,11 +358,6 @@ public final class Fixture<T> {
             }
         }
 
-        int counted(String what) {
-            AtomicInteger count = counts.get(what);
-            return count == null ? 0 : count.get();
-        }
-
         private synchronized Path directory() throws IOException {
             if (directory == null) {
                 directory = Files.createTempDirectory("souther-fixtures");
@@ -288,18 +366,22 @@ public final class Fixture<T> {
         }
 
         /**
-         * Asked by no test from here on: every value it made that holds something open is closed,
-         * the last made first, and its directory removed. What failed to close is said, after
+         * Asked by no test from here on: each value a making answered that holds something open
+         * is closed once, the last made first, and its directory removed. What failed to close is said, after
          * everything else has been closed.
          */
         @Override
         public void close() throws IOException {
-            RUNNING.remove(this);
+            synchronized (RUNNING) {
+                RUNNING.remove(this);
+            }
             List<Throwable> unclosed = new ArrayList<>();
+            Set<AutoCloseable> closed =
+                    java.util.Collections.newSetFromMap(new IdentityHashMap<>());
             for (Fixture<?> fixture : order.reversed()) {
                 CompletableFuture<Object> made = built.get(fixture);
                 if (made.isDone() && !made.isCompletedExceptionally()
-                        && made.join() instanceof AutoCloseable open) {
+                        && made.join() instanceof AutoCloseable open && closed.add(open)) {
                     try {
                         open.close();
                     } catch (Exception e) {

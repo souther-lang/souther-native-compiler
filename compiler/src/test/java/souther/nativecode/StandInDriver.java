@@ -53,17 +53,19 @@ final class StandInDriver {
 
     private static Path built(String file, String model) throws Exception {
         Path at = Fixture.directory("driver");
-        Path document = at.resolve("document");
-        Path names = at.resolve("names");
         Path library = at.resolve("library");
         Path real = Path.of(System.getProperty(NativeCompiler.DRIVER_PROPERTY));
+        // What the scripts read is beside them, and found from where they are, so that no path is
+        // written into a script for a shell to read a quote or a space in.
+        Files.writeString(at.resolve("real"), real.toString(), StandardCharsets.UTF_8);
         Path recording = script(at.resolve("recording"), """
                 #!/bin/sh
-                cat > '%1$s'
-                '%2$s' "$@" < '%1$s' > '%3$s.said' || exit $?
-                while read -r written; do basename "$written"; done < '%3$s.said' > '%3$s'
-                cat '%3$s.said'
-                """.formatted(document, real, names));
+                here=$(dirname "$0")
+                cat > "$here/document"
+                "$(cat "$here/real")" "$@" < "$here/document" > "$here/said" || exit $?
+                while read -r written; do basename "$written"; done < "$here/said" > "$here/names"
+                cat "$here/said"
+                """);
         Path sources = Files.createDirectories(at.resolve("model"));
         Files.writeString(sources.resolve(file), model, StandardCharsets.UTF_8);
         ByteArrayOutputStream said = new ByteArrayOutputStream();
@@ -79,20 +81,21 @@ final class StandInDriver {
         }
         return script(at.resolve("standing-in"), """
                 #!/bin/sh
+                here=$(dirname "$0")
                 if [ "$1" != --library ] || [ $# -ne 2 ]; then
                     echo "a stand-in driver writes a library and nothing else: $*" >&2
                     exit 64
                 fi
-                if ! cmp -s - '%1$s'; then
+                if ! cmp -s - "$here/document"; then
                     echo "a stand-in driver builds only the program it was made from" >&2
                     exit 65
                 fi
                 mkdir -p "$2" || exit 1
                 while read -r name; do
-                    cp '%2$s'/"$name" "$2/$name" || exit 1
+                    cp "$here/library/$name" "$2/$name" || exit 1
                     echo "$2/$name"
-                done < '%3$s'
-                """.formatted(document, library, names));
+                done < "$here/names"
+                """);
     }
 
     private static Path script(Path at, String text) throws Exception {
