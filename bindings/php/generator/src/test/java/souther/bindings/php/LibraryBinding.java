@@ -36,6 +36,15 @@ final class LibraryBinding {
     }
 
     /**
+     * From a manifest and declarations at these files that no build wrote together, as a binding of
+     * another form of a model is: its surface is the digest of these two, as the command's would be.
+     */
+    static Generated generated(Path manifest, Path declarations, Path into, String namespace)
+            throws IOException {
+        return fromInput(ManifestReader.input(manifest, declarations), into, namespace);
+    }
+
+    /**
      * From {@code manifest}, a change made by hand to the one {@code library} wrote, standing in for
      * what the compiler does not write from any source yet. The binding keeps the library's own
      * surface, as it would if the compiler had written the change, so that it loads the library it

@@ -1,5 +1,6 @@
 package souther.nativecode;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.JsonNode;
@@ -599,11 +600,21 @@ class AHostCallsALibraryThroughItsHeaderTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
+    /** The library of {@link #SHOP}, built once for the class: no test changes it. */
+    @TempDir
+    static Path built;
+
+    private static NativeCompiler.Library shop;
+
+    @BeforeAll
+    static void build() throws Exception {
+        shop = NativeCompiler.library(Checked.of(List.of(SHOP)), built);
+    }
+
     @Test
     void aCProgramIncludingOnlyTheHeaderCallsTheLibrary(@TempDir Path into) throws Exception {
         assertThat(HARNESS).doesNotContain("__asm__").doesNotContain("extern");
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(SHOP)), into);
+        NativeCompiler.Library library = shop;
 
         Path source = into.resolve("host.c");
         Files.writeString(source, Running.spelt(HARNESS), StandardCharsets.UTF_8);
@@ -618,8 +629,7 @@ class AHostCallsALibraryThroughItsHeaderTest {
     @Test
     void phpDeclaresTheFunctionsFromTheDeclarationsAndCallsTheLibrary(@TempDir Path into)
             throws Exception {
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(SHOP)), into);
+        NativeCompiler.Library library = shop;
         Path script = into.resolve("host.php");
         Files.writeString(script, Running.spelt(PHP), StandardCharsets.UTF_8);
 
@@ -634,9 +644,8 @@ class AHostCallsALibraryThroughItsHeaderTest {
      * looking at it.
      */
     @Test
-    void theManifestIsWhatVersionSixteenSays(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(SHOP)), into);
+    void theManifestIsWhatVersionSixteenSays() throws Exception {
+        NativeCompiler.Library library = shop;
 
         String written = Files.readString(library.manifest(), StandardCharsets.UTF_8);
         String fixed = Files.exists(INTERFACE_V16)
@@ -655,9 +664,8 @@ class AHostCallsALibraryThroughItsHeaderTest {
      * this compiler reaches in another, and none of the runtime's own.
      */
     @Test
-    void theHeaderTheManifestAndTheLibraryNameOneSet(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(SHOP)), into);
+    void theHeaderTheManifestAndTheLibraryNameOneSet() throws Exception {
+        NativeCompiler.Library library = shop;
 
         String declarations = Files.readString(library.declarations());
         assertThat(declarations.lines()).noneMatch(line -> line.strip().startsWith("#"));

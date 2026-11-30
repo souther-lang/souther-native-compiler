@@ -8,7 +8,6 @@ import souther.nativecode.Generated;
 
 
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -120,13 +119,6 @@ class ARustHostHandsOverAndIsHandedAUnionTest {
                 let path = std::env::args().nth(1).expect("the library's path");
                 // SAFETY: the library the binding was generated from.
                 let library = unsafe { Library::load(&path) }.expect("the library loads");
-                let reordered = std::env::args().nth(2).expect("the reordered library's path");
-                // SAFETY: a library built by souther-native-compiler, of another model.
-                let refused = unsafe { Library::load(&reordered) };
-                println!(
-                    "another order of cases: refused {}",
-                    matches!(refused, Err(unions::LoadError::Surface { .. }))
-                );
                 let chooser = ChooseChargeImplementation::new(&library, FreeFromTwo);
                 let halved = ChooseQuantityImplementation::new(&library, Halved);
                 library
@@ -165,31 +157,17 @@ class ARustHostHandsOverAndIsHandedAUnionTest {
             }
             """;
 
-    /**
-     * And a library whose model has the cases of {@code Settled} in another order: the same
-     * declarations, the same functions under the same names, the same ABI generation, and the cases
-     * numbered otherwise. The binding refuses it by the surface it says (souther-native-compiler#174).
-     */
     @Test
     void aUnionIsAnEnumOfItsMembers(@TempDir Path into) throws Exception {
         TestLibrary library =
                 SoutherBindingTest.compile(into.resolve("native"), SHOP);
-        TestLibrary reordered = SoutherBindingTest.compile(into.resolve("reordered"),
-                SHOP.replace("Free | Paid | Waived", "Paid | Free | Waived"));
-        Path declared = into.resolve("declared.h");
-        Path reorderedDeclared = into.resolve("reordered.h");
-        library.bindingInput().declarations().copyTo(declared);
-        reordered.bindingInput().declarations().copyTo(reorderedDeclared);
-        assertThat(Files.readString(reorderedDeclared)).as("the declarations")
-                .isEqualTo(Files.readString(declared));
         Generated binding = RustHost.generated(library, into.resolve("binding"),
                 "unions");
 
         String said = RustHost.ran(into, binding, "unions", HOST,
-                List.of(library.library().toString(), reordered.library().toString()));
+                List.of(library.library().toString()));
 
         assertThat(said).isEqualTo("""
-                another order of cases: refused true
                 charge 0: owed 1
                 charge 1: free
                 charge 2: a case the model keeps

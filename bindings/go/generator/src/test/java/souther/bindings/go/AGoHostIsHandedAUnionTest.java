@@ -2,13 +2,8 @@ package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
-import souther.nativecode.Generated;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -81,7 +76,6 @@ class AGoHostIsHandedAUnionTest {
             	"example.com/unions/shop"
 
             	"github.com/raoh-project/raoh-go"
-            	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             )
 
             func made[T any](value T, err error) T {
@@ -145,9 +139,6 @@ class AGoHostIsHandedAUnionTest {
             	if err != nil {
             		panic(err)
             	}
-            	_, err = unions.Load(os.Args[2])
-            	var other *souther.SurfaceMismatch
-            	fmt.Printf("another order of cases: refused %v\\n", errors.As(err, &other))
             	err = library.Run(func(r *unions.Run) error {
             		for _, paid := range []int64{0, 1, 2} {
             			fmt.Printf("charge %d: %s\\n", paid, said(made(shop.Charge(r, paid))))
@@ -189,29 +180,11 @@ class AGoHostIsHandedAUnionTest {
             }
             """;
 
-    /**
-     * And a library whose model has the cases of {@code Settled} in another order: the same
-     * declarations, the same functions under the same names, the same ABI generation, and the cases
-     * numbered otherwise. The binding refuses it by the surface it says (souther-native-compiler#174).
-     */
     @Test
     void aUnionIsAnInterfaceOverTheTypesOfItsMembers(@TempDir Path into) throws Exception {
-        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), SHOP);
-        TestLibrary reordered = SoutherBindingTest.compile(into.resolve("reordered"),
-                SHOP.replace("Free | Paid | Waived", "Paid | Free | Waived"));
-        Path declared = into.resolve("declared.h");
-        Path reorderedDeclared = into.resolve("reordered.h");
-        library.bindingInput().declarations().copyTo(declared);
-        reordered.bindingInput().declarations().copyTo(reorderedDeclared);
-        assertThat(Files.readString(reorderedDeclared)).as("the declarations")
-                .isEqualTo(Files.readString(declared));
-        Generated binding = GoHost.generated(library, into.resolve("binding"), "example.com/unions");
-
-        String said = GoHost.ran(into, binding, "example.com/unions", HOST,
-                List.of(library.library().toString(), reordered.library().toString()));
+        String said = GoHost.ran(into, SHOP, "example.com/unions", HOST);
 
         assertThat(said).isEqualTo("""
-                another order of cases: refused true
                 charge 0: owed 1
                 charge 1: free
                 charge 2: a case the model keeps

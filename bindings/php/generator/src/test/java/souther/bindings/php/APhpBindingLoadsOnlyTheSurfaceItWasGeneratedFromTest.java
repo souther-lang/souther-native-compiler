@@ -37,8 +37,6 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
             let chosen (n) = if n > 0 then Cash else Card
             """;
 
-    private static final String CARD_FIRST = CASH_FIRST.replace("Cash | Card", "Card | Cash");
-
     private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
 
     /** What a host says of each load it makes: loaded, or refused for its surface. */
@@ -54,7 +52,7 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
             }
             """;
 
-    /** Both libraries and their bindings, built once for the class: neither test changes them. */
+    /** The library and both bindings, made once for the class: no test changes them. */
     @TempDir
     static Path built;
 
@@ -65,22 +63,24 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
         pair = pair(built);
     }
 
+    /**
+     * The binding of the other order is refused by the library before the library is loaded, and
+     * again once the binding of its own order loaded it: the library is held to every binding that
+     * reaches it, the second as the first.
+     */
     @Test
     void aLibraryOfAnotherOrderOfCasesIsRefusedLoadedFirstOrAgain(@TempDir Path into)
             throws Exception {
         Path host = into.resolve("host.php");
         Files.writeString(host, "<?php\n" + pair.requires() + SAID + """
-                // Each file loaded first by the binding generated from the other, then by its own:
-                // the library the cash-first binding loaded is held when the card-first one asks.
-                echo said(fn () => \\CashFirst\\Binding::load($argv[1])), "\\n";
-                echo said(fn () => \\CashFirst\\Binding::load($argv[2])), "\\n";
                 echo said(fn () => \\CardFirst\\Binding::load($argv[1])), "\\n";
-                echo said(fn () => \\CardFirst\\Binding::load($argv[2])), "\\n";
+                echo said(fn () => \\CashFirst\\Binding::load($argv[1])), "\\n";
+                echo said(fn () => \\CardFirst\\Binding::load($argv[1])), "\\n";
                 """, StandardCharsets.UTF_8);
 
         assertThat(Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                pair.cashFirst().library().toString(), pair.cardFirst().library().toString())))
-                .isEqualTo("loaded\nrefused\nrefused\nloaded\n");
+                pair.library().library().toString())))
+                .isEqualTo("refused\nloaded\nrefused\n");
     }
 
     /**
@@ -109,9 +109,14 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
     void aLibraryThatCannotBeDeclaredIsRefusedAsWhatItIs(@TempDir Path into) throws Exception {
         Path source = into.resolve("stand-in.c");
         Files.writeString(source, STAND_IN, StandardCharsets.UTF_8);
-        Path older = standIn(into, source, "older", "-DABI=8");
-        Path other = standIn(into, source, "other", "-DABI=" + ManifestReader.ABI,
+        Path older = into.resolve("older.so");
+        Path other = into.resolve("other.so");
+        // Built at once: each is a compiler started for a few lines.
+        Process olderBuilt = standIn(source, older, "-DABI=8");
+        Process otherBuilt = standIn(source, other, "-DABI=" + ManifestReader.ABI,
                 "-DSURFACE_BYTE=0xcd");
+        built(olderBuilt);
+        built(otherBuilt);
         Path host = into.resolve("host.php");
         Files.writeString(host, "<?php\n" + pair.requires() + """
                 foreach ([$argv[1], $argv[2]] as $library) {
@@ -130,17 +135,17 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
                 other.toString()))).isEqualTo("another generation\nanother surface\n");
     }
 
-    private static Path standIn(Path into, Path source, String name, String... flags)
-            throws Exception {
-        Path library = into.resolve(name + ".so");
+    private static Process standIn(Path source, Path library, String... flags) throws Exception {
         List<String> command = new java.util.ArrayList<>(List.of("cc", "-shared", "-fPIC", "-o",
                 library.toString()));
         command.addAll(List.of(flags));
         command.add(source.toString());
-        Process cc = new ProcessBuilder(command).redirectErrorStream(true).start();
+        return new ProcessBuilder(command).redirectErrorStream(true).start();
+    }
+
+    private static void built(Process cc) throws Exception {
         String said = new String(cc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(cc.waitFor()).as("cc said: %s", said).isZero();
-        return library;
     }
 
     /**
@@ -151,7 +156,7 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
     @Test
     void aScopeDeclaredByAnotherBindingsDeclarationsIsRefused(@TempDir Path into)
             throws Exception {
-        Path library = pair.cashFirst().library();
+        Path library = pair.library().library();
         Path theirs = into.resolve("theirs.h");
         Path ours = into.resolve("ours.h");
         Path preload = into.resolve("preload.php");
@@ -181,7 +186,7 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
      */
     @Test
     void aLibraryIsOneInstanceHoweverItIsReached(@TempDir Path into) throws Exception {
-        Path library = pair.cashFirst().library();
+        Path library = pair.library().library();
         Path copy = into.resolve("copy" + library.getFileName());
         Files.copy(library, copy);
         Path preload = into.resolve("preload.php");
@@ -248,24 +253,32 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
         assertThat(Php.ran(List.of(host.toString()))).isEqualTo(refused + refused);
     }
 
-    /** The two libraries, each with its binding, and what a script requires to reach both. */
-    private record Pair(TestLibrary cashFirst, TestLibrary cardFirst, Generated cash,
-                        String requires) {
+    /**
+     * The library of the cash-first model, its binding, the binding of the same model with the
+     * cases of {@code Payment} the other way about, and what a script requires to reach both. The
+     * second binding is generated from the library's manifest with the cases swapped and nothing
+     * else: the binding of another order of cases, with the library's own declarations, which no
+     * second library is built for.
+     */
+    private record Pair(TestLibrary library, Generated cash, String requires) {
     }
 
     private static Pair pair(Path into) throws Exception {
-        TestLibrary cashFirst = SoutherBindingTest.compile(into.resolve("a"), CASH_FIRST);
-        TestLibrary cardFirst = SoutherBindingTest.compile(into.resolve("b"), CARD_FIRST);
-        Path a = into.resolve("a.ffi.h");
-        Path b = into.resolve("b.ffi.h");
-        cashFirst.bindingInput().declarations().copyTo(a);
-        cardFirst.bindingInput().declarations().copyTo(b);
-        assertThat(Files.readString(a)).as("the declarations").isEqualTo(Files.readString(b));
-        Generated cash = LibraryBinding.generated(cashFirst, into.resolve("cash"), "CashFirst");
-        Generated card = LibraryBinding.generated(cardFirst, into.resolve("card"), "CardFirst");
+        TestLibrary library = SoutherBindingTest.compile(into.resolve("a"), CASH_FIRST);
+        Path manifest = library.library().resolveSibling("souther.json");
+        // A case of a sum names its module before its name, which a declaration does not.
+        String swapped = java.util.regex.Pattern.compile("(\"module\": \"pay\",\\s*\"name\": \")(Cash|Card)\"")
+                .matcher(Files.readString(manifest, StandardCharsets.UTF_8))
+                .replaceAll(it -> it.group(1) + (it.group(2).equals("Cash") ? "Card" : "Cash") + "\"");
+        Path cardFirst = into.resolve("card-first.json");
+        Files.writeString(cardFirst, swapped, StandardCharsets.UTF_8);
+        Generated cash = LibraryBinding.generated(library, into.resolve("cash"), "CashFirst");
+        Generated card = LibraryBinding.generated(cardFirst,
+                library.library().resolveSibling("souther.ffi.h"), into.resolve("card"),
+                "CardFirst");
         String requires = "require '" + RUNTIME.toAbsolutePath().resolve("vendor")
                 .resolve("autoload.php") + "';\nrequire '" + cash.root().resolve("autoload.php")
                 + "';\nrequire '" + card.root().resolve("autoload.php") + "';\n";
-        return new Pair(cashFirst, cardFirst, cash, requires);
+        return new Pair(library, cash, requires);
     }
 }

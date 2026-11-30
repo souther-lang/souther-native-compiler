@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"unsafe"
 	"weak"
@@ -26,6 +27,9 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	libraries = dir
+	// Each library is a compiler started for one small file, so they are built at once.
+	var built sync.WaitGroup
+	failed := make(chan string, 6)
 	build := func(name string, flags ...string) {
 		out := filepath.Join(dir, name+sharedExtension())
 		if !slices.ContainsFunc(flags, func(flag string) bool { return strings.HasPrefix(flag, "-DABI=") }) {
@@ -33,9 +37,11 @@ func TestMain(m *testing.M) {
 		}
 		args := append([]string{"-shared", "-fPIC", "-o", out}, flags...)
 		args = append(args, "testdata/fake.c")
-		if output, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
-			panic(string(output))
-		}
+		built.Go(func() {
+			if output, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+				failed <- string(output)
+			}
+		})
 	}
 	build("fake")
 	build("second")
@@ -43,6 +49,11 @@ func TestMain(m *testing.M) {
 	build("othergeneration", "-DABI=8", "-DNO_TLS")
 	build("nogeneration", "-DNO_GENERATION_QUERY", "-DNO_TLS")
 	build("othersurface", "-DSURFACE_BYTE=0xcd", "-DNO_TLS")
+	built.Wait()
+	close(failed)
+	for output := range failed {
+		panic(output)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)

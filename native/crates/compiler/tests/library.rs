@@ -172,6 +172,12 @@ int main(void) {
     status = souther@_m_calculation_b_add(NULL, INT64_MAX, 1, &answer);
     printf("%d %" PRId64 "\n", status == SOUTHER_REQUIRED_FORM_HAS_NO_PLACE, answer);
     souther_scope_close(scope);
+    uint8_t surface[32];
+    souther_surface_fingerprint(surface);
+    for (int at = 0; at < 32; at++) {
+        printf("%02x", surface[at]);
+    }
+    printf("\n");
     return 0;
 }
 "#;
@@ -234,11 +240,22 @@ int main() {
 }
 "#;
 
-fn ran(document: &str, program: &str) -> String {
+/// What a host printed, and what the build wrote that its surface is the digest of.
+struct Ran {
+    said: String,
+    /// The digest of the manifest and declarations written beside the library, worked out here
+    /// from the files as `SURFACE_CONTRACT` states it.
+    surface: String,
+    /// Whether either file names the directory the build was written into, which a digest of
+    /// them would then answer differently for the same program built elsewhere.
+    names_its_directory: bool,
+}
+
+fn ran(document: &str, program: &str) -> Ran {
     ran_as(document, program, &["cc"], "host.c")
 }
 
-fn ran_as(document: &str, program: &str, compiler: &[&str], named: &str) -> String {
+fn ran_as(document: &str, program: &str, compiler: &[&str], named: &str) -> Ran {
     let into = tempdir().unwrap();
     let built = library_for(document, &linking(vec![]), into.path()).unwrap();
     let source = into.path().join(named);
@@ -266,20 +283,48 @@ fn ran_as(document: &str, program: &str, compiler: &[&str], named: &str) -> Stri
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
-    String::from_utf8(run.stdout).unwrap()
+    let manifest = fs::read(&built.manifest).unwrap();
+    let declarations = fs::read(&built.declarations).unwrap();
+    let directory = into.path().display().to_string();
+    let names = |bytes: &[u8]| String::from_utf8_lossy(bytes).contains(&directory);
+    Ran {
+        said: String::from_utf8(run.stdout).unwrap(),
+        surface: digest(&manifest, &declarations),
+        names_its_directory: names(&manifest) || names(&declarations),
+    }
+}
+
+/// SHA-256 of a manifest and its declarations as `SURFACE_CONTRACT` states, in lowercase hex.
+fn digest(manifest: &[u8], declarations: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"souther-host-surface-v1\0");
+    for file in [manifest, declarations] {
+        hasher.update((file.len() as u64).to_be_bytes());
+        hasher.update(file);
+    }
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 #[test]
 fn a_host_calls_a_behavior_through_the_header_and_the_library() {
     assert!(!CALLING.contains("__asm__"));
-    assert_eq!(ran(ADDING, CALLING), "0 5\n1 -1\n");
+    let ran = ran(ADDING, CALLING);
+    // The last line is the surface the library says: the digest of the files written beside it,
+    // which name nothing of where they were written, so the program built anywhere says the same.
+    assert_eq!(ran.said, format!("0 5\n1 -1\n{}\n", ran.surface));
+    assert!(!ran.names_its_directory);
 }
 
 #[test]
 fn a_host_builds_reads_and_writes_a_value_through_the_header_and_the_library() {
     assert!(!VALUING.contains("__asm__"));
     assert_eq!(
-        ran(VALUES, VALUING),
+        ran(VALUES, VALUING).said,
         "0 7\n{\"n\":7}\n0 1 9\n0 1 1 required\n0 42\n"
     );
 }
@@ -413,7 +458,7 @@ int main(void) {
 fn a_host_implements_a_behavior_with_no_body_through_a_capability() {
     assert!(!IMPLEMENTING.contains("__asm__"));
     assert_eq!(
-        ran(ENSURES, IMPLEMENTING),
+        ran(ENSURES, IMPLEMENTING).said,
         "nothing 1 -1\n\
          none 1 -1\n\
          added 0 42\n\
@@ -438,86 +483,17 @@ fn a_cpp_program_calls_a_behavior_through_the_same_header() {
     // As the compiler's own standard has it, which may be one with no static assertions, and as
     // one that asks the header's measure of the room a host lays out.
     assert_eq!(
-        ran_as(ADDING, CALLING_FROM_CPP, &["c++"], "host.cpp"),
+        ran_as(ADDING, CALLING_FROM_CPP, &["c++"], "host.cpp").said,
         "0 5\n"
     );
     assert_eq!(
-        ran_as(ADDING, CALLING_FROM_CPP, &["c++", "-std=c++17"], "host.cpp"),
+        ran_as(ADDING, CALLING_FROM_CPP, &["c++", "-std=c++17"], "host.cpp").said,
         "0 5\n"
     );
 }
 
 /// A module is declared by one build, so an object carrying one this build carries too is refused
 /// rather than linked as a second definition of everything in it.
-/// What a C host prints of the digest a library says it was linked beside.
-const SURFACE: &str = r#"
-#include <stdio.h>
-#include "souther.h"
-
-int main(void) {
-    uint8_t out[32];
-    souther_surface_fingerprint(out);
-    for (int at = 0; at < 32; at++) {
-        printf("%02x", out[at]);
-    }
-    printf("\n");
-    return 0;
-}
-"#;
-
-/// The digest the library at `into` says, asked by a C host, and the digest of the manifest and
-/// declarations written beside it, worked out here from the files as `SURFACE_CONTRACT` states.
-fn surfaces(document: &str, into: &Path) -> (String, String) {
-    use sha2::{Digest, Sha256};
-    let built = library_for(document, &linking(vec![]), into).unwrap();
-    let source = into.join("surface.c");
-    fs::write(&source, SURFACE).unwrap();
-    let executable = into.join("surface");
-    let compiled = Command::new("cc")
-        .args(["-Wall", "-Werror", "-o"])
-        .arg(&executable)
-        .arg(&source)
-        .arg("-I")
-        .arg(into)
-        .arg(&built.library)
-        .arg(format!("-Wl,-rpath,{}", into.display()))
-        .output()
-        .unwrap();
-    assert!(
-        compiled.status.success(),
-        "{}",
-        String::from_utf8_lossy(&compiled.stderr)
-    );
-    let run = Command::new(&executable).output().unwrap();
-    assert!(run.status.success());
-    let said = String::from_utf8(run.stdout).unwrap().trim_end().to_owned();
-
-    let mut hasher = Sha256::new();
-    hasher.update(b"souther-host-surface-v1\0");
-    for file in [&built.manifest, &built.declarations] {
-        let bytes = fs::read(file).unwrap();
-        hasher.update((bytes.len() as u64).to_be_bytes());
-        hasher.update(&bytes);
-    }
-    let written: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    (said, written)
-}
-
-/// A library says the digest of the manifest and declarations written beside it, and the same
-/// program built again elsewhere says the same: where a build is put is no part of it.
-#[test]
-fn a_library_says_the_digest_of_what_it_was_written_beside() {
-    let into = tempdir().unwrap();
-    let (said, written) = surfaces(ADDING, &into.path().join("one"));
-    assert_eq!(said, written);
-    let (again, _) = surfaces(ADDING, &into.path().join("two"));
-    assert_eq!(again, said);
-}
-
 #[test]
 fn a_module_two_objects_carry_is_refused() {
     let into = tempdir().unwrap();
@@ -676,7 +652,7 @@ int main(void) {
 #[test]
 fn a_case_no_declaration_names_is_read_and_written_as_the_language_writes_it() {
     assert_eq!(
-        ran(&carrying(), READING_CASES),
+        ran(&carrying(), READING_CASES).said,
         concat!(
             "0 case 0 holds 4 {\"type\":\"Int\",\"value\":4}\n",
             "0 case 1 {\"type\":\"DivisionByZero\"}\n",

@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.bindings.SurfaceFingerprint;
 import souther.compiler.Compiler;
-import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.program.CheckedProgram;
 
@@ -12,7 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -162,9 +160,12 @@ class ALibraryHoldsTheBuildsItReachesTest {
                 .hasMessageContaining("no object linked holds the module lib.money");
     }
 
+    /** The program, checked once for the class against the other build: no test changes it. */
+    private static final CheckedProgram PROGRAM = Checked.of(List.of(BUILDING),
+            ModulePath.of(Compiler.compile(BUILT_BEFORE)));
+
     private static CheckedProgram program() {
-        Map<String, ClassFileImage> published = Compiler.compile(BUILT_BEFORE);
-        return Checked.of(List.of(BUILDING), ModulePath.of(published));
+        return PROGRAM;
     }
 
     private static String said(List<String> command) throws Exception {
