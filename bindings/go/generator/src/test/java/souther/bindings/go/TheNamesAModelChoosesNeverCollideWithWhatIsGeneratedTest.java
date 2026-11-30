@@ -1,10 +1,7 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
-import java.util.List;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -101,9 +98,12 @@ class TheNamesAModelChoosesNeverCollideWithWhatIsGeneratedTest {
             }
             """;
 
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/hygiene", KMOD, NAMES);
+
     @Test
-    void everyNameTheGeneratorWritesYieldsToTheOnesAModelChose(@TempDir Path into) throws Exception {
-        String said = GoHost.ran(into, List.of(KMOD, NAMES), "example.com/hygiene", HOST);
+    void everyNameTheGeneratorWritesYieldsToTheOnesAModelChose() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 probe: 213

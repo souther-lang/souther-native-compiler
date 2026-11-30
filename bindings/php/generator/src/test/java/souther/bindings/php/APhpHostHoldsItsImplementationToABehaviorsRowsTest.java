@@ -1,18 +1,16 @@
 package souther.bindings.php;
 
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
 import souther.nativecode.Checked;
-import souther.nativecode.Generated;
 import souther.nativecode.NativeCompiler;
-import souther.nativecode.Php;
-import souther.nativecode.Repository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -178,39 +176,49 @@ class APhpHostHoldsItsImplementationToABehaviorsRowsTest {
             another behavior's row: InvalidArgumentException
             """;
 
-    private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
+    /** A host of the binding of a changed manifest, evaluating each row with nothing to run. */
+    private static final String UNRUN = """
+            <?php
+            declare(strict_types=1);
+
+            require $argv[1] . '/vendor/autoload.php';
+            require $argv[2] . '/autoload.php';
+
+            use Acme\\Unrun\\Binding;
+            use Acme\\Unrun\\Shelf\\Label;
+            use Acme\\Unrun\\Shelf\\LabelOf;
+            use Souther\\Runtime\\RowNotRun;
+            use Souther\\Runtime\\RowOutcome;
+
+            $binding = Binding::load($argv[3]);
+            $never = new class extends LabelOf {
+                public function apply(int $sku): Label
+                {
+                    throw new \\LogicException('called for a row with nothing to run');
+                }
+            };
+            foreach (LabelOf::examples() as [$row]) {
+                if ($row->why === null) {
+                    continue;
+                }
+                $outcome = $binding->run(fn (): RowOutcome => LabelOf::evaluate($never, $row));
+                echo "{$row->shown}: {$row->kind->name}, ", $outcome instanceof RowNotRun
+                    ? "not run: {$outcome->why}" : 'run', "\\n";
+            }
+            """;
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    /** The library of {@link #SHELF}, built once for the class: no test changes it. */
-    @TempDir
-    static Path built;
+    /** The library of {@link #SHELF}, built once for the class: no host changes it. */
+    /** The library of {@link #SHELF}, built into {@code into} if it is not yet built. */
+    private static final Shared<NativeCompiler.Library> SHELF_LIBRARY = Shared.of(into -> NativeCompiler.library(Checked.of(List.of(SHELF)), into));
 
-    private static NativeCompiler.Library shelf;
+    private static final HostSuite.Scenario HELD_ROWS = PhpHost.HOSTS.scenario(HOST,
+            into -> HostSuite.bound(SHELF_LIBRARY.get(), "Acme\\Shelf"));
 
-    @BeforeAll
-    static void build() throws Exception {
-        shelf = NativeCompiler.library(Checked.of(List.of(SHELF)), built);
-    }
-
-    @Test
-    void aHostsImplementationIsHeldToEachRowAsTheLibraryHoldsIt(@TempDir Path into)
-            throws Exception {
-        NativeCompiler.Library library = shelf;
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Shelf");
-
-        assertThat(ran(into, binding, library, HOST)).isEqualTo(HELD);
-    }
-
-    /**
-     * A row with nothing to run is listed all the same, and evaluating it answers why and calls
-     * nothing: one the compile could not read, and one stating what the library has no way to hold
-     * an answer to. Neither is a row this model has, so the manifest says so of two it does.
-     */
-    @Test
-    void aRowWithNothingToRunIsListedAndSaysWhy(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = shelf;
+    /** The binding of the manifest changed so that two of its rows have nothing to run. */
+    private static final HostSuite.Scenario UNRUN_ROWS = PhpHost.HOSTS.scenario(UNRUN, into -> {
+        NativeCompiler.Library library = SHELF_LIBRARY.get();
         ObjectNode manifest = (ObjectNode) JSON.readTree(library.manifest().toFile());
         for (JsonNode injection : manifest.get("modules").get(0).get("injections")) {
             if (injection.get("name").stringValue().equals("labelOf")) {
@@ -222,51 +230,30 @@ class APhpHostHoldsItsImplementationToABehaviorsRowsTest {
                         "{\"unreproducible\": \"the row's input is not a value\"}"));
             }
         }
+        Files.createDirectories(into);
         Path changed = into.resolve("changed.json");
         Files.writeString(changed, JSON.writeValueAsString(manifest), StandardCharsets.UTF_8);
-        Generated binding = LibraryBinding.changed(changed, library,
-                into.resolve("php"), "Acme\\Shelf");
+        return new HostSuite.Prepared(
+                List.of(new HostSuite.Bound(LibraryBinding.changed(changed, library),
+                        "Acme\\Unrun")),
+                List.of(library.library().toString()));
+    });
 
-        assertThat(ran(into, binding, library, """
-                <?php
-                declare(strict_types=1);
+    @Test
+    void aHostsImplementationIsHeldToEachRowAsTheLibraryHoldsIt() throws Exception {
+        assertThat(HostSuite.ran(HELD_ROWS)).isEqualTo(HELD);
+    }
 
-                require $argv[1] . '/vendor/autoload.php';
-                require $argv[2] . '/autoload.php';
-
-                use Acme\\Shelf\\Binding;
-                use Acme\\Shelf\\Shelf\\Label;
-                use Acme\\Shelf\\Shelf\\LabelOf;
-                use Souther\\Runtime\\RowNotRun;
-                use Souther\\Runtime\\RowOutcome;
-
-                $binding = Binding::load($argv[3]);
-                $never = new class extends LabelOf {
-                    public function apply(int $sku): Label
-                    {
-                        throw new \\LogicException('called for a row with nothing to run');
-                    }
-                };
-                foreach (LabelOf::examples() as [$row]) {
-                    if ($row->why === null) {
-                        continue;
-                    }
-                    $outcome = $binding->run(fn (): RowOutcome => LabelOf::evaluate($never, $row));
-                    echo "{$row->shown}: {$row->kind->name}, ", $outcome instanceof RowNotRun
-                        ? "not run: {$outcome->why}" : 'run', "\\n";
-                }
-                """)).isEqualTo("""
+    /**
+     * A row with nothing to run is listed all the same, and evaluating it answers why and calls
+     * nothing: one the compile could not read, and one stating what the library has no way to hold
+     * an answer to. Neither is a row this model has, so the manifest says so of two it does.
+     */
+    @Test
+    void aRowWithNothingToRunIsListedAndSaysWhy() throws Exception {
+        assertThat(HostSuite.ran(UNRUN_ROWS)).isEqualTo("""
                 a price at the scale it was written: NotComparable, not run: the library has no way to compare an answer with what the row states
                 priced, whatever it costs: Unreproducible, not run: the row's input is not a value
                 """);
-    }
-
-    private static String ran(Path into, Generated binding, NativeCompiler.Library library,
-                              String host) throws Exception {
-        Path script = into.resolve("host.php");
-        Files.writeString(script, host, StandardCharsets.UTF_8);
-        return Php.ran(List.of("-d", "ffi.enable=1", script.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString()));
     }
 }

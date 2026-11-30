@@ -102,6 +102,17 @@ The library closes a scope only where it is the innermost one open on the callin
 borrows above are what keep every run this crate closes the innermost; where the library refuses one
 anyway, that is this crate and the library disagreeing, and it panics rather than going on.
 
+A call the library had no room to work out, a `Rational` that needs more working width than the run
+keeps one in, comes to `Failure::RunNoRoom`, read by the name the manifest gives the status
+(`RUN_NO_ROOM`) as every status a host tells apart is. It is the run's own limit and not a reason
+the language gives, so it is not a `Failure::Abort`. Only that call is over: the run it was made in
+stays open, what was made in it before stays good, and the next call is made as any other.
+
+Every other status a call answers is a `Failure::Abort` with the name the manifest gives it, which
+`Abort::name` answers. The manifest names every status the library can answer, and the library was
+linked beside the manifest the binding was generated from, so a status it does not name is the
+library breaking that manifest and not a reason the computation ended: the call panics.
+
 What the types cannot see is which library a value is of: a lifetime says for how long a value is
 good and not which arena it stands in, and a root run of one library opened inside a root run of
 another relates the two by lifetimes as a run and a run inside it are related. So every handle holds
@@ -208,7 +219,8 @@ comes back in its external form beside that, for a report, and the binding never
 `Kept` and `NotKept` carry the answer, `Owed` carries the answer and no verdict, since the row
 states nothing it could keep, `Ended` carries the `Failure` the row ended with where it ended without
 an answer, as a call of the behavior would have (the implementation's own failure is `Failure::Host`,
-a clause the answer breaks is `Failure::Abort`), and `NotRun` says why a row with nothing to run was
+a clause the answer breaks is `Failure::Abort`, and no room to work the answer out is
+`Failure::RunNoRoom`), and `NotRun` says why a row with nothing to run was
 not run, which held the implementation to nothing and is not a row it kept. A panic in the implementation is raised again out of `evaluate`, as out of any call. A row
 of another behavior is refused with a panic.
 

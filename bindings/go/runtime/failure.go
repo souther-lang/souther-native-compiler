@@ -14,6 +14,8 @@ type statusTable struct {
 	unbound           Status
 	protocolViolation Status
 	hostException     Status
+	runNoRoom         Status
+	noPlace           Status
 	named             map[string]Status
 	names             map[Status]string
 }
@@ -35,7 +37,8 @@ func (e *UnnamedStatus) Error() string {
 
 // newStatuses reads the statuses a manifest names.
 //
-// It returns an [*UnnamedStatus] where one a host has to tell apart is not among them.
+// It returns an [*UnnamedStatus] where one a host has to tell apart is not among them: each is
+// asked for here, when the library is loaded, and none where it is first used.
 func newStatuses(named map[string]Status) (statusTable, error) {
 	of := func(name string) (Status, error) {
 		status, ok := named[name]
@@ -58,6 +61,8 @@ func newStatuses(named map[string]Status) (statusTable, error) {
 		{"INJECTION_UNBOUND", &s.unbound},
 		{"INJECTION_PROTOCOL_VIOLATION", &s.protocolViolation},
 		{"HOST_EXCEPTION", &s.hostException},
+		{"RUN_NO_ROOM", &s.runNoRoom},
+		{"REQUIRED_FORM_HAS_NO_PLACE", &s.noPlace},
 	} {
 		if *one.into, err = of(one.name); err != nil {
 			return statusTable{}, err
@@ -83,23 +88,15 @@ func (e *StatusRenumbered) Error() string {
 		e.Name, e.Numbered, e.Fixed)
 }
 
-// status is the status a manifest gives a name, and whether it does.
-func (s statusTable) status(name string) (Status, bool) {
-	status, ok := s.named[name]
-	return status, ok
-}
-
 // Abort is a computation that ended without an answer, for the reason the library numbers.
 type Abort struct {
 	Status Status
-	// Name is what the manifest calls the status, empty where it names none.
+	// Name is what the manifest calls the status. The manifest names every status the library
+	// answers, so every Abort has one.
 	Name string
 }
 
 func (e *Abort) Error() string {
-	if e.Name == "" {
-		return fmt.Sprintf("the library aborted the call with status %d", e.Status)
-	}
 	return fmt.Sprintf("the library aborted the call: %s (%d)", e.Name, e.Status)
 }
 
@@ -115,6 +112,12 @@ var (
 	// ErrAlreadyRunning is a root run asked for where one of the same runtime is already open on
 	// this thread. A run inside it is opened from it with [Run.Scope].
 	ErrAlreadyRunning = errors.New("a run of this library is already open on this thread; a run inside it is opened from it with Scope")
+	// ErrRunNoRoom is a call the library had no room to work out the answer of, at the working
+	// width an exact answer needs: the answer exists, and the language gives no reason it does
+	// not, so it is no [*Abort]. The call is over and nothing else is: the runs open around it
+	// stay open, what was made in them is good until they end, and the next call is made as any
+	// other.
+	ErrRunNoRoom = errors.New("the library had no room to work out the answer at the width it needs")
 )
 
 // HostError is a call that a host implementation it called back answered a failure of its own
@@ -144,8 +147,13 @@ type caught struct {
 	err      error
 }
 
-// answered is what a call that answered status comes to, where a host implementation it called
+// outcome is what a call that answered status comes to, where a host implementation it called
 // back left caught: a panic raised again, and a failure answered, whatever the status.
+//
+// Each status is read as what the manifest names it, and none by elimination. The manifest names
+// every status the library answers, which its ABI generation and surface fingerprint hold it to,
+// so a status it does not name is the library breaking its contract and not a computation the
+// language ended, and it panics.
 func (s statusTable) outcome(status Status, c *caught) error {
 	if c != nil {
 		if c.panicked {
@@ -164,8 +172,14 @@ func (s statusTable) outcome(status Status, c *caught) error {
 		return ErrProtocolViolation
 	case s.unbound:
 		return ErrUnbound
+	case s.runNoRoom:
+		return ErrRunNoRoom
 	}
-	return &Abort{Status: status, Name: s.names[status]}
+	name, ok := s.names[status]
+	if !ok {
+		panic(fmt.Sprintf("souther: the library answered a status %d its manifest does not name", status))
+	}
+	return &Abort{Status: status, Name: name}
 }
 
 // Misuse is a program that uses a run in a way Rust's types do not let it: a value after its run

@@ -1,19 +1,7 @@
 package souther.bindings.php;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
-
-
-import souther.nativecode.Php;
-
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import souther.nativecode.Repository;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -62,10 +50,10 @@ class APhpHostHandsOverAndReadsBackASetAndAMapTest {
             require $argv[1] . '/vendor/autoload.php';
             require $argv[2] . '/autoload.php';
 
-            use Acme\\Billing\\Binding;
-            use Acme\\Billing\\Tally\\Behaviors;
-            use Acme\\Billing\\Tally\\Injections;
-            use Acme\\Billing\\Tally\\Tally;
+            use Acme\\Tallying\\Binding;
+            use Acme\\Tallying\\Tally\\Behaviors;
+            use Acme\\Tallying\\Tally\\Injections;
+            use Acme\\Tallying\\Tally\\Tally;
 
             /** @param list<string|int> $members */
             function sorted(array $members): string {
@@ -109,21 +97,12 @@ class APhpHostHandsOverAndReadsBackASetAndAMapTest {
             asked: 3
             """;
 
-    /** Where the runtime package stands, with what Composer installed for it. */
-    private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
+    private static final HostSuite.Scenario SCENARIO =
+            PhpHost.HOSTS.scenario(HOST, "Acme\\Tallying", TALLY);
 
     @Test
-    void aSetAndAMapCrossAsListsOfWhatTheyHold(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), TALLY);
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
-        Path host = into.resolve("host.php");
-        Files.writeString(host, HOST, StandardCharsets.UTF_8);
-
-        String said = Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString()));
+    void aSetAndAMapCrossAsListsOfWhatTheyHold() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo(ANSWERED);
     }

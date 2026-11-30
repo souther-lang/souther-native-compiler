@@ -80,6 +80,12 @@
 /// the same capability the same way and links with one built after, and the answer goes unheld,
 /// so the generation moves to keep the two apart.
 ///
+/// `16` is what a status means and how nine calls are made, moving together. A run that has no
+/// room for the working width an exact answer needs answers [`RUN_NO_ROOM`] to its host, where it
+/// ended the process: the `Rational` operations that compute an answer say which of three things
+/// happened ([`Word::Settled`]), and an object built before this reads a no-room answer as a
+/// written one.
+///
 /// Not part of [`type_symbol`]: a declared type's token is data, not a call, and nothing about how
 /// a call is made or what its status means changes what a value of one looks like.
 ///
@@ -289,6 +295,16 @@ pub const GENERATIONS: &[(u32, &str)] = &[
          digest is not the one it was generated with, where a library of the same names and another \
          form of the model loaded and was read by the wrong tokens and layout \
          (souther-native-compiler#174)",
+    ),
+    (
+        16,
+        "a run with no room for the working width an exact answer is worked out at answers \
+         `RUN_NO_ROOM` and does not end the process: each `Rational` operation that computes an \
+         answer says whether it wrote it, had no place for it or had no room to work it out \
+         (`Word::Settled`), `souther_rational_compare` writes its order through room, \
+         `souther_rational_equal` answers equality without ordering the two, and a site that \
+         names no reason answers `RUN_NO_ROOM` where nothing was written, where it trapped \
+         (souther-native-compiler#175)",
     ),
 ];
 
@@ -1542,9 +1558,13 @@ pub const STRING_FROM_DECIMAL: &str = "souther_string_from_decimal";
 ///
 /// A `Rational` has no external form, so nothing a host calls names one and each of these is a
 /// call generated code makes: it stands between generated code and the runtime as a
-/// [`Word::Rational`], and no [`HostWord`] is one. One that answers nothing for some of what it is
-/// handed answers whether it wrote its value through room it is handed last, as [`DECIMAL_ADD`]
-/// does, and the reason the run ends for is the caller's.
+/// [`Word::Rational`], and no [`HostWord`] is one. One that `souther_exact` answers an `Exact` for
+/// writes its value through room it is handed last and answers a [`Word::Settled`]: written, no
+/// place for it, or no room to work it out. Which reason the run ends for where there was no place
+/// is the caller's, and no room is [`RUN_NO_ROOM`] wherever it happens. Which calls answer one is
+/// read off the type `souther_exact` gives each operation, and not off which of them can run out of
+/// room today: a contract narrower than the type is one an upstream release may break without
+/// breaking its own.
 pub const RATIONAL_FROM_INT: &str = "souther_rational_from_int";
 /// `Rational.fromDecimal`, and the exact reading of a `Decimal`.
 pub const RATIONAL_FROM_DECIMAL: &str = "souther_rational_from_decimal";
@@ -1556,11 +1576,14 @@ pub const RATIONAL_IS_ZERO: &str = "souther_rational_is_zero";
 pub const RATIONAL_IS_WHOLE: &str = "souther_rational_is_whole";
 /// Whether a `Rational` has a finite decimal spelling, asked before [`RATIONAL_TO_FINITE_DECIMAL`].
 pub const RATIONAL_HAS_FINITE_DECIMAL: &str = "souther_rational_has_finite_decimal";
-/// Two `Rational`s by exact value, as [`DECIMAL_COMPARE`] answers it and for all six comparisons for
-/// the same reason. It says nothing of a pair whose order needs more room than the run has, which
-/// ends the run as an arena that has run out does: that is the run's shortage and not a value
-/// with no place, so no abort of the program stands for it.
+/// Two `Rational`s by exact value, as [`DECIMAL_COMPARE`] answers it, for `<`, `<=`, `>` and `>=`,
+/// written through room as a [`Word::Comparison`]. A pair whose order needs more room than the run
+/// has answers [`SETTLED_NO_ROOM`]: that is the run's shortage and not a value with no place.
 pub const RATIONAL_COMPARE: &str = "souther_rational_compare";
+/// Whether two `Rational`s are equal, for `==` and `!=` and wherever a value holding one is
+/// compared. Each value is kept in one form, so two are equal where their forms are and nothing is
+/// ordered: equality never runs out of room, where an order may.
+pub const RATIONAL_EQUAL: &str = "souther_rational_equal";
 /// `+` and `Rational.add`, into room for the `Rational`.
 pub const RATIONAL_ADD: &str = "souther_rational_add";
 /// `-` and `Rational.subtract`, into room for the `Rational`.
@@ -1959,8 +1982,9 @@ pub const SCOPE_CONTRACT: &[(&str, &str)] = &[
     ("token", "never answered twice, on any thread"),
     (
         "room",
-        "a run with no room for what it works out ends the process; room for what a host's count \
-         says is a datum",
+        "a run with no room for the working width an exact answer is worked out at answers \
+         RUN_NO_ROOM, and the scopes and values open when it does stay open; an arena that runs out \
+         of memory ends the process; room for what a host's count says is a datum",
     ),
 ];
 
@@ -3268,6 +3292,13 @@ pub enum Word {
     Memory,
     /// Which of two strings comes first: below, at or above nought.
     Comparison,
+    /// What a function working out an exact answer says of it, one byte: [`SETTLED_WROTE`],
+    /// [`SETTLED_NO_PLACE`] or [`SETTLED_NO_ROOM`].
+    ///
+    /// Not a [`Status`]: it says what happened and not what the run ends for, which is the
+    /// caller's. Not a `Bool` either, though written is one as a truth is: a caller that read it as
+    /// a truth would read no room as written.
+    Settled,
     /// A pattern, as the object carries it: the image its machine is written in, behind room the
     /// runtime keeps what it read of the image in ([`PATTERN_READ`]) until [`RELEASE`].
     Pattern,
@@ -3381,7 +3412,7 @@ pub const GENERATED_RUNTIME: &[GeneratedCall] = {
     use Parameter::{Given, Room};
     use Word::{
         Comparison, Equality, Form, Hash, Hasher, Held, Host, Map, Memory, Node, Path, Pattern,
-        Rational, Set,
+        Rational, Set, Settled,
     };
     &[
         GeneratedCall {
@@ -3669,43 +3700,48 @@ pub const GENERATED_RUNTIME: &[GeneratedCall] = {
         },
         GeneratedCall {
             name: RATIONAL_COMPARE,
+            takes: &[Given(Rational), Given(Rational), Room(Comparison)],
+            answers: Some(Settled),
+        },
+        GeneratedCall {
+            name: RATIONAL_EQUAL,
             takes: &[Given(Rational), Given(Rational)],
-            answers: Some(Comparison),
+            answers: Some(Host(Bool)),
         },
         GeneratedCall {
             name: RATIONAL_ADD,
             takes: &[Given(Rational), Given(Rational), Room(Rational)],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_SUBTRACT,
             takes: &[Given(Rational), Given(Rational), Room(Rational)],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_MULTIPLY,
             takes: &[Given(Rational), Given(Rational), Room(Rational)],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_DIVIDE,
             takes: &[Given(Rational), Given(Rational), Room(Rational)],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_TO_WHOLE,
             takes: &[Given(Rational), Room(Host(Int))],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_TO_FINITE_DECIMAL,
             takes: &[Given(Rational), Room(Host(Decimal))],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_TO_INT,
             takes: &[Given(Host(Value)), Given(Rational), Room(Host(Int))],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_TO_DECIMAL,
@@ -3715,7 +3751,7 @@ pub const GENERATED_RUNTIME: &[GeneratedCall] = {
                 Given(Rational),
                 Room(Host(Decimal)),
             ],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: DATE_LITERAL,
@@ -4561,8 +4597,9 @@ pub fn generated_call(name: &str) -> &'static GeneratedCall {
 /// the first — which is why every generated function takes one more parameter than its signature
 /// shows a caller, a pointer the value is written through, and answers this instead. `ANSWERED`
 /// says the pointer holds it. Any other code says the pointer was never written, and is one of
-/// two things: a language abort's wire number, or one of [`HOST_STATUSES`], which a host's
-/// implementation of a behavior brings about and no Souther computation answers. Generated code
+/// three things: a language abort's wire number, one of [`HOST_STATUSES`], which a host's
+/// implementation of a behavior brings about and no Souther computation answers, or one of
+/// [`EXECUTION_STATUSES`], where the run could not work out an answer the language owes. Generated code
 /// hands either on untouched, so what a host's call is answered with may be one a host brought
 /// about further down.
 ///
@@ -4577,7 +4614,8 @@ pub type Status = u32;
 pub const ANSWERED: Status = 0;
 
 /// The statuses this crate keeps for what no Souther computation answers: the top sixteen numbers
-/// below 2³¹. Every host status and every status only a row brings about is one of these, and
+/// below 2³¹. Every host status, every status a run answers where it could not work an answer out
+/// ([`EXECUTION_STATUSES`]) and every status only a row brings about is one of these, and
 /// every number a language abort is given is above [`ANSWERED`] and below them.
 ///
 /// A status is a `u32`, and the numbers stop at 2³¹ − 1 all the same: a header names each status
@@ -4630,6 +4668,54 @@ pub const HOST_STATUSES: &[(&str, Status)] = &[
 /// and the row that stood the fake in is what it says something about.
 pub const FAKE_NO_OUTPUT: Status = 0x7fff_fffc;
 
+/// A run had no room for the working width an exact answer is worked out at: two `Rational`s that
+/// close, at exponents that far from one another, that ordering them or rounding one needed more
+/// than the run works at ([`SETTLED_NO_ROOM`]).
+///
+/// Not a language abort: the answer exists, and the language owes it. Not a host's either: no
+/// implementation a host wrote brought it about, and one that answers it is breaking what it may
+/// answer ([`IMPLEMENTATION_ANSWERS`]). It says nothing is wrong with the run's state, so the call
+/// that answered it ended and the scopes and values open around it are as they were
+/// ([`SCOPE_CONTRACT`]). An arena that runs out of memory is not this, and still ends the process.
+pub const RUN_NO_ROOM: Status = 0x7fff_fffb;
+
+/// The statuses a run answers where it could not work an answer out, which no Souther computation
+/// and no host's implementation answers. Reserved beside [`HOST_STATUSES`], and a header names
+/// them as it names those.
+pub const EXECUTION_STATUSES: &[(&str, Status)] = &[("RUN_NO_ROOM", RUN_NO_ROOM)];
+
+/// What a function working out an exact answer answers where it wrote it ([`Word::Settled`]). One,
+/// as a truth that it wrote is.
+pub const SETTLED_WROTE: u8 = 1;
+
+/// What a function working out an exact answer answers where the answer has no place: nothing was
+/// written, and which reason the run ends for is the caller's ([`Word::Settled`]).
+pub const SETTLED_NO_PLACE: u8 = 0;
+
+/// What a function working out an exact answer answers where the run had no room to work it out:
+/// nothing was written, and the run ends as [`RUN_NO_ROOM`] whatever the caller names
+/// ([`Word::Settled`]).
+pub const SETTLED_NO_ROOM: u8 = 2;
+
+/// The greatest word a [`Word::Settled`] says: the three are every word from nought to this, so a
+/// word above it is none of them, and generated code reads one as the runtime and itself
+/// disagreeing and not as any of the three.
+pub const SETTLED_MOST: u8 = 2;
+
+// That the three are each word from nought to SETTLED_MOST, once: a fourth, or a gap, is a word
+// generated code would read as one of the three.
+const _: () = {
+    let said = [SETTLED_WROTE, SETTLED_NO_PLACE, SETTLED_NO_ROOM];
+    let mut seen = [false; SETTLED_MOST as usize + 1];
+    let mut at = 0;
+    while at < said.len() {
+        assert!(said[at] <= SETTLED_MOST && !seen[said[at] as usize]);
+        seen[said[at] as usize] = true;
+        at += 1;
+    }
+    assert!(said.len() == SETTLED_MOST as usize + 1);
+};
+
 /// The statuses no Souther computation answers that only running a row brings about. Reserved
 /// beside [`HOST_STATUSES`], and not among them: a header tells a host the one and never the other.
 pub const EXAMPLE_STATUSES: &[(&str, Status)] = &[("FAKE_NO_OUTPUT", FAKE_NO_OUTPUT)];
@@ -4668,15 +4754,15 @@ mod tests {
     }
 
     use super::{
-        ABI_GENERATION, EXAMPLE_STATUSES, FAKE_NO_OUTPUT, FIRST_FIELD, HOST_STATUSES,
-        HostFunctionOperation, HostLeaf, HostListOperation, HostShape, IMPLEMENTATION_ANSWERS,
-        INJECTION_PROTOCOL_VIOLATION, INJECTION_UNBOUND, SLOT, TOKEN, WHICH, behavior_symbol,
-        boundary_symbol, checked_constructor_symbol, constructor_symbol, example_symbol, field_at,
-        held_symbol, home_symbol, host_behavior_answer_case_symbol, host_behavior_symbol,
-        host_bind_symbol, host_case_symbol, host_constructor_symbol, host_decode_symbol,
-        host_encode_symbol, host_field_symbol, host_function_symbol, host_implement_symbol,
-        host_implementation_type, host_list_symbol, host_value_symbol, member_at, reader_symbol,
-        type_symbol, value_symbol,
+        ABI_GENERATION, EXAMPLE_STATUSES, EXECUTION_STATUSES, FAKE_NO_OUTPUT, FIRST_FIELD,
+        HOST_STATUSES, HostFunctionOperation, HostLeaf, HostListOperation, HostShape,
+        IMPLEMENTATION_ANSWERS, INJECTION_PROTOCOL_VIOLATION, INJECTION_UNBOUND, SLOT, TOKEN,
+        WHICH, behavior_symbol, boundary_symbol, checked_constructor_symbol, constructor_symbol,
+        example_symbol, field_at, held_symbol, home_symbol, host_behavior_answer_case_symbol,
+        host_behavior_symbol, host_bind_symbol, host_case_symbol, host_constructor_symbol,
+        host_decode_symbol, host_encode_symbol, host_field_symbol, host_function_symbol,
+        host_implement_symbol, host_implementation_type, host_list_symbol, host_value_symbol,
+        member_at, reader_symbol, type_symbol, value_symbol,
     };
 
     /// Each generation is under the number after the one before it.
@@ -4697,13 +4783,13 @@ mod tests {
     fn a_behavior_is_reached_by_its_module_and_its_name() {
         assert_eq!(
             behavior_symbol("calculation", "add"),
-            "souther15.calculation.add"
+            "souther16.calculation.add"
         );
     }
 
     #[test]
     fn a_dotted_module_keeps_its_dots() {
-        assert_eq!(behavior_symbol("lib.pub", "bill"), "souther15.lib.pub.bill");
+        assert_eq!(behavior_symbol("lib.pub", "bill"), "souther16.lib.pub.bill");
     }
 
     /// What the reading rests on. Were this admitted, `a.b` / `c` and `a` / `b.c` would be spelt
@@ -4743,7 +4829,7 @@ mod tests {
     fn each_row_of_a_behavior_is_its_own_symbol() {
         assert_eq!(
             example_symbol("calculation", "add", 0),
-            "souther15.calculation.add$example$0"
+            "souther16.calculation.add$example$0"
         );
         assert_ne!(
             example_symbol("calculation", "add", 0),
@@ -4758,7 +4844,7 @@ mod tests {
     #[test]
     fn an_entry_and_its_boundary_are_two_symbols() {
         let entry = behavior_symbol("shop", "quote");
-        assert_eq!(boundary_symbol(&entry), "souther15.shop.quote$boundary");
+        assert_eq!(boundary_symbol(&entry), "souther16.shop.quote$boundary");
         assert_ne!(boundary_symbol(&entry), entry);
         assert_ne!(
             boundary_symbol(&example_symbol("shop", "quote", 0)),
@@ -4829,7 +4915,7 @@ mod tests {
     fn a_published_value_is_reached_by_its_module_and_its_name() {
         assert_eq!(
             value_symbol("pricing", "standard"),
-            "souther15.pricing$value$standard"
+            "souther16.pricing$value$standard"
         );
     }
 
@@ -4867,7 +4953,7 @@ mod tests {
     fn a_type_is_built_through_its_module_and_its_name() {
         assert_eq!(
             constructor_symbol("pricing", "Amount"),
-            "souther15.pricing$construct$Amount"
+            "souther16.pricing$construct$Amount"
         );
     }
 
@@ -4887,7 +4973,7 @@ mod tests {
     fn what_decides_a_construction_is_reached_by_the_types_module_and_name() {
         assert_eq!(
             checked_constructor_symbol("pricing", "Amount"),
-            "souther15.pricing$checked$Amount"
+            "souther16.pricing$checked$Amount"
         );
     }
 
@@ -4917,23 +5003,23 @@ mod tests {
     fn a_host_reaches_a_type_under_its_module_and_its_name() {
         assert_eq!(
             host_constructor_symbol("pricing", "Amount"),
-            "souther15_m_pricing_t_Amount_construct"
+            "souther16_m_pricing_t_Amount_construct"
         );
         assert_eq!(
             host_field_symbol("pricing", "Amount", "value"),
-            "souther15_m_pricing_t_Amount_f_value"
+            "souther16_m_pricing_t_Amount_f_value"
         );
         assert_eq!(
             host_case_symbol("pricing", "Result"),
-            "souther15_m_pricing_t_Result_case"
+            "souther16_m_pricing_t_Result_case"
         );
         assert_eq!(
             host_decode_symbol("pricing", "Amount"),
-            "souther15_m_pricing_t_Amount_decode"
+            "souther16_m_pricing_t_Amount_decode"
         );
         assert_eq!(
             host_encode_symbol("pricing", "Amount"),
-            "souther15_m_pricing_t_Amount_encode"
+            "souther16_m_pricing_t_Amount_encode"
         );
     }
 
@@ -4941,15 +5027,15 @@ mod tests {
     fn a_host_reaches_a_behavior_and_a_value_under_their_module() {
         assert_eq!(
             host_behavior_symbol("lib.shop", "quote"),
-            "souther15_m_lib_m_shop_b_quote"
+            "souther16_m_lib_m_shop_b_quote"
         );
         assert_eq!(
             host_value_symbol("lib.shop", "standard"),
-            "souther15_m_lib_m_shop_v_standard"
+            "souther16_m_lib_m_shop_v_standard"
         );
         assert_eq!(
             host_behavior_answer_case_symbol("lib.shop", "find"),
-            "souther15_m_lib_m_shop_b_find_answer_case"
+            "souther16_m_lib_m_shop_b_find_answer_case"
         );
     }
 
@@ -4962,7 +5048,7 @@ mod tests {
                 &HostShape::Leaf(Value),
                 HostListOperation::Construct
             ),
-            "souther15_m_shop_l_value_construct"
+            "souther16_m_shop_l_value_construct"
         );
         assert_eq!(
             host_list_symbol(
@@ -4970,7 +5056,7 @@ mod tests {
                 &HostShape::Option(Box::new(HostShape::Leaf(Int))),
                 HostListOperation::At
             ),
-            "souther15_m_lib_m_shop_l_o_int_at"
+            "souther16_m_lib_m_shop_l_o_int_at"
         );
         assert_eq!(
             host_list_symbol(
@@ -4981,7 +5067,7 @@ mod tests {
                 ]))),
                 HostListOperation::Length
             ),
-            "souther15_m_shop_l_l_t2_int_o_bool_length"
+            "souther16_m_shop_l_l_t2_int_o_bool_length"
         );
     }
 
@@ -4994,11 +5080,11 @@ mod tests {
         };
         assert_eq!(
             host_function_symbol("shop", &function, HostFunctionOperation::Call),
-            "souther15_m_shop_fn_f2_int_string_o_int_call"
+            "souther16_m_shop_fn_f2_int_string_o_int_call"
         );
         assert_eq!(
             host_function_symbol("shop", &function, HostFunctionOperation::Implement),
-            "souther15_m_shop_fn_f2_int_string_o_int_implement"
+            "souther16_m_shop_fn_f2_int_string_o_int_implement"
         );
     }
 
@@ -5082,11 +5168,11 @@ mod tests {
     fn a_name_that_is_not_ascii_letters_and_digits_is_escaped() {
         assert_eq!(
             host_behavior_symbol("shop", "foo_bar"),
-            "souther15_m_shop_b_foo__bar"
+            "souther16_m_shop_b_foo__bar"
         );
         assert_eq!(
             host_behavior_symbol("shop", "数量"),
-            "souther15_m_shop_b__u6570__u91cf_"
+            "souther16_m_shop_b__u6570__u91cf_"
         );
     }
 
@@ -5096,7 +5182,7 @@ mod tests {
     fn a_type_is_read_through_its_module_and_its_name() {
         assert_eq!(
             reader_symbol("pricing", "Amount"),
-            "souther15.pricing$read$Amount"
+            "souther16.pricing$read$Amount"
         );
     }
 
@@ -5322,7 +5408,11 @@ mod tests {
         assert!(i32::try_from(*super::RESERVED.end()).is_ok());
         assert!(!super::RESERVED.contains(&super::ANSWERED));
         let mut seen = vec![super::ANSWERED];
-        for (name, number) in HOST_STATUSES.iter().chain(EXAMPLE_STATUSES) {
+        for (name, number) in HOST_STATUSES
+            .iter()
+            .chain(EXECUTION_STATUSES)
+            .chain(EXAMPLE_STATUSES)
+        {
             assert!(!seen.contains(number), "{name} answers {number} twice");
             assert!(
                 super::RESERVED.contains(number),
@@ -5333,5 +5423,15 @@ mod tests {
         assert!(!IMPLEMENTATION_ANSWERS.contains(&INJECTION_UNBOUND));
         assert!(!IMPLEMENTATION_ANSWERS.contains(&INJECTION_PROTOCOL_VIOLATION));
         assert!(!IMPLEMENTATION_ANSWERS.contains(&FAKE_NO_OUTPUT));
+        assert!(!IMPLEMENTATION_ANSWERS.contains(&super::RUN_NO_ROOM));
+    }
+
+    /// Written is the byte a truth that it wrote is, and no place the byte false is, so a function
+    /// answering one and a function answering the other are read alike where nothing but room is
+    /// asked. That the three are three is held where they are stated.
+    #[test]
+    fn written_is_what_a_truth_that_it_wrote_is() {
+        assert_eq!(super::SETTLED_WROTE, 1);
+        assert_eq!(super::SETTLED_NO_PLACE, 0);
     }
 }

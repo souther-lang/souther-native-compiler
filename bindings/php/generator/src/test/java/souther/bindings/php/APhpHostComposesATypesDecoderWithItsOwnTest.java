@@ -1,19 +1,7 @@
 package souther.bindings.php;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
-import souther.nativecode.Generated;
-
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import souther.nativecode.Php;
-
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import souther.nativecode.Repository;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -55,15 +43,15 @@ class APhpHostComposesATypesDecoderWithItsOwnTest {
             require $argv[1] . '/vendor/autoload.php';
             require $argv[2] . '/autoload.php';
 
-            use Acme\\Shop\\Binding;
-            use Acme\\Shop\\Ordering\\Corporation;
-            use Acme\\Shop\\Ordering\\Free;
-            use Acme\\Shop\\Ordering\\Individual;
-            use Acme\\Shop\\Ordering\\Lines;
-            use Acme\\Shop\\Ordering\\OrdererCodec;
-            use Acme\\Shop\\Ordering\\Perks;
-            use Acme\\Shop\\Ordering\\Quantity;
-            use Acme\\Shop\\Ordering\\Voucher;
+            use Acme\\Decoding\\Binding;
+            use Acme\\Decoding\\Ordering\\Corporation;
+            use Acme\\Decoding\\Ordering\\Free;
+            use Acme\\Decoding\\Ordering\\Individual;
+            use Acme\\Decoding\\Ordering\\Lines;
+            use Acme\\Decoding\\Ordering\\OrdererCodec;
+            use Acme\\Decoding\\Ordering\\Perks;
+            use Acme\\Decoding\\Ordering\\Quantity;
+            use Acme\\Decoding\\Ordering\\Voucher;
             use Raoh\\Issue;
             use Raoh\\Result;
 
@@ -166,19 +154,11 @@ class APhpHostComposesATypesDecoderWithItsOwnTest {
             case alone: ok Corporation
             """;
 
-    private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
+    private static final HostSuite.Scenario SCENARIO =
+            PhpHost.HOSTS.scenario(HOST, "Acme\\Decoding", ORDERING);
 
     @Test
-    void aTypesDecoderComposesWithRaohsAndReportsAtItsPath(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), ORDERING);
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Shop");
-        Path host = into.resolve("host.php");
-        Files.writeString(host, HOST, StandardCharsets.UTF_8);
-
-        assertThat(Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString()))).isEqualTo(ANSWERED);
+    void aTypesDecoderComposesWithRaohsAndReportsAtItsPath() throws Exception {
+        assertThat(HostSuite.ran(SCENARIO)).isEqualTo(ANSWERED);
     }
 }

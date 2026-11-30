@@ -1,17 +1,7 @@
 package souther.bindings.php;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
-import souther.nativecode.Php;
-import souther.nativecode.Repository;
-
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -82,19 +72,12 @@ class APhpHostIsToldWhichClauseItsValueBreaksTest {
             });
             """;
 
-    /** Where the runtime package stands, with what Composer installed for it. */
-    private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
+    private static final HostSuite.Scenario SCENARIO =
+            PhpHost.HOSTS.scenario(HOST, "Acme\\Shop", MEMBERS);
 
     @Test
-    void aConstructionIsRefusedWithTheIssueItsDecoderAnswers(@TempDir Path into) throws Exception {
-        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), MEMBERS);
-        Generated binding = LibraryBinding.generated(library, into.resolve("php"), "Acme\\Shop");
-        Path host = into.resolve("host.php");
-        Files.writeString(host, HOST, StandardCharsets.UTF_8);
-
-        String said = Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString()));
+    void aConstructionIsRefusedWithTheIssueItsDecoderAnswers() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 shaped: [ invalid_format pattern=M[0-9]{5}] true

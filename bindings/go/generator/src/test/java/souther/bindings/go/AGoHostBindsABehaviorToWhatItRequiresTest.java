@@ -1,14 +1,7 @@
 package souther.bindings.go;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-
-
-import java.nio.file.Path;
-import java.util.List;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -167,13 +160,12 @@ class AGoHostBindsABehaviorToWhatItRequiresTest {
             }
             """;
 
-    @Test
-    void aGoHostImplementsBindsAndCallsABehavior(@TempDir Path into) throws Exception {
-        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), CATALOG, WHOLESALE, SHOP);
-        var binding = GoHost.generated(library, into.resolve("binding"), "example.com/billing");
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/billing", CATALOG, WHOLESALE, SHOP);
 
-        String said = GoHost.ran(into, binding, "example.com/billing", HOST,
-                List.of(library.library().toString()));
+    @Test
+    void aGoHostImplementsBindsAndCallsABehavior() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 quote: 11

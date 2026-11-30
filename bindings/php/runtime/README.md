@@ -202,10 +202,17 @@ A construction that does not hold its type's invariants is an `Err` with the iss
 pattern, and `invariant_violation` naming the `module`, the `type` and the `clause` for one no
 constraint states. A reading answers the issues the library found, their codes being Raoh's already,
 or `invalid_format` where the text is not JSON. A Souther computation that ends without a value
-throws `SoutherAbort`, naming the status. What the runtime throws about runs, handles and the
-library's statuses implements `Souther\Runtime\SoutherFailure`; a host's own exception coming back
-out of a call does not, and neither do the refusals of a value PHP made
-(`\InvalidArgumentException`, `TypeError`) or of a library at loading, described below.
+throws `SoutherAbort`, naming the status. The binding is generated from the manifest the library
+was linked beside, which names every status the library answers, so a status the binding does not
+name is the library breaking that contract and not an abort: the runtime throws a `\LogicException`
+for it, as it does for an outcome of a reading the binding does not name. A call the library had no room to answer, where the
+working width an exact answer is worked out at is past what it keeps one in, throws `RunNoRoom`
+instead: that is the library's limit and not an abort the language gives a reason for, and the run
+the call was made in goes on, its values good and its next call made as any other. What the
+runtime throws about runs, handles and the library's statuses implements
+`Souther\Runtime\SoutherFailure`; a host's own exception coming back out of a call does not, and
+neither do the refusals of a value PHP made (`\InvalidArgumentException`, `TypeError`) or of a
+library at loading, described below.
 
 A behavior a host implements is handed to a run as its module's `Injections::of(name: fn (...) =>
 ...)`, which is what a behavior called through `Behaviors` in that run is constructed from, or bound
@@ -254,7 +261,8 @@ implementation as a run handed it would, calls the row's function in the library
 `RowOutcome`: `RowKept` or `RowNotKept`, each with the answer in the language's external form; or
 `RowAnswered`, with the answer and no verdict, for an owed row; or `RowEnded`, where the run ended
 without an answer, holding what a call of the behavior would have thrown for the same end (the
-exception the implementation threw, itself, an `UnboundInjection`, or a `SoutherAbort`); or
+exception the implementation threw, itself, an `UnboundInjection`, a `RunNoRoom`, or a
+`SoutherAbort`); or
 `RowNotRun`, with why, where there is nothing to run, and nothing is called. Whether an answer keeps
 the row is the library's to say, by the language's equality: `1.5` keeps a row stating `1.50m`, and
 a set keeps one in any order. The answer's text is there for a report and is not compared with
@@ -282,7 +290,7 @@ library the process holds costs one declaration, which is what tells the library
 
 Before any class of the binding is declared or calls the runtime, the binding reads
 `Souther\Runtime\Binding::PROTOCOL`, the version of the runtime's surface, and refuses a runtime of
-another (15 at present) with a `\LogicException` naming both. Every class of the binding is declared
+another (16 at present) with a `\LogicException` naming both. Every class of the binding is declared
 inside a condition that compares `Binding::PROTOCOL` with the protocol the file was generated for,
 and a file whose comparison fails throws instead: a class refused once is not declared, and reaching
 it again is refused again, where a class at the top of a file would be declared when PHP compiled the

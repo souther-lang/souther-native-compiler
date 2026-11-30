@@ -32,6 +32,11 @@
             <groupId>org.souther-lang</groupId>
             <artifactId>souther-compiler</artifactId>
         </dependency>
+        <!-- What builds every host before the tests that run them start (HostsBuilt). -->
+        <dependency>
+            <groupId>org.junit.platform</groupId>
+            <artifactId>junit-platform-launcher</artifactId>
+        </dependency>
     </dependencies>
 
     <build>

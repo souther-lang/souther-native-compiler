@@ -1,20 +1,17 @@
 package souther.bindings.php;
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Generated;
 
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import souther.nativecode.Php;
-
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -80,14 +77,14 @@ class APhpHostHandsOverAndReadsBackAListTest {
             require $argv[1] . '/vendor/autoload.php';
             require $argv[2] . '/autoload.php';
 
-            use Acme\\Billing\\Binding;
-            use Acme\\Billing\\Cart\\Behaviors;
-            use Acme\\Billing\\Cart\\Grid;
-            use Acme\\Billing\\Cart\\Injections;
-            use Acme\\Billing\\Cart\\Notes;
-            use Acme\\Billing\\Cart\\Order;
-            use Acme\\Billing\\Cart\\OrderLine;
-            use Acme\\Billing\\Cart\\PricedCart;
+            use Acme\\Carts\\Binding;
+            use Acme\\Carts\\Cart\\Behaviors;
+            use Acme\\Carts\\Cart\\Grid;
+            use Acme\\Carts\\Cart\\Injections;
+            use Acme\\Carts\\Cart\\Notes;
+            use Acme\\Carts\\Cart\\Order;
+            use Acme\\Carts\\Cart\\OrderLine;
+            use Acme\\Carts\\Cart\\PricedCart;
             use Raoh\\Issue;
             use Raoh\\Result;
             use Souther\\Runtime\\Expired;
@@ -207,35 +204,21 @@ class APhpHostHandsOverAndReadsBackAListTest {
             foreign line: a value one library made was handed to another
             """;
 
-    /** Where the runtime package stands, with what Composer installed for it. */
-    private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
+    /** The library of {@link #CART}, built once for the class: no test changes it. */
+    /** The library of {@link #CART}, built into {@code into} if it is not yet built. */
+    private static final Shared<TestLibrary> CART_LIBRARY = Shared.of(into -> SoutherBindingTest.compile(into, CART));
 
-    /** The library of {@link #CART} and its binding, made once for the class: no test changes them. */
-    @TempDir
-    static Path built;
-
-    private static TestLibrary cart;
-
-    private static Generated cartBinding;
-
-    @BeforeAll
-    static void build() throws Exception {
-        cart = SoutherBindingTest.compile(built.resolve("native"), CART);
-        cartBinding = LibraryBinding.generated(cart, built.resolve("php"), "Acme\\Billing");
-    }
-
-    @Test
-    void aPhpListCrossesBothWaysWhereverAListStands(@TempDir Path into) throws Exception {
-        TestLibrary library = cart;
-        Generated binding = cartBinding;
+    private static final HostSuite.Scenario SCENARIO = PhpHost.HOSTS.scenario(HOST, into -> {
+        TestLibrary library = CART_LIBRARY.get();
         // Another library of the same build, which a list one made is foreign to.
         TestLibrary again = library.copiedTo(into.resolve("again"));
-        Path host = into.resolve("host.php");
-        Files.writeString(host, HOST, StandardCharsets.UTF_8);
+        return new HostSuite.Prepared(HostSuite.bound(library, "Acme\\Carts").bindings(),
+                List.of(library.library().toString(), again.library().toString()));
+    });
 
-        String said = Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString(), again.library().toString()));
+    @Test
+    void aPhpListCrossesBothWaysWhereverAListStands() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo(ANSWERED);
     }
@@ -245,26 +228,24 @@ class APhpHostHandsOverAndReadsBackAListTest {
      * the element where PHP cannot.
      */
     @Test
-    void aListIsTypedAsAListOfItsElementForPhpStan() throws Exception {
-        Generated binding = cartBinding;
+    void aListIsTypedAsAListOfItsElementForPhpStan(@TempDir Path into) throws Exception {
+        Generated binding = LibraryBinding.generated(CART_LIBRARY.get(),
+                into.resolve("php"), "Acme\\Carts");
         Path cart = binding.root().resolve("Cart");
 
         assertThat(Files.readString(cart.resolve("Order.php")))
-                .contains("@param list<\\Acme\\Billing\\Cart\\OrderLine> $lines")
+                .contains("@param list<\\Acme\\Carts\\Cart\\OrderLine> $lines")
                 .contains("public static function of(array $lines)")
-                .contains("@return list<\\Acme\\Billing\\Cart\\OrderLine>")
+                .contains("@return list<\\Acme\\Carts\\Cart\\OrderLine>")
                 .contains("public function lines(): array");
         assertThat(Files.readString(cart.resolve("Notes.php")))
                 .contains("@return list<?string>");
         assertThat(Files.readString(cart.resolve("Grid.php")))
                 .contains("@return list<list<int>>");
         assertThat(Files.readString(cart.resolve("Behaviors.php")))
-                .contains("@param list<\\Acme\\Billing\\Cart\\OrderLine> $lines")
-                .contains("@return list<\\Acme\\Billing\\Cart\\OrderLine>");
+                .contains("@param list<\\Acme\\Carts\\Cart\\OrderLine> $lines")
+                .contains("@return list<\\Acme\\Carts\\Cart\\OrderLine>");
         assertThat(Files.readString(cart.resolve("Injections.php")))
-                .contains("callable(list<\\Acme\\Billing\\Cart\\OrderLine>): int");
-        assertThat(Php.compiles(binding.files().stream()
-                .filter(file -> file.toString().endsWith(".php")).toList()))
-                .allSatisfy((file, compiles) -> assertThat(compiles).as("%s", file).isTrue());
+                .contains("callable(list<\\Acme\\Carts\\Cart\\OrderLine>): int");
     }
 }

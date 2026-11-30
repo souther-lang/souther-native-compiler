@@ -1,9 +1,7 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -103,9 +101,12 @@ class AGoHostHandsOverAndReadsBackATemporalTest {
             }
             """;
 
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/calendar", CALENDAR);
+
     @Test
-    void aTemporalIsTheRuntimesTypeHeldAsItsNumbers(@TempDir Path into) throws Exception {
-        String said = GoHost.ran(into, CALENDAR, "example.com/calendar", HOST);
+    void aTemporalIsTheRuntimesTypeHeldAsItsNumbers() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 shifted: 2024-02-29

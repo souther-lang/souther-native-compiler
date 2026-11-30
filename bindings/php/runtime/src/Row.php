@@ -91,9 +91,10 @@ final readonly class Row
      *
      * What the row's function ends with otherwise than an answer is said as what a call of a
      * behavior throws for it ({@see NativeLibrary::failure()}), and answered rather than thrown:
-     * the exception the implementation threw, an `UnboundInjection`, or a `SoutherAbort` naming the
-     * status. It is an outcome of the row as kept and not kept are, and one a report keeps apart
-     * from both. A row with nothing to run answers why, and nothing is called.
+     * the exception the implementation threw, an `UnboundInjection`, a `RunNoRoom` where the
+     * library had no room to work the answer out, or a `SoutherAbort` naming the status. It is an
+     * outcome of the row as kept and not kept are, and one a report keeps apart from both. A row
+     * with nothing to run answers why, and nothing is called.
      *
      * @param class-string<Binding> $binding
      * @throws \InvalidArgumentException where the row is another behavior's, or another binding's

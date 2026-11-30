@@ -1,19 +1,7 @@
 package souther.bindings.php;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
-
-
-import souther.nativecode.Php;
-
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import souther.nativecode.Repository;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -25,6 +13,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>The scale crosses as it is, both ways, so {@code 1.50} comes back at scale 2; what a boundary
  * writes is the amount, so the same value is written {@code 1.5} in JSON.
+ *
+ * <p>A product at a scale past the 32 bits the library keeps a scale in is one the language owes
+ * and the library has no room for: the call throws {@code RunNoRoom}, which is a {@code
+ * SoutherFailure} and not a {@code SoutherAbort}, and the run goes on, a value made in it before
+ * still read and the next call answered.
  */
 class APhpHostHandsOverAndReadsBackADecimalTest {
 
@@ -72,6 +65,9 @@ class APhpHostHandsOverAndReadsBackADecimalTest {
             use Acme\\Pricing\\Pricing\\Injections;
             use Acme\\Pricing\\Pricing\\Priced;
             use Souther\\Runtime\\Decimal;
+            use Souther\\Runtime\\RunNoRoom;
+            use Souther\\Runtime\\SoutherAbort;
+            use Souther\\Runtime\\SoutherFailure;
 
             function said(Decimal $d): string {
                 return $d->unscaled . ' at ' . $d->scale;
@@ -83,6 +79,15 @@ class APhpHostHandsOverAndReadsBackADecimalTest {
                 echo "taxed: ", said(Behaviors::taxed(new Decimal('1999', 2), new Decimal('75', 3))), "\\n";
                 $priced = Priced::of(new Decimal('-150', 2), 'x')->getOrThrow();
                 echo "priced: ", said($priced->amount()), ", written ", $priced->encode(), "\\n";
+                try {
+                    Behaviors::taxed(new Decimal('1', 2147483647), new Decimal('1', 1));
+                    echo "no room: answered\\n";
+                } catch (RunNoRoom $noRoom) {
+                    echo "no room: ", var_export($noRoom instanceof SoutherFailure, true), ", ",
+                        var_export($noRoom instanceof SoutherAbort, true), ", then ",
+                        $priced->encode(), " and ",
+                        said(Behaviors::taxed(new Decimal('1999', 2), new Decimal('75', 3))), "\\n";
+                }
                 echo "read: ", said(Priced::decode('{"amount":1e2,"note":"y"}')->getOrThrow()->amount()), "\\n";
                 echo "total: ", said(Behaviors::total([new Decimal('15', 1), new Decimal('225', 2)])), "\\n";
                 $free = Behaviors::rated(new Decimal('0', 5));
@@ -113,6 +118,7 @@ class APhpHostHandsOverAndReadsBackADecimalTest {
     private static final String ANSWERED = """
             taxed: 150 at 2
             priced: -150 at 2, written {"amount":-1.5,"note":"x"}
+            no room: true, false, then {"amount":-1.5,"note":"x"} and 150 at 2
             read: 1 at -2
             total: 375 at 2
             rated: true, 5 at 1
@@ -124,26 +130,13 @@ class APhpHostHandsOverAndReadsBackADecimalTest {
             refused: a Decimal's scale is a 32-bit number, and not 2147483648
             """;
 
-    /** Where the runtime package stands, with what Composer installed for it. */
-    private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
+    private static final HostSuite.Scenario SCENARIO =
+            PhpHost.HOSTS.scenario(HOST, "Acme\\Pricing", PRICING);
 
     @Test
-    void aDecimalCrossesAsItsIntegerAndItsScaleWhereverItStands(@TempDir Path into)
-            throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), PRICING);
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Pricing");
-        Path host = into.resolve("host.php");
-        Files.writeString(host, HOST, StandardCharsets.UTF_8);
-
-        String said = Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString()));
+    void aDecimalCrossesAsItsIntegerAndItsScaleWhereverItStands() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo(ANSWERED);
-        assertThat(Php.compiles(binding.files().stream()
-                .filter(file -> file.toString().endsWith(".php")).toList()))
-                .allSatisfy((file, compiles) -> assertThat(compiles).as("%s", file).isTrue());
     }
 }

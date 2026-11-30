@@ -62,32 +62,29 @@ use restating::restate;
 use souther_native_abi::{
     ALLOCATE, ANSWERED, CAPABILITY_ENVIRONMENT, CAPABILITY_INVOKE, CARRIED, DATE_ADD_DAYS,
     DATE_ADD_MONTHS, DATE_ADD_YEARS, DATE_COMPARE, DATE_DAY, DATE_DAYS_BETWEEN, DATE_FROM_PARTS,
-    DATE_HASH, DATE_LITERAL, DATE_MONTH, DATE_YEAR, DATETIME_ADD_DAYS, DATETIME_ADD_HOURS,
-    DATETIME_ADD_MINUTES, DATETIME_COMPARE, DATETIME_FROM_DATE_AND_TIME, DATETIME_HASH,
-    DATETIME_LITERAL, DATETIME_MINUTES_BETWEEN, DATETIME_TO_DATE, DATETIME_TO_TIME, DECIMAL_ADD,
-    DECIMAL_COMPARE, DECIMAL_DIVIDE, DECIMAL_FROM_INT, DECIMAL_HASH, DECIMAL_IS_ZERO,
-    DECIMAL_LITERAL, DECIMAL_MULTIPLY, DECIMAL_NEGATE, DECIMAL_ROUND, DECIMAL_SUBTRACT,
-    DECIMAL_TO_INT, FAKE_NO_OUTPUT, HASH_COMBINE, HELD, INJECTION_UNBOUND, INSTANT_COMPARE,
-    INSTANT_HASH, INSTANT_LITERAL, LANGUAGE_UNITS, LIST_LENGTH, MAP_CONTAINS_KEY, MAP_EMPTY,
-    MAP_EQUAL, MAP_FROM_LIST, MAP_GET, MAP_HASH, MAP_INSERT, MAP_KEYS, MAP_REMOVE, MAP_SIZE,
-    MAP_TO_LIST, MAP_VALUES, NO_FAILED_CLAUSE, NOTHING, Parameter, RATIONAL_ADD, RATIONAL_COMPARE,
-    RATIONAL_DIVIDE, RATIONAL_FROM_DECIMAL, RATIONAL_FROM_INT, RATIONAL_HAS_FINITE_DECIMAL,
-    RATIONAL_HASH, RATIONAL_IS_WHOLE, RATIONAL_IS_ZERO, RATIONAL_MULTIPLY, RATIONAL_NEGATE,
-    RATIONAL_SUBTRACT, RATIONAL_TO_DECIMAL, RATIONAL_TO_FINITE_DECIMAL, RATIONAL_TO_INT,
-    RATIONAL_TO_WHOLE, RESERVED, SET_CONTAINS, SET_DIFFERENCE, SET_EMPTY, SET_EQUAL, SET_FROM_LIST,
-    SET_HASH, SET_INSERT, SET_INTERSECTION, SET_REMOVE, SET_SIZE, SET_TO_LIST, SET_UNION, SLOT,
-    STRING_CHARACTERS, STRING_CODE_POINT_VALUES, STRING_CODE_POINTS, STRING_COMPARE, STRING_CONCAT,
-    STRING_CONCAT_ALL, STRING_CONTAINS, STRING_ENDS_WITH, STRING_FROM_DECIMAL, STRING_FROM_INT,
-    STRING_HASH, STRING_JOIN, STRING_LINES, STRING_LOWERCASE, STRING_MATCHES, STRING_PAD_LEFT,
-    STRING_PAD_RIGHT, STRING_REPEAT, STRING_REPLACE, STRING_REVERSE, STRING_SLICE, STRING_SPLIT,
-    STRING_STARTS_WITH, STRING_TO_DECIMAL, STRING_TO_INT, STRING_TRIM, STRING_UPPERCASE,
-    STRING_WORDS, Status, TIME_COMPARE, TIME_FROM_PARTS, TIME_HASH, TIME_HOUR, TIME_LITERAL,
-    TIME_MINUTE, TIME_SECOND, TOKEN, WHICH, Word, behavior_symbol, boundary_symbol,
-    built_in_case_symbol, checked_constructor_symbol, constructor_symbol, ensures_symbol,
-    example_symbol, field_at, generated_call, held_symbol, home_symbol, list_at, member_at,
-    requirement_at, room_for_capability, room_for_carried, room_for_fields, room_for_list,
-    room_for_members, room_for_requirements, spells_a_module, spells_a_name, type_symbol,
-    value_symbol,
+    DATE_LITERAL, DATE_MONTH, DATE_YEAR, DATETIME_ADD_DAYS, DATETIME_ADD_HOURS,
+    DATETIME_ADD_MINUTES, DATETIME_COMPARE, DATETIME_FROM_DATE_AND_TIME, DATETIME_LITERAL,
+    DATETIME_MINUTES_BETWEEN, DATETIME_TO_DATE, DATETIME_TO_TIME, DECIMAL_ADD, DECIMAL_COMPARE,
+    DECIMAL_DIVIDE, DECIMAL_FROM_INT, DECIMAL_IS_ZERO, DECIMAL_LITERAL, DECIMAL_MULTIPLY,
+    DECIMAL_NEGATE, DECIMAL_ROUND, DECIMAL_SUBTRACT, DECIMAL_TO_INT, FAKE_NO_OUTPUT, HELD,
+    INJECTION_UNBOUND, INSTANT_COMPARE, INSTANT_LITERAL, LANGUAGE_UNITS, LIST_LENGTH, MAP_EMPTY,
+    MAP_INSERT, NO_FAILED_CLAUSE, NOTHING, Parameter, RATIONAL_ADD, RATIONAL_COMPARE,
+    RATIONAL_DIVIDE, RATIONAL_EQUAL, RATIONAL_FROM_DECIMAL, RATIONAL_FROM_INT,
+    RATIONAL_HAS_FINITE_DECIMAL, RATIONAL_IS_WHOLE, RATIONAL_IS_ZERO, RATIONAL_MULTIPLY,
+    RATIONAL_NEGATE, RATIONAL_SUBTRACT, RATIONAL_TO_DECIMAL, RATIONAL_TO_FINITE_DECIMAL,
+    RATIONAL_TO_INT, RATIONAL_TO_WHOLE, RESERVED, RUN_NO_ROOM, SETTLED_MOST, SETTLED_NO_PLACE,
+    SETTLED_NO_ROOM, SLOT, STRING_CHARACTERS, STRING_CODE_POINT_VALUES, STRING_CODE_POINTS,
+    STRING_COMPARE, STRING_CONCAT, STRING_CONCAT_ALL, STRING_CONTAINS, STRING_ENDS_WITH,
+    STRING_FROM_DECIMAL, STRING_FROM_INT, STRING_JOIN, STRING_LINES, STRING_LOWERCASE,
+    STRING_MATCHES, STRING_PAD_LEFT, STRING_PAD_RIGHT, STRING_REPEAT, STRING_REPLACE,
+    STRING_REVERSE, STRING_SLICE, STRING_SPLIT, STRING_STARTS_WITH, STRING_TO_DECIMAL,
+    STRING_TO_INT, STRING_TRIM, STRING_UPPERCASE, STRING_WORDS, Status, TIME_COMPARE,
+    TIME_FROM_PARTS, TIME_HOUR, TIME_LITERAL, TIME_MINUTE, TIME_SECOND, TOKEN, WHICH, Word,
+    behavior_symbol, boundary_symbol, built_in_case_symbol, checked_constructor_symbol,
+    constructor_symbol, ensures_symbol, example_symbol, field_at, generated_call, held_symbol,
+    home_symbol, list_at, member_at, requirement_at, room_for_capability, room_for_carried,
+    room_for_fields, room_for_list, room_for_members, room_for_requirements, spells_a_module,
+    spells_a_name, type_symbol, value_symbol,
 };
 use specialize::{Instance, InstanceId, Specializations};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -121,13 +118,15 @@ const A_WALK_OUT_OF_ORDER: u8 = 4;
 /// [`NO_ARM`] is one: no document the checker wrote comes to this.
 const A_WHOLE_CLAUSE_MET: u8 = 5;
 
-/// A runtime function having no place to write an answer the language owes: a `Decimal` or a
-/// `Rational` the operation always has, at a scale or an exponent past what the runtime keeps one
-/// in. A trap and not a status, though this compiler did nothing wrong: the checker names no
-/// reason for the site, so nothing the program is ended here, and what ran short is what the run
-/// had to write the answer with. It ends as an arena that has run out does, which is the run
-/// failing and says nothing of a value.
-const NO_ROOM: u8 = 6;
+// 6 was a runtime function with no place to write an answer the language owes, which is the run
+// having no room and not this compiler's mistake, and is now answered as that (`RUN_NO_ROOM`); no
+// trap is for what a run runs short of.
+
+/// A runtime function answering a [`Word::Settled`] that is none of the three it may: the runtime
+/// and this compiler disagreeing about what the word says. A trap for the reason [`NO_ARM`] is
+/// one: it is no shortage of the run's and no reason the language gives, and room the function
+/// may not have written is not read as an answer.
+const A_SETTLED_UNSAID: u8 = 7;
 
 /// Every reason a Souther computation ends without a value, mapped to the wire number a generated
 /// function's status answers with. `souther_native_abi` reserves `ANSWERED`, the `HOST_STATUSES`
@@ -561,14 +560,6 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
     // bytes, counting what starts a code point.
     let count_text = import_runtime(&mut module, STRING_CODE_POINTS, call_conv);
 
-    // And what each of the `String` module's kernels is computed through, for the same reason
-    // again: each is a walk over text, and `souther_text` is where what it answers is written. And
-    // every operation over a `Decimal`, which only the runtime reads behind.
-    let runtime_kernels: HashMap<&'static str, FuncId> = RUNTIME_KERNELS
-        .iter()
-        .map(|name| (*name, import_runtime(&mut module, name, call_conv)))
-        .collect();
-
     let literals = Literals::default();
     let patterns = Patterns::default();
 
@@ -580,8 +571,7 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
     // A sum is skipped because nothing is ever tagged with one: an arm tests the leaves a case
     // resolved to, and a token nothing is tagged with would be a name in the table standing for a
     // value that cannot exist.
-    let mut token = DataDescription::new();
-    token.define(TOKEN.into());
+    let token = data(TOKEN.into());
     for declaration in &program.declarations {
         if matches!(declaration, Declaration::Sum { .. }) || declaration.by() != DeclaredBy::AModule
         {
@@ -940,7 +930,6 @@ fn emit(program: &Program, coherent: Coherent, mut module: ObjectModule) -> Lowe
         allocate,
         compare_text,
         count_text,
-        runtime_kernels: &runtime_kernels,
         closures: &closures,
         lifted: &lifted,
         targets: &targets,
@@ -2503,9 +2492,6 @@ struct Lowerings<'a> {
     allocate: FuncId,
     compare_text: FuncId,
     count_text: FuncId,
-    /// The function each of the `String` and `Decimal` modules' kernels, and each operator over a
-    /// `Decimal`, is computed through, by its symbol.
-    runtime_kernels: &'a HashMap<&'static str, FuncId>,
     /// Every closure site the whole document holds, and what each one reaches — read here rather
     /// than re-walked per body, since a `Node::Block` nested under one top-level body may be
     /// referenced (its captures restored) while defining a different site's own lifted function.
@@ -2682,6 +2668,7 @@ fn word_on_the_machine(word: Word) -> types::Type {
     match word {
         Word::Host(word) => interface::machine(word),
         Word::Comparison | Word::Hash => types::I64,
+        Word::Settled => types::I8,
         Word::Memory
         | Word::Rational
         | Word::Form
@@ -2773,6 +2760,21 @@ fn machine_type(ty: &Ty) -> Lowered<types::Type> {
     }
 }
 
+/// What an object defines as a datum: `bytes`, aligned to a slot whatever they hold.
+///
+/// A datum holding an address the linker writes is read as a slot, and one placed at any byte
+/// leaves that address unaligned, which a linker warns of and a read that says its address is
+/// aligned does not check. A datum of bytes alone loses nothing by the alignment, so every datum is
+/// laid out here and none says its alignment again: Clippy refuses `DataDescription::new` anywhere
+/// else (`clippy.toml`).
+pub(crate) fn data(bytes: Box<[u8]>) -> DataDescription {
+    #[allow(clippy::disallowed_methods)]
+    let mut laid = DataDescription::new();
+    laid.define(bytes);
+    laid.set_align(SLOT as u64);
+    laid
+}
+
 /// Has the object refer to the symbol the runtime of this object's generation defines
 /// ([`runtime_generation_symbol`]), so that linking it with a runtime of another generation is an
 /// undefined symbol. The calls generated code makes to the runtime are to names that carry no
@@ -2789,8 +2791,7 @@ fn refer_to_the_runtimes_generation(module: &mut ObjectModule) {
     ));
     let held =
         accepted(module.declare_data("souther$runtime_generation", Linkage::Local, false, false));
-    let mut laid = DataDescription::new();
-    laid.define(vec![0; SLOT as usize].into_boxed_slice());
+    let mut laid = data(vec![0; SLOT as usize].into_boxed_slice());
     let named = module.declare_data_in_data(generation, &mut laid);
     laid.write_data_addr(0, named, 0);
     accepted(module.define_data(held, &laid));
@@ -3345,8 +3346,7 @@ impl Stood {
                 false,
                 false,
             ));
-            let mut laid = DataDescription::new();
-            laid.define(vec![0; room_for_capability() as usize].into_boxed_slice());
+            let mut laid = data(vec![0; room_for_capability() as usize].into_boxed_slice());
             let code = module.declare_func_in_data(answering, &mut laid);
             laid.write_function_addr(CAPABILITY_INVOKE as u32, code);
             accepted(module.define_data(capability, &laid));
@@ -3358,8 +3358,8 @@ impl Stood {
             false,
             false,
         ));
-        let mut laid = DataDescription::new();
-        laid.define(vec![0; room_for_requirements(capabilities.len()) as usize].into_boxed_slice());
+        let mut laid =
+            data(vec![0; room_for_requirements(capabilities.len()) as usize].into_boxed_slice());
         for (at, capability) in capabilities.into_iter().enumerate() {
             let capability = module.declare_data_in_data(capability, &mut laid);
             laid.write_data_addr(requirement_at(at) as u32, capability, 0);
@@ -5325,10 +5325,10 @@ fn lower(
             match operand.ty() {
                 Ty::Prim {
                     prim: Prim::Decimal,
-                } => runtime_call(builder, lowering, module, DECIMAL_NEGATE, &[held]),
+                } => runtime_call(builder, module, DECIMAL_NEGATE, &[held]),
                 Ty::Prim {
                     prim: Prim::Rational,
-                } => runtime_call(builder, lowering, module, RATIONAL_NEGATE, &[held]),
+                } => runtime_call(builder, module, RATIONAL_NEGATE, &[held]),
                 _ => {
                     let nought = builder.ins().iconst(width, 0);
                     difference(builder, abort, one_reason_status(aborts), nought, held)
@@ -5371,7 +5371,7 @@ fn lower(
         } => {
             let digits = lowering.literals.address(builder, module, unscaled);
             let scale = builder.ins().iconst(types::I64, i64::from(*scale));
-            runtime_call(builder, lowering, module, DECIMAL_LITERAL, &[digits, scale])
+            runtime_call(builder, module, DECIMAL_LITERAL, &[digits, scale])
         }
         // Made by the runtime from the count the checker read it as, each time the literal is
         // reached, for the reason a `Decimal` is: the runtime's layout is its own, so the object
@@ -5382,19 +5382,19 @@ fn lower(
             let count = builder.ins().iconst(types::I64, *count);
             match ty {
                 Ty::Prim { prim: Prim::Date } => {
-                    runtime_call(builder, lowering, module, DATE_LITERAL, &[count])
+                    runtime_call(builder, module, DATE_LITERAL, &[count])
                 }
                 Ty::Prim { prim: Prim::Time } => {
-                    runtime_call(builder, lowering, module, TIME_LITERAL, &[count])
+                    runtime_call(builder, module, TIME_LITERAL, &[count])
                 }
                 Ty::Prim {
                     prim: Prim::DateTime,
-                } => runtime_call(builder, lowering, module, DATETIME_LITERAL, &[count]),
+                } => runtime_call(builder, module, DATETIME_LITERAL, &[count]),
                 Ty::Prim {
                     prim: Prim::Instant,
                 } => {
                     let nano = builder.ins().iconst(types::I64, *nano);
-                    runtime_call(builder, lowering, module, INSTANT_LITERAL, &[count, nano])
+                    runtime_call(builder, module, INSTANT_LITERAL, &[count, nano])
                 }
                 other => unreachable!(
                     "`Coherent` held a temporal literal to one of the four temporals, and it is \
@@ -5608,7 +5608,6 @@ fn lower(
                     let value = into_slot(builder, value);
                     written_or_ended(
                         builder,
-                        lowering,
                         module,
                         abort,
                         MAP_INSERT,
@@ -5814,122 +5813,6 @@ fn shared_field(
     Ok(builder.block_params(read)[0])
 }
 
-/// Every function a `String` or a `Decimal` kernel, or an operator over a `Decimal`, is computed
-/// through, imported into every object: which of them a program calls is known only once its bodies
-/// are lowered, and a function no call reaches costs the object a name.
-const RUNTIME_KERNELS: &[&str] = &[
-    STRING_CONCAT,
-    STRING_TRIM,
-    STRING_LOWERCASE,
-    STRING_UPPERCASE,
-    STRING_CONTAINS,
-    STRING_STARTS_WITH,
-    STRING_ENDS_WITH,
-    STRING_MATCHES,
-    STRING_SLICE,
-    STRING_SPLIT,
-    STRING_JOIN,
-    STRING_CONCAT_ALL,
-    STRING_REPLACE,
-    STRING_WORDS,
-    STRING_LINES,
-    STRING_FROM_INT,
-    STRING_TO_INT,
-    STRING_REVERSE,
-    STRING_REPEAT,
-    STRING_PAD_LEFT,
-    STRING_PAD_RIGHT,
-    STRING_CHARACTERS,
-    STRING_CODE_POINT_VALUES,
-    STRING_TO_DECIMAL,
-    STRING_FROM_DECIMAL,
-    DECIMAL_LITERAL,
-    DECIMAL_COMPARE,
-    DECIMAL_IS_ZERO,
-    DECIMAL_NEGATE,
-    DECIMAL_ADD,
-    DECIMAL_SUBTRACT,
-    DECIMAL_MULTIPLY,
-    DECIMAL_FROM_INT,
-    DECIMAL_TO_INT,
-    DECIMAL_ROUND,
-    DECIMAL_DIVIDE,
-    RATIONAL_FROM_INT,
-    RATIONAL_FROM_DECIMAL,
-    RATIONAL_NEGATE,
-    RATIONAL_IS_ZERO,
-    RATIONAL_IS_WHOLE,
-    RATIONAL_HAS_FINITE_DECIMAL,
-    RATIONAL_COMPARE,
-    RATIONAL_ADD,
-    RATIONAL_SUBTRACT,
-    RATIONAL_MULTIPLY,
-    RATIONAL_DIVIDE,
-    RATIONAL_TO_WHOLE,
-    RATIONAL_TO_FINITE_DECIMAL,
-    RATIONAL_TO_INT,
-    RATIONAL_TO_DECIMAL,
-    DATE_LITERAL,
-    TIME_LITERAL,
-    DATETIME_LITERAL,
-    INSTANT_LITERAL,
-    DATE_COMPARE,
-    TIME_COMPARE,
-    DATETIME_COMPARE,
-    INSTANT_COMPARE,
-    DATE_ADD_DAYS,
-    DATE_ADD_MONTHS,
-    DATE_ADD_YEARS,
-    DATE_DAYS_BETWEEN,
-    DATE_YEAR,
-    DATE_MONTH,
-    DATE_DAY,
-    DATE_FROM_PARTS,
-    TIME_FROM_PARTS,
-    TIME_HOUR,
-    TIME_MINUTE,
-    TIME_SECOND,
-    DATETIME_ADD_MINUTES,
-    DATETIME_ADD_HOURS,
-    DATETIME_ADD_DAYS,
-    DATETIME_MINUTES_BETWEEN,
-    DATETIME_TO_DATE,
-    DATETIME_TO_TIME,
-    DATETIME_FROM_DATE_AND_TIME,
-    SET_EMPTY,
-    SET_INSERT,
-    SET_REMOVE,
-    SET_CONTAINS,
-    SET_UNION,
-    SET_INTERSECTION,
-    SET_DIFFERENCE,
-    SET_SIZE,
-    SET_TO_LIST,
-    SET_FROM_LIST,
-    SET_EQUAL,
-    SET_HASH,
-    MAP_EMPTY,
-    MAP_GET,
-    MAP_CONTAINS_KEY,
-    MAP_KEYS,
-    MAP_VALUES,
-    MAP_INSERT,
-    MAP_REMOVE,
-    MAP_SIZE,
-    MAP_TO_LIST,
-    MAP_FROM_LIST,
-    MAP_EQUAL,
-    MAP_HASH,
-    HASH_COMBINE,
-    STRING_HASH,
-    DECIMAL_HASH,
-    RATIONAL_HASH,
-    DATE_HASH,
-    TIME_HASH,
-    DATETIME_HASH,
-    INSTANT_HASH,
-];
-
 /// A call of a kernel this backend lowers, as the node calling it holds it.
 struct KernelCall<'a> {
     kernel: LoweredKernel,
@@ -5977,13 +5860,7 @@ fn lower_kernel(
         };
         let text = lower(builder, lowering, module, bindings, abort, text)?;
         let at = lowering.patterns.address(builder, module, image);
-        return Ok(runtime_call(
-            builder,
-            lowering,
-            module,
-            STRING_MATCHES,
-            &[at, text],
-        ));
+        return Ok(runtime_call(builder, module, STRING_MATCHES, &[at, text]));
     }
 
     let mut given = Vec::with_capacity(arguments.len());
@@ -6030,7 +5907,7 @@ fn lower_kernel(
                 LoweredKernel::IntSubtract => Op::Sub,
                 _ => Op::Mul,
             };
-            arithmetic(builder, lowering, module, abort, op, a, b, aborts)?
+            arithmetic(builder, module, abort, op, a, b, aborts)?
         }
         // -1, 0 or 1: whether the first is above the second, less whether it is below.
         LoweredKernel::IntCompare => {
@@ -6107,7 +5984,7 @@ fn lower_kernel(
                 unreachable!("`Coherent` held list.sort to the one argument it takes");
             };
             let subject = ordering_subject(kernel, fact);
-            lists::sorted(builder, lowering, module, subject, list)?
+            lists::sorted(builder, lowering, module, abort, subject, list)?
         }
         LoweredKernel::ListMax | LoweredKernel::ListMin => {
             let [list] = values[..] else {
@@ -6118,7 +5995,7 @@ fn lower_kernel(
                 _ => Op::Lt,
             };
             let subject = ordering_subject(kernel, fact);
-            lists::extreme(builder, lowering, module, op, subject, list)?
+            lists::extreme(builder, lowering, module, abort, op, subject, list)?
         }
         LoweredKernel::ListReverse => {
             let [list] = values[..] else {
@@ -6137,9 +6014,7 @@ fn lower_kernel(
                 LoweredKernel::ListSum => Op::Add,
                 _ => Op::Mul,
             };
-            lists::total(
-                builder, lowering, module, abort, aborts, op, element, list.value,
-            )?
+            lists::total(builder, module, abort, aborts, op, element, list.value)?
         }
         LoweredKernel::ListRangeInclusive => {
             let [from, to] = values[..] else {
@@ -6176,14 +6051,14 @@ fn lower_kernel(
             builder.inst_results(counted)[0]
         }
         // `String.append` and `++` over two strings are one join.
-        LoweredKernel::StringAppend => join_text(builder, lowering, module, abort, &values, aborts),
+        LoweredKernel::StringAppend => join_text(builder, module, abort, &values, aborts),
         // Text that is integer text of an `Int` is the union's `Int` case, and any other is
         // `NotANumber`: the runtime says which of the two it read, and the case is made here.
         LoweredKernel::StringToInt => {
             let room = out_slot(builder);
             let mut handed = values.clone();
             handed.push(room);
-            let read = runtime_call(builder, lowering, module, STRING_TO_INT, &handed);
+            let read = runtime_call(builder, module, STRING_TO_INT, &handed);
             fork(builder, read, POINTER, |builder, taken| {
                 if taken {
                     let value = builder.ins().load(types::I64, TRUSTED, room, 0);
@@ -6206,14 +6081,10 @@ fn lower_kernel(
                 LoweredKernel::StringPadLeft => STRING_PAD_LEFT,
                 _ => STRING_PAD_RIGHT,
             };
-            written_or_ended(
-                builder, lowering, module, abort, name, &values, POINTER, aborts,
-            )
+            written_or_ended(builder, module, abort, name, &values, POINTER, aborts)
         }
-        LoweredKernel::StringFromInt => {
-            runtime_call(builder, lowering, module, STRING_FROM_INT, &values)
-        }
-        LoweredKernel::StringTrim => runtime_call(builder, lowering, module, STRING_TRIM, &values),
+        LoweredKernel::StringFromInt => runtime_call(builder, module, STRING_FROM_INT, &values),
+        LoweredKernel::StringTrim => runtime_call(builder, module, STRING_TRIM, &values),
         LoweredKernel::StringLowercase
         | LoweredKernel::StringUppercase
         | LoweredKernel::StringJoin
@@ -6230,33 +6101,21 @@ fn lower_kernel(
                 LoweredKernel::StringReverse => STRING_REVERSE,
                 _ => STRING_FROM_DECIMAL,
             };
-            written_or_ended(
-                builder, lowering, module, abort, name, &values, POINTER, aborts,
-            )
+            written_or_ended(builder, module, abort, name, &values, POINTER, aborts)
         }
-        LoweredKernel::StringContains => {
-            runtime_call(builder, lowering, module, STRING_CONTAINS, &values)
-        }
+        LoweredKernel::StringContains => runtime_call(builder, module, STRING_CONTAINS, &values),
         LoweredKernel::StringStartsWith => {
-            runtime_call(builder, lowering, module, STRING_STARTS_WITH, &values)
+            runtime_call(builder, module, STRING_STARTS_WITH, &values)
         }
-        LoweredKernel::StringEndsWith => {
-            runtime_call(builder, lowering, module, STRING_ENDS_WITH, &values)
-        }
-        LoweredKernel::StringSplit => {
-            runtime_call(builder, lowering, module, STRING_SPLIT, &values)
-        }
-        LoweredKernel::StringWords => {
-            runtime_call(builder, lowering, module, STRING_WORDS, &values)
-        }
-        LoweredKernel::StringLines => {
-            runtime_call(builder, lowering, module, STRING_LINES, &values)
-        }
+        LoweredKernel::StringEndsWith => runtime_call(builder, module, STRING_ENDS_WITH, &values),
+        LoweredKernel::StringSplit => runtime_call(builder, module, STRING_SPLIT, &values),
+        LoweredKernel::StringWords => runtime_call(builder, module, STRING_WORDS, &values),
+        LoweredKernel::StringLines => runtime_call(builder, module, STRING_LINES, &values),
         LoweredKernel::StringCharacters => {
-            runtime_call(builder, lowering, module, STRING_CHARACTERS, &values)
+            runtime_call(builder, module, STRING_CHARACTERS, &values)
         }
         LoweredKernel::StringCodePoints => {
-            runtime_call(builder, lowering, module, STRING_CODE_POINT_VALUES, &values)
+            runtime_call(builder, module, STRING_CODE_POINT_VALUES, &values)
         }
         // Text that is decimal text is the union's `Decimal` case, and any other is
         // `NotANumber`, as `String.toInt` answers its own.
@@ -6264,7 +6123,7 @@ fn lower_kernel(
             let room = out_slot(builder);
             let mut handed = values.clone();
             handed.push(room);
-            let read = runtime_call(builder, lowering, module, STRING_TO_DECIMAL, &handed);
+            let read = runtime_call(builder, module, STRING_TO_DECIMAL, &handed);
             fork(builder, read, POINTER, |builder, taken| {
                 if taken {
                     let value = builder.ins().load(POINTER, TRUSTED, room, 0);
@@ -6289,13 +6148,10 @@ fn lower_kernel(
                 LoweredKernel::DecimalMultiply => DECIMAL_MULTIPLY,
                 _ => DECIMAL_ROUND,
             };
-            written_or_ended(
-                builder, lowering, module, abort, name, &values, POINTER, aborts,
-            )
+            written_or_ended(builder, module, abort, name, &values, POINTER, aborts)
         }
         LoweredKernel::DecimalToInt => written_or_ended(
             builder,
-            lowering,
             module,
             abort,
             DECIMAL_TO_INT,
@@ -6304,12 +6160,8 @@ fn lower_kernel(
             aborts,
         ),
         // Already -1, 0 or 1, by amount.
-        LoweredKernel::DecimalCompare => {
-            runtime_call(builder, lowering, module, DECIMAL_COMPARE, &values)
-        }
-        LoweredKernel::DecimalFromInt => {
-            runtime_call(builder, lowering, module, DECIMAL_FROM_INT, &values)
-        }
+        LoweredKernel::DecimalCompare => runtime_call(builder, module, DECIMAL_COMPARE, &values),
+        LoweredKernel::DecimalFromInt => runtime_call(builder, module, DECIMAL_FROM_INT, &values),
         // A zero divisor is answered as a case before the scale or anything else is looked at
         // (spec §a-division-that-does-not-run-needs-no-scale); every argument has been worked out
         // all the same, as at any call. Past it the quotient is the union's `Decimal` case, which
@@ -6318,7 +6170,7 @@ fn lower_kernel(
             let [_, divisor, _, _] = values[..] else {
                 unreachable!("`Coherent` held decimal.divide to the four arguments it takes");
             };
-            let by_nought = runtime_call(builder, lowering, module, DECIMAL_IS_ZERO, &[divisor]);
+            let by_nought = runtime_call(builder, module, DECIMAL_IS_ZERO, &[divisor]);
             fork(builder, by_nought, POINTER, |builder, nought| {
                 if nought {
                     let undivided = Case::Language {
@@ -6328,7 +6180,6 @@ fn lower_kernel(
                 }
                 let quotient = written_or_ended(
                     builder,
-                    lowering,
                     module,
                     abort,
                     DECIMAL_DIVIDE,
@@ -6343,11 +6194,9 @@ fn lower_kernel(
             })?
         }
         // Every `Int` and every `Decimal` has one exact value, so neither way in ends a run.
-        LoweredKernel::RationalFromInt => {
-            runtime_call(builder, lowering, module, RATIONAL_FROM_INT, &values)
-        }
+        LoweredKernel::RationalFromInt => runtime_call(builder, module, RATIONAL_FROM_INT, &values),
         LoweredKernel::RationalFromDecimal => {
-            runtime_call(builder, lowering, module, RATIONAL_FROM_DECIMAL, &values)
+            runtime_call(builder, module, RATIONAL_FROM_DECIMAL, &values)
         }
         LoweredKernel::RationalAdd
         | LoweredKernel::RationalSubtract
@@ -6357,23 +6206,26 @@ fn lower_kernel(
                 LoweredKernel::RationalSubtract => RATIONAL_SUBTRACT,
                 _ => RATIONAL_MULTIPLY,
             };
-            written_or_ended(
-                builder, lowering, module, abort, name, &values, POINTER, aborts,
-            )
+            written_or_ended(builder, module, abort, name, &values, POINTER, aborts)
         }
         LoweredKernel::RationalDivide => {
             let [dividend, divisor] = values[..] else {
                 unreachable!("`Coherent` held rational.divide to the two arguments it takes");
             };
-            exact_quotient(builder, lowering, module, abort, dividend, divisor)
+            exact_quotient(builder, module, abort, dividend, divisor)
         }
-        // Already -1, 0 or 1, by exact value.
-        LoweredKernel::RationalCompare => {
-            runtime_call(builder, lowering, module, RATIONAL_COMPARE, &values)
-        }
+        // Already -1, 0 or 1, by exact value, where the run had room to order the two.
+        LoweredKernel::RationalCompare => written_or_ended(
+            builder,
+            module,
+            abort,
+            RATIONAL_COMPARE,
+            &values,
+            types::I64,
+            &[],
+        ),
         LoweredKernel::RationalToInt => written_or_ended(
             builder,
-            lowering,
             module,
             abort,
             RATIONAL_TO_INT,
@@ -6383,7 +6235,6 @@ fn lower_kernel(
         ),
         LoweredKernel::RationalToDecimal => written_or_ended(
             builder,
-            lowering,
             module,
             abort,
             RATIONAL_TO_DECIMAL,
@@ -6410,12 +6261,11 @@ fn lower_kernel(
                     LanguageCase::NotAFiniteDecimal,
                 ),
             };
-            let fits = runtime_call(builder, lowering, module, asked, &values);
+            let fits = runtime_call(builder, module, asked, &values);
             fork(builder, fits, POINTER, |builder, taken| {
                 if taken {
-                    let value = written_or_ended(
-                        builder, lowering, module, abort, name, &values, width, aborts,
-                    );
+                    let value =
+                        written_or_ended(builder, module, abort, name, &values, width, aborts);
                     let case = Case::Primitive { prim: held };
                     return carry(builder, lowering, module, &case, Some(value));
                 }
@@ -6439,9 +6289,7 @@ fn lower_kernel(
                 LoweredKernel::DateTimeAddHours => DATETIME_ADD_HOURS,
                 _ => DATETIME_ADD_DAYS,
             };
-            written_or_ended(
-                builder, lowering, module, abort, name, &values, POINTER, aborts,
-            )
+            written_or_ended(builder, module, abort, name, &values, POINTER, aborts)
         }
         // Parts that name a day, or a time of day, are the union's case for it, and any other are
         // the case the language names for none, as text that is no number is `NotANumber`.
@@ -6455,7 +6303,7 @@ fn lower_kernel(
             let room = out_slot(builder);
             let mut handed = values.clone();
             handed.push(room);
-            let read = runtime_call(builder, lowering, module, name, &handed);
+            let read = runtime_call(builder, module, name, &handed);
             fork(builder, read, POINTER, |builder, taken| {
                 if taken {
                     let value = builder.ins().load(POINTER, TRUSTED, room, 0);
@@ -6466,31 +6314,21 @@ fn lower_kernel(
                 carry(builder, lowering, module, &none, None)
             })?
         }
-        LoweredKernel::DateDaysBetween => {
-            runtime_call(builder, lowering, module, DATE_DAYS_BETWEEN, &values)
-        }
-        LoweredKernel::DateYear => runtime_call(builder, lowering, module, DATE_YEAR, &values),
-        LoweredKernel::DateMonth => runtime_call(builder, lowering, module, DATE_MONTH, &values),
-        LoweredKernel::DateDay => runtime_call(builder, lowering, module, DATE_DAY, &values),
-        LoweredKernel::TimeHour => runtime_call(builder, lowering, module, TIME_HOUR, &values),
-        LoweredKernel::TimeMinute => runtime_call(builder, lowering, module, TIME_MINUTE, &values),
-        LoweredKernel::TimeSecond => runtime_call(builder, lowering, module, TIME_SECOND, &values),
+        LoweredKernel::DateDaysBetween => runtime_call(builder, module, DATE_DAYS_BETWEEN, &values),
+        LoweredKernel::DateYear => runtime_call(builder, module, DATE_YEAR, &values),
+        LoweredKernel::DateMonth => runtime_call(builder, module, DATE_MONTH, &values),
+        LoweredKernel::DateDay => runtime_call(builder, module, DATE_DAY, &values),
+        LoweredKernel::TimeHour => runtime_call(builder, module, TIME_HOUR, &values),
+        LoweredKernel::TimeMinute => runtime_call(builder, module, TIME_MINUTE, &values),
+        LoweredKernel::TimeSecond => runtime_call(builder, module, TIME_SECOND, &values),
         LoweredKernel::DateTimeMinutesBetween => {
-            runtime_call(builder, lowering, module, DATETIME_MINUTES_BETWEEN, &values)
+            runtime_call(builder, module, DATETIME_MINUTES_BETWEEN, &values)
         }
-        LoweredKernel::DateTimeToDate => {
-            runtime_call(builder, lowering, module, DATETIME_TO_DATE, &values)
+        LoweredKernel::DateTimeToDate => runtime_call(builder, module, DATETIME_TO_DATE, &values),
+        LoweredKernel::DateTimeToTime => runtime_call(builder, module, DATETIME_TO_TIME, &values),
+        LoweredKernel::DateTimeFromDateAndTime => {
+            runtime_call(builder, module, DATETIME_FROM_DATE_AND_TIME, &values)
         }
-        LoweredKernel::DateTimeToTime => {
-            runtime_call(builder, lowering, module, DATETIME_TO_TIME, &values)
-        }
-        LoweredKernel::DateTimeFromDateAndTime => runtime_call(
-            builder,
-            lowering,
-            module,
-            DATETIME_FROM_DATE_AND_TIME,
-            &values,
-        ),
         LoweredKernel::StringMatches => unreachable!("answered above"),
     })
 }
@@ -6523,16 +6361,20 @@ pub(crate) fn temporal_compare(prim: Prim) -> &'static str {
     }
 }
 
-/// A call of one of the functions a kernel or a `Decimal` operator is computed through, and what it
-/// answers.
+/// A call of one of the runtime's functions a kernel or an operator is computed through, and what
+/// it answers.
+///
+/// Declared where it is first called, as `souther_native_abi` states it, and not off a list of what
+/// some call may reach kept beside the table: a function the table has is one a call can be
+/// lowered to, and an object names only what it calls.
 fn runtime_call(
     builder: &mut FunctionBuilder,
-    lowering: &Lowerings,
     module: &mut ObjectModule,
     name: &str,
     handed: &[ir::Value],
 ) -> ir::Value {
-    let id = lowering.runtime_kernels[name];
+    let call_conv = module.isa().default_call_conv();
+    let id = import_runtime(module, name, call_conv);
     let calling = module.declare_func_in_func(id, builder.func);
     let called = builder.ins().call(calling, handed);
     builder.inst_results(called)[0]
@@ -6542,33 +6384,35 @@ fn runtime_call(
 /// it ends without a value for, or none.
 ///
 /// A site that names none is one the language owes an answer at whatever it is handed, a sum of
-/// two `Decimal`s say, so nothing written there is the runtime with no place to write it and not
-/// a value refused: the run fails ([`NO_ROOM`]) and no status says a reason the checker never
-/// gave. Which of the two a site is, is read off what it names and nowhere else.
+/// two `Decimal`s say, so nothing written there is the run with no room to write it and not a
+/// value refused: it answers [`RUN_NO_ROOM`], and no status says a reason the checker never gave.
+/// Which of the two a site is, is read off what it names and nowhere else.
 fn ended_where_nothing_was_written(
     builder: &mut FunctionBuilder,
     abort: ir::Block,
     aborts: &[AbortKind],
     nothing: ir::Value,
 ) {
-    if aborts.is_empty() {
-        builder.ins().trapnz(
-            nothing,
-            TrapCode::user(NO_ROOM).expect("a trap code of its own"),
-        );
+    let status = if aborts.is_empty() {
+        RUN_NO_ROOM
     } else {
-        abort_where(builder, abort, one_reason_status(aborts), nothing);
-    }
+        one_reason_status(aborts)
+    };
+    abort_where(builder, abort, status, nothing);
 }
 
 /// A call of a runtime function that answers whether it wrote its value through room it is handed
 /// last, and the value, read back at `width`, where it did. Where it did not, the run ends as
 /// [`ended_where_nothing_was_written`] says: which reason that is, or that there is none, is the
 /// call's contract, and the runtime says nothing of why.
+///
+/// A function that answers a [`Word::Settled`] says one thing more, that it had no room to work the
+/// answer out, and that ends the run as [`RUN_NO_ROOM`] whatever the site names: a shortage of the
+/// run's is not the reason the site ends for, a whole number no `Int` holds say. What is left is
+/// written or no place, which is what a truth that it wrote says too.
 #[allow(clippy::too_many_arguments)]
-fn written_or_ended(
+pub(crate) fn written_or_ended(
     builder: &mut FunctionBuilder,
-    lowering: &Lowerings,
     module: &mut ObjectModule,
     abort: ir::Block,
     name: &str,
@@ -6579,10 +6423,41 @@ fn written_or_ended(
     let room = out_slot(builder);
     let mut handed = handed.to_vec();
     handed.push(room);
-    let wrote = runtime_call(builder, lowering, module, name, &handed);
-    let nothing = builder.ins().icmp_imm_s(IntCC::Equal, wrote, 0);
+    let wrote = runtime_call(builder, module, name, &handed);
+    let nothing = settled_or_ended(builder, abort, name, wrote);
     ended_where_nothing_was_written(builder, abort, aborts, nothing);
     builder.ins().load(width, TRUSTED, room, 0)
+}
+
+/// What a call of `name` answered, `wrote`, as whether nothing was written for want of a place.
+///
+/// Where `name` answers a [`Word::Settled`], each of the three it may say is read as itself and
+/// nothing is read by elimination: no room ends the run as [`RUN_NO_ROOM`], any word that is none
+/// of the three traps ([`A_SETTLED_UNSAID`]), and what is left is no place or written. A function
+/// answering a truth says nothing of room, and is read as a truth is, any byte but nought true.
+fn settled_or_ended(
+    builder: &mut FunctionBuilder,
+    abort: ir::Block,
+    name: &str,
+    wrote: ir::Value,
+) -> ir::Value {
+    if generated_call(name).answers == Some(Word::Settled) {
+        let unsaid =
+            builder
+                .ins()
+                .icmp_imm_u(IntCC::UnsignedGreaterThan, wrote, i64::from(SETTLED_MOST));
+        builder.ins().trapnz(
+            unsaid,
+            TrapCode::user(A_SETTLED_UNSAID).expect("a trap code of its own"),
+        );
+        let no_room = builder
+            .ins()
+            .icmp_imm_u(IntCC::Equal, wrote, i64::from(SETTLED_NO_ROOM));
+        abort_where(builder, abort, RUN_NO_ROOM, no_room);
+    }
+    builder
+        .ins()
+        .icmp_imm_u(IntCC::Equal, wrote, i64::from(SETTLED_NO_PLACE))
 }
 
 /// Where `node` is a fork, what chooses its branch, with each branch ended by `branch`; and
@@ -6974,7 +6849,7 @@ fn binary(
                 right,
                 lower(builder, lowering, module, bindings, abort, right)?,
             );
-            exact_operator(builder, lowering, module, abort, op, a, b, aborts)
+            exact_operator(builder, module, abort, op, a, b, aborts)
         }
     }
 }
@@ -6987,7 +6862,6 @@ fn binary(
 #[allow(clippy::too_many_arguments)]
 fn exact_operator(
     builder: &mut FunctionBuilder,
-    lowering: &Lowering,
     module: &mut ObjectModule,
     abort: ir::Block,
     op: Op,
@@ -6995,8 +6869,8 @@ fn exact_operator(
     right: Held,
     aborts: &[AbortKind],
 ) -> Lowered<ir::Value> {
-    let a = exact_number(builder, lowering, module, left)?;
-    let b = exact_number(builder, lowering, module, right)?;
+    let a = exact_number(builder, module, left)?;
+    let b = exact_number(builder, module, right)?;
     match op {
         Op::Add | Op::Sub | Op::Mul => {
             let name = match op {
@@ -7006,7 +6880,6 @@ fn exact_operator(
             };
             Ok(written_or_ended(
                 builder,
-                lowering,
                 module,
                 abort,
                 name,
@@ -7015,9 +6888,26 @@ fn exact_operator(
                 aborts,
             ))
         }
-        Op::Div => Ok(exact_quotient(builder, lowering, module, abort, a, b)),
-        Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => {
-            let compared = runtime_call(builder, lowering, module, RATIONAL_COMPARE, &[a, b]);
+        Op::Div => Ok(exact_quotient(builder, module, abort, a, b)),
+        // Equal or not by the one form each value is kept in, which orders nothing and so never
+        // runs out of room.
+        Op::Eq | Op::Ne => {
+            let equal = runtime_call(builder, module, RATIONAL_EQUAL, &[a, b]);
+            Ok(match op {
+                Op::Eq => equal,
+                _ => builder.ins().icmp_imm_u(IntCC::Equal, equal, 0),
+            })
+        }
+        Op::Lt | Op::Le | Op::Gt | Op::Ge => {
+            let compared = written_or_ended(
+                builder,
+                module,
+                abort,
+                RATIONAL_COMPARE,
+                &[a, b],
+                types::I64,
+                &[],
+            );
             Ok(builder.ins().icmp_imm_s(as_a_whole_number(op), compared, 0))
         }
         Op::And | Op::Or | Op::Concat => Err(unlowered_operator(op, &left, &right)),
@@ -7033,14 +6923,12 @@ fn exact_operator(
 /// table of what widens to what.
 fn exact_number(
     builder: &mut FunctionBuilder,
-    lowering: &Lowering,
     module: &mut ObjectModule,
     number: Held,
 ) -> Lowered<ir::Value> {
     match number.ty {
         Ty::Prim { prim: Prim::Int } => Ok(runtime_call(
             builder,
-            lowering,
             module,
             RATIONAL_FROM_INT,
             &[number.value],
@@ -7049,7 +6937,6 @@ fn exact_number(
             prim: Prim::Decimal,
         } => Ok(runtime_call(
             builder,
-            lowering,
             module,
             RATIONAL_FROM_DECIMAL,
             &[number.value],
@@ -7066,33 +6953,30 @@ fn exact_number(
 
 /// The exact quotient of two exact values: a zero divisor ends the run for what that is, the one
 /// reason a quotient names. Past it every pair has a quotient, so one the runtime has no place to
-/// write is the run failing ([`NO_ROOM`]).
+/// write is the run with no room for it ([`RUN_NO_ROOM`]), as one it had no room to work out is.
 fn exact_quotient(
     builder: &mut FunctionBuilder,
-    lowering: &Lowering,
     module: &mut ObjectModule,
     abort: ir::Block,
     dividend: ir::Value,
     divisor: ir::Value,
 ) -> ir::Value {
-    let by_nought = runtime_call(builder, lowering, module, RATIONAL_IS_ZERO, &[divisor]);
+    let by_nought = runtime_call(builder, module, RATIONAL_IS_ZERO, &[divisor]);
     abort_where(
         builder,
         abort,
         native_status(AbortKind::DivisionByZero),
         by_nought,
     );
-    let room = out_slot(builder);
-    let wrote = runtime_call(
+    written_or_ended(
         builder,
-        lowering,
         module,
+        abort,
         RATIONAL_DIVIDE,
-        &[dividend, divisor, room],
-    );
-    let nothing = builder.ins().icmp_imm_s(IntCC::Equal, wrote, 0);
-    ended_where_nothing_was_written(builder, abort, &[], nothing);
-    builder.ins().load(POINTER, TRUSTED, room, 0)
+        &[dividend, divisor],
+        POINTER,
+        &[],
+    )
 }
 
 /// A comparison over two operands the checker reads as values of `reading`, for this operator only.
@@ -7126,7 +7010,7 @@ fn read_in(
         ty: reading,
         basis: ordering,
     };
-    compare(builder, lowering, module, op, placing, a, b)
+    compare(builder, lowering, module, abort, op, placing, a, b)
 }
 
 /// A comparison of a newtype beside a bare literal of what it wraps, which is compared by the
@@ -7157,7 +7041,7 @@ fn read_opened(
         ty: base,
         basis: ordering,
     };
-    compare(builder, lowering, module, op, placing, a, b)
+    compare(builder, lowering, module, abort, op, placing, a, b)
 }
 
 /// `value`, of type `ty`, opened to the value its newtypes wrap, and the type that value has: the
@@ -7237,19 +7121,19 @@ fn binary_as_they_stand(
                 lower(builder, lowering, module, bindings, abort, right)?,
             );
             match op {
-                Op::Add | Op::Sub | Op::Mul => {
-                    arithmetic(builder, lowering, module, abort, op, a, b, aborts)
-                }
+                Op::Add | Op::Sub | Op::Mul => arithmetic(builder, module, abort, op, a, b, aborts),
                 Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => {
                     let placing = ordering::Placing {
                         ty: a.ty,
                         basis: ordering,
                     };
-                    compare(builder, lowering, module, op, placing, a.value, b.value)
+                    compare(
+                        builder, lowering, module, abort, op, placing, a.value, b.value,
+                    )
                 }
                 // `/` answers the exact quotient, whatever it divides: each side is taken as the
                 // exact value it is, and the run ends for a zero divisor.
-                Op::Div => exact_operator(builder, lowering, module, abort, op, a, b, aborts),
+                Op::Div => exact_operator(builder, module, abort, op, a, b, aborts),
                 Op::Concat => join(builder, lowering, module, abort, aborts, a, b),
                 Op::And | Op::Or => {
                     unreachable!("answered above, where the right side may not run")
@@ -7273,11 +7157,13 @@ fn binary_as_they_stand(
 /// Equality and order are two questions with their own answers: whether two values are equal is
 /// asked of every type the checker compares, and `equality` answers it per type; an order is had
 /// by a number, text and an enumeration, and by a newtype over one of those, and `ordering`
-/// answers it.
+/// answers it. Only an order may end the run, where it had no room to work one out.
+#[allow(clippy::too_many_arguments)]
 fn compare(
     builder: &mut FunctionBuilder,
     lowering: &Lowering,
     module: &mut ObjectModule,
+    abort: ir::Block,
     op: Op,
     placing: ordering::Placing,
     a: ir::Value,
@@ -7290,7 +7176,7 @@ fn compare(
             Ok(builder.ins().icmp_imm_s(IntCC::Equal, same, 0))
         }
         Op::Lt | Op::Le | Op::Gt | Op::Ge => {
-            ordering::ordered(builder, lowering, module, op, placing, a, b)
+            ordering::ordered(builder, lowering, module, abort, op, placing, a, b)
         }
         Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Concat | Op::And | Op::Or => {
             unreachable!("{} is not a comparison", op.spelt())
@@ -7316,7 +7202,6 @@ fn compare(
 #[allow(clippy::too_many_arguments)]
 fn arithmetic(
     builder: &mut FunctionBuilder,
-    lowering: &Lowerings,
     module: &mut ObjectModule,
     abort: ir::Block,
     op: Op,
@@ -7344,7 +7229,6 @@ fn arithmetic(
                 };
                 Ok(written_or_ended(
                     builder,
-                    lowering,
                     module,
                     abort,
                     name,
@@ -7364,7 +7248,6 @@ fn arithmetic(
                 };
                 Ok(written_or_ended(
                     builder,
-                    lowering,
                     module,
                     abort,
                     name,
@@ -7412,7 +7295,7 @@ fn join(
     let (a, b) = (left.value, right.value);
     match (left.ty, right.ty) {
         (Ty::Prim { prim }, Ty::Prim { prim: also }) if prim == also => match prim {
-            Prim::String => Ok(join_text(builder, lowering, module, abort, &[a, b], aborts)),
+            Prim::String => Ok(join_text(builder, module, abort, &[a, b], aborts)),
             Prim::Int
             | Prim::Bool
             | Prim::Decimal
@@ -7433,7 +7316,6 @@ fn join(
 /// text is longer than a string holds.
 fn join_text(
     builder: &mut FunctionBuilder,
-    lowering: &Lowering,
     module: &mut ObjectModule,
     abort: ir::Block,
     strings: &[ir::Value],
@@ -7441,7 +7323,6 @@ fn join_text(
 ) -> ir::Value {
     written_or_ended(
         builder,
-        lowering,
         module,
         abort,
         STRING_CONCAT,
@@ -7613,7 +7494,7 @@ fn walk_built(
                 .store(TRUSTED, nought, empty, LIST_LENGTH as i32);
             empty
         }
-        Built::Map => runtime_call(builder, lowering, module, MAP_EMPTY, &[]),
+        Built::Map => runtime_call(builder, module, MAP_EMPTY, &[]),
     };
     if !unrun::never_applied(walk).is_empty() {
         lower(builder, lowering, module, bindings, abort, walked)?;

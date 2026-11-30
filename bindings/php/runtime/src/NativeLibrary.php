@@ -24,7 +24,17 @@ final class NativeLibrary
      * The ABI generation this runtime calls a library as, which a library is asked for before
      * anything else and refused where it answers another ({@see UnsupportedGeneration}).
      */
-    public const ABI_GENERATION = 15;
+    public const ABI_GENERATION = 16;
+
+    /** The statuses this runtime tells apart, which a binding that numbers none of one is refused for. */
+    private const TOLD_APART = [
+        'ANSWERED',
+        'HOST_EXCEPTION',
+        'INJECTION_UNBOUND',
+        'INJECTION_PROTOCOL_VIOLATION',
+        'RUN_NO_ROOM',
+        'REQUIRED_FORM_HAS_NO_PLACE',
+    ];
 
     /** @var array<int, self> by the address of the library's `souther_scope_open` */
     private static array $loaded = [];
@@ -103,11 +113,13 @@ final class NativeLibrary
             }
         }
         $this->named = array_flip($statuses);
-        // What a callback answers, read here so that answering it is a number and nothing that can
-        // throw: an exception out of a callback has no PHP frame to go to.
-        foreach (['ANSWERED', 'HOST_EXCEPTION'] as $name) {
+        // Every status this runtime tells apart, asked for here, when the library is loaded, and
+        // none where it is first used: what a callback answers among them, so that answering it is
+        // a number and nothing that can throw, as an exception out of a callback has no PHP frame
+        // to go to.
+        foreach (self::TOLD_APART as $name) {
             if (!isset($statuses[$name])) {
-                throw new \LogicException("the binding numbers no status {$name}, which a callback answers");
+                throw new \LogicException("the binding numbers no status {$name}, which this runtime tells apart");
             }
         }
         $this->answered = $statuses['ANSWERED'];
@@ -435,19 +447,32 @@ final class NativeLibrary
 
     /**
      * @internal What a status other than `ANSWERED` means, as something to throw: `$kept` is what
-     * an implementation threw in the call that answered it ({@see Session::kept()}).
+     * an implementation threw in the call that answered it ({@see Session::thrown()}).
+     *
+     * The binding was generated from the manifest the library was linked beside, which the surface
+     * it is held to at loading says, and that manifest names every status the library answers:
+     * `ANSWERED`, every language abort, the host's statuses and `RUN_NO_ROOM`. Every named status
+     * not matched here is a language abort, a `SoutherAbort` naming it. `RUN_NO_ROOM` is not one:
+     * the library had no room to work the answer out, and the run it was answered in goes on
+     * ({@see RunNoRoom}).
+     *
+     * @throws \LogicException where `$status` is one the binding does not name, which is the
+     *         library answering what its manifest does not say it answers, or is `ANSWERED`, which
+     *         is no failure
      */
     public function failure(int $status, ?\Throwable $kept = null): \Throwable
     {
-        $name = $this->named[$status] ?? null;
+        $name = $this->named[$status] ?? throw new \LogicException(
+            "the library answered a status {$status} its binding does not name");
         return match ($name) {
+            'ANSWERED' => throw new \LogicException('a status that answered was read as a failure'),
             'HOST_EXCEPTION' => $kept
                 ?? new InjectionProtocolViolation('an implementation answered that it threw, and nothing was kept'),
             'INJECTION_UNBOUND' => new UnboundInjection(
                 'a behavior the host implements was reached with nothing handed for it'),
             'INJECTION_PROTOCOL_VIOLATION' => new InjectionProtocolViolation(
                 'an implementation answered something other than a value or an exception'),
-            null => new SoutherAbort("status {$status}", $status),
+            'RUN_NO_ROOM' => new RunNoRoom($status),
             default => new SoutherAbort($name, $status),
         };
     }

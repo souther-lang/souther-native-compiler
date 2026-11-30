@@ -1,18 +1,14 @@
 package souther.bindings.php;
 
-import souther.nativecode.Generated;
-import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
+import souther.nativecode.Checked;
 import souther.nativecode.NativeCompiler;
-import souther.nativecode.Php;
-import souther.nativecode.Repository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.IOException;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -57,29 +53,28 @@ class APhpHostConstructsWhatAPublishedBehaviorRequiresTest {
                 || interface_exists(\\Acme\\Demo\\Adjusted::class) ? "yes" : "no", "\\n";
             """;
 
-    private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
+    /** The library of {@link #DEMO}, built once for the class: no test changes it. */
+    /** The library of {@link #DEMO}, built into {@code into} if it is not yet built. */
+    private static final Shared<NativeCompiler.Library> DEMO_LIBRARY = Shared.of(into -> NativeCompiler.library(Checked.of(List.of(DEMO)), into));
+
+    private static final HostSuite.Scenario SCENARIO = PhpHost.HOSTS.scenario(HOST,
+            into -> HostSuite.bound(DEMO_LIBRARY.get(), "Acme"));
 
     @Test
-    void aBehaviorTheModuleKeepsIsConstructedWhereAPublishedOneRequiresIt(@TempDir Path into)
+    void aBehaviorTheModuleKeepsIsConstructedWhereAPublishedOneRequiresIt() throws Exception {
+        assertThat(HostSuite.ran(SCENARIO)).isEqualTo("""
+                outer: 42
+                a class for what the module keeps: no
+                """);
+    }
+
+    @Test
+    void theManifestConstructsTheKeptOneAndCallsOnlyThePublishedOne()
             throws Exception {
-        NativeCompiler.Library library = NativeCompiler.library(
-                Checked.of(List.of(DEMO)), into.resolve("native"));
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme");
-        Path host = into.resolve("host.php");
-        Files.writeString(host, HOST, StandardCharsets.UTF_8);
-
-        assertThat(Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString()))).isEqualTo("""
-                        outer: 42
-                        a class for what the module keeps: no
-                        """);
-
-        JsonNode demo = JsonMapper.builder().build().readTree(library.manifest().toFile())
+        JsonNode module = JsonMapper.builder().build().readTree(DEMO_LIBRARY.get().manifest().toFile())
                 .get("modules").get(0);
-        assertThat(demo.get("behaviors").findValuesAsString("name")).doesNotContain("adjusted");
-        assertThat(demo.get("constructions").findValuesAsString("name"))
+        assertThat(module.get("behaviors").findValuesAsString("name")).doesNotContain("adjusted");
+        assertThat(module.get("constructions").findValuesAsString("name"))
                 .contains("outer", "adjusted");
     }
 }

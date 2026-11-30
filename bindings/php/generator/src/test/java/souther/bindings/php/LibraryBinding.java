@@ -53,11 +53,14 @@ final class LibraryBinding {
      */
     static Generated changed(Path manifest, NativeCompiler.Library library, Path into,
                              String namespace) throws IOException {
+        return fromInput(changed(manifest, library), into, namespace);
+    }
+
+    /** What {@link #changed(Path, NativeCompiler.Library, Path, String)} generates a binding from. */
+    static BindingInput changed(Path manifest, NativeCompiler.Library library) throws IOException {
         byte[] declarations = Files.readAllBytes(library.declarations());
-        return fromInput(new BindingInput(ManifestReader.read(manifest),
-                Declarations.of(declarations),
-                SurfaceFingerprint.of(Files.readAllBytes(library.manifest()), declarations)),
-                into, namespace);
+        return new BindingInput(ManifestReader.read(manifest), Declarations.of(declarations),
+                SurfaceFingerprint.of(Files.readAllBytes(library.manifest()), declarations));
     }
 
     /**
@@ -65,7 +68,7 @@ final class LibraryBinding {
      * generator that was there, and nothing else. The mark says the artifact of no jar, since none
      * was loaded.
      */
-    private static Generated fromInput(BindingInput input, Path into, String namespace)
+    static Generated fromInput(BindingInput input, Path into, String namespace)
             throws IOException {
         return Generated.of(BindingDirectory.written(into, new BindingDirectory.Mark("php",
                         new BindingDirectory.Artifact.Local("0".repeat(64))),

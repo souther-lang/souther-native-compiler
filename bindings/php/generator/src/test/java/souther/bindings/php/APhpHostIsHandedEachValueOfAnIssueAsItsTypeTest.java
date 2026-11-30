@@ -1,18 +1,9 @@
 package souther.bindings.php;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
-import souther.nativecode.Generated;
+import souther.bindings.testkit.HostSuite;
 import souther.nativecode.IssueMetaContract;
-import souther.nativecode.Php;
-import souther.nativecode.Repository;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
 import java.util.StringJoiner;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,16 +17,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class APhpHostIsHandedEachValueOfAnIssueAsItsTypeTest {
 
-    private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
-
     private static String host() {
         StringJoiner rows = new StringJoiner("\n");
         StringJoiner rendered = new StringJoiner("\n");
         for (IssueMetaContract.Row row : IssueMetaContract.ROWS) {
             String reader = row.type() + (IssueMetaContract.SUMS.contains(row.type()) ? "Codec" : "");
-            rows.add("    $out[] = '%s: ' . said(from_json(\\Acme\\Shop\\Meta\\%s::decoder())->decode('%s'));"
+            rows.add("    $out[] = '%s: ' . said(from_json(\\Acme\\Issues\\Meta\\%s::decoder())->decode('%s'));"
                     .formatted(row.label(), reader, row.document()));
-            rendered.add("    $out[] = '%s: ' . render(from_json(\\Acme\\Shop\\Meta\\%s::decoder())->decode('%s'));"
+            rendered.add("    $out[] = '%s: ' . render(from_json(\\Acme\\Issues\\Meta\\%s::decoder())->decode('%s'));"
                     .formatted(row.label(), reader, row.document()));
         }
         return """
@@ -45,7 +34,7 @@ class APhpHostIsHandedEachValueOfAnIssueAsItsTypeTest {
                 require $argv[1] . '/vendor/autoload.php';
                 require $argv[2] . '/autoload.php';
 
-                use Acme\\Shop\\Binding;
+                use Acme\\Issues\\Binding;
                 use Raoh\\Issue;
                 use Raoh\\Result;
                 use Raoh\\Value\\Decimal;
@@ -115,16 +104,12 @@ class APhpHostIsHandedEachValueOfAnIssueAsItsTypeTest {
                 """.formatted(rows, rendered);
     }
 
-    @Test
-    void eachValueIsTheTypeTheJvmHoldsItAs(@TempDir Path into) throws Exception {
-        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), IssueMetaContract.MODULE);
-        Generated binding = LibraryBinding.generated(library, into.resolve("php"), "Acme\\Shop");
-        Path host = into.resolve("host.php");
-        Files.writeString(host, host(), StandardCharsets.UTF_8);
+    private static final HostSuite.Scenario SCENARIO =
+            PhpHost.HOSTS.scenario(host(), "Acme\\Issues", IssueMetaContract.MODULE);
 
-        String said = Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString()));
+    @Test
+    void eachValueIsTheTypeTheJvmHoldsItAs() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo(IssueMetaContract.answered(IssueMetaContract.DecimalWritten.STRING));
         assertThat(IssueMetaContract.typesIn(said)).isEqualTo(IssueMetaContract.metaTypes());

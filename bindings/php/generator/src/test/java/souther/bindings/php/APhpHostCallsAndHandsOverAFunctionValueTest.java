@@ -1,20 +1,17 @@
 package souther.bindings.php;
 
-import souther.nativecode.Generated;
-import souther.bindings.Manifest;
-import souther.nativecode.ManifestReader;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
 import souther.nativecode.Documents;
+import souther.nativecode.Generated;
+import souther.nativecode.ManifestReader;
 import souther.nativecode.NativeCompiler;
-import souther.nativecode.Php;
 
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
-import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -98,33 +95,16 @@ class APhpHostCallsAndHandsOverAFunctionValueTest {
             }
             """;
 
-    /** Where the runtime package stands, with what Composer installed for it. */
-    private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
+    /** The library of {@link Documents#FUNCTIONS}, built once for the class: no test changes it. */
+    /** The library of {@link Documents#FUNCTIONS}, built into {@code into} if it is not yet built. */
+    private static final Shared<NativeCompiler.Library> FUNCTIONS_LIBRARY = Shared.of(into -> Documents.library(Documents.FUNCTIONS, into));
 
-    /** The library and its binding, made once for the class: no test changes them. */
-    @TempDir
-    static Path built;
-
-    private static NativeCompiler.Library shared;
-
-    private static Generated sharedBinding;
-
-    @BeforeAll
-    static void build() throws Exception {
-        shared = Documents.library(Documents.FUNCTIONS, built.resolve("native"));
-        sharedBinding = LibraryBinding.generated(shared, built.resolve("php"), "Acme\\Calling");
-    }
+    private static final HostSuite.Scenario SCENARIO = PhpHost.HOSTS.scenario(HOST,
+            into -> HostSuite.bound(FUNCTIONS_LIBRARY.get(), "Acme\\Calling"));
 
     @Test
-    void aFunctionValueIsAClosureBothWays(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = shared;
-        Generated binding = sharedBinding;
-        Path host = into.resolve("host.php");
-        Files.writeString(host, HOST, StandardCharsets.UTF_8);
-
-        String said = Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString()));
+    void aFunctionValueIsAClosureBothWays() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 bump: 8
@@ -150,8 +130,8 @@ class APhpHostCallsAndHandsOverAFunctionValueTest {
     @Test
     void aFunctionValueIsTypedAsAClosureOfWhatItTakesAndAnswers(@TempDir Path into)
             throws Exception {
-        NativeCompiler.Library library = shared;
-        Generated binding = sharedBinding;
+        Generated binding = LibraryBinding.generated(FUNCTIONS_LIBRARY.get(),
+                into.resolve("php"), "Acme\\Calling");
 
         assertThat(Files.readString(binding.root().resolve("M").resolve("Values.php")))
                 .contains("@return \\Closure(\\Closure(int): int, int): int",
@@ -161,8 +141,5 @@ class APhpHostCallsAndHandsOverAFunctionValueTest {
                         + "'souther" + ManifestReader.ABI + "_m_m_fn_f1_int_int_implementation'")
                 // PHP is handed `twice` and never hands one over, so it is only called.
                 .doesNotContain("souther" + ManifestReader.ABI + "_m_m_fn_f2_f1_int_int_int_int_implement");
-        assertThat(Php.compiles(binding.files().stream()
-                .filter(file -> file.toString().endsWith(".php")).toList()))
-                .allSatisfy((file, compiles) -> assertThat(compiles).as("%s", file).isTrue());
     }
 }

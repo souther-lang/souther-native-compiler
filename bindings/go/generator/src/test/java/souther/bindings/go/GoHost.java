@@ -1,11 +1,9 @@
 package souther.bindings.go;
 
-import souther.bindings.testkit.SoutherBindingTest;
+import souther.bindings.BindingInput;
+import souther.bindings.testkit.HostSuite;
 import souther.bindings.testkit.TestLibrary;
-import souther.nativecode.ManifestReader;
-import souther.nativecode.NativeCompiler;
 import souther.nativecode.Generated;
-
 import souther.nativecode.Repository;
 
 import java.io.IOException;
@@ -18,24 +16,111 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * A Go host of a library a test built, as an application would be one: a module depending on the
- * binding generated from the library's manifest, with the runtime module this repository holds in
- * place of the one a registry would have, built with the Go toolchain and run.
+ * The Go half of {@link HostSuite}: a binding generated as {@link GoBindings} writes it, refused
+ * where it holds what the tests here refuse, and every host the tests here declare built into one
+ * program.
  *
- * <p>What the host prints is what a test compares. What Go says goes apart from it, and a run
- * saying anything there fails: a vet finding or a C warning in what the binding wrote, or in the
- * host, is a failure, since a binding a host cannot build without them is one it builds with
- * {@code -Werror} at its peril.
- *
- * <p>The three are one workspace, which is where the runtime is put in place of the registry's, so
- * that vet reads what the generator wrote as a package of the workspace's own.
+ * <p>The program is one workspace of every binding, the runtime module this repository holds in
+ * place of the one a registry would have, and a module holding each host's main as a package of its
+ * own, so that vet reads what the generator wrote as a package of the workspace's own. What Go says
+ * goes apart from what it prints, and a build saying anything there fails: a vet finding or a C
+ * warning in what a binding wrote, or in a host, is a failure, since a binding a host cannot build
+ * without them is one it builds with {@code -Werror} at its peril.
  */
-final class GoHost {
+final class GoHost extends HostSuite {
 
     /** Where the runtime module stands. */
     static final Path RUNTIME = Repository.file("bindings", "go", "runtime").toAbsolutePath();
 
+    /** The hosts the tests here declare, each built into one program ({@link HostSuite}). */
+    static final GoHost HOSTS = new GoHost();
+
     private GoHost() {
+    }
+
+    @Override
+    protected void generate(BindingInput input, Path into, String name) throws IOException {
+        GoBindings.generate(input, into, name);
+    }
+
+    @Override
+    protected void check(Path root) throws IOException, InterruptedException {
+        Generated binding = Generated.of(root);
+        formatted(binding);
+        askedTheRunFirst(binding);
+        declaredSumTypes(binding);
+    }
+
+    /**
+     * One workspace of every binding, the runtime and a module {@code host} with a package for each
+     * host, its main moved in and called {@code Main}, and a main that calls the one
+     * {@link HostSuite#SCENARIO} names. Every binding and every host is vetted, and the program
+     * built, at once.
+     */
+    @Override
+    protected Path build(Path into, List<Host> hosts) throws IOException, InterruptedException {
+        RuntimeModule runtime = RuntimeModule.the();
+        StringBuilder work = new StringBuilder("go " + runtime.go() + "\n\nuse (\n");
+        StringBuilder require = new StringBuilder();
+        StringBuilder replace = new StringBuilder();
+        StringBuilder imports = new StringBuilder();
+        StringBuilder cases = new StringBuilder();
+        List<String> vet = new ArrayList<>(List.of("vet"));
+        Path module = into.resolve("host");
+        for (Host host : hosts) {
+            for (Written binding : host.bindings()) {
+                work.append("\t").append(binding.root()).append("\n");
+                require.append("require ").append(binding.name()).append(" v0.0.0\n");
+                replace.append("\nreplace ").append(binding.name()).append(" v0.0.0 => ")
+                        .append(binding.root()).append("\n");
+                vet.add(binding.name() + "/...");
+            }
+            Path own = module.resolve(host.name());
+            Files.createDirectories(own);
+            Files.writeString(own.resolve("main.go"), moved(host), StandardCharsets.UTF_8);
+            imports.append("\t\"host/").append(host.name()).append("\"\n");
+            cases.append("\tcase \"").append(host.name()).append("\":\n\t\t")
+                    .append(host.name()).append(".Main()\n");
+        }
+        work.append("\t").append(RUNTIME).append("\n\t./host\n)\n\nreplace ")
+                .append(runtime.path()).append(" ").append(runtime.requirement())
+                .append(" => ").append(RUNTIME).append("\n").append(replace);
+        Files.writeString(into.resolve("go.work"), work.toString(), StandardCharsets.UTF_8);
+        Files.writeString(module.resolve("go.mod"), "module host\n\ngo " + runtime.go() + "\n\n"
+                + require + "require github.com/raoh-project/raoh-go " + raohVersion() + "\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(module.resolve("main.go"), """
+                package main
+
+                import (
+                \t"fmt"
+                \t"os"
+
+                %s)
+
+                func main() {
+                \tswitch os.Getenv("%s") {
+                %s\tdefault:
+                \t\tfmt.Fprintln(os.Stderr, "no host is named", os.Getenv("%s"))
+                \t\tos.Exit(2)
+                \t}
+                }
+                """.formatted(imports, SCENARIO, cases, SCENARIO), StandardCharsets.UTF_8);
+        vet.add("host/...");
+        go(into, vet);
+        Path program = into.resolve("hosts");
+        go(into, List.of("build", "-o", program.toString(), "host"));
+        return program;
+    }
+
+    /** A host's main as a package of its own named for the host, whose {@code Main} it is. */
+    private static String moved(Host host) {
+        String main = host.main();
+        if (!main.startsWith("package main\n") || !main.contains("\nfunc main() {\n")) {
+            throw new AssertionError("host " + host.name() + " is not a package main with a main");
+        }
+        return "package " + host.name() + main.substring("package main".length())
+                .replace("\nfunc main() {\n", "\nfunc Main() {\n");
     }
 
     /** The binding of {@code library} generated into {@code into} as the package {@code importPath}. */
@@ -44,70 +129,6 @@ final class GoHost {
         Files.createDirectories(into);
         GoBindings.generate(library.bindingInput(), into, importPath);
         return Generated.of(into);
-    }
-
-    /**
-     * From a library the compiler built from a document no checked program writes, which is nothing
-     * the testkit builds.
-     */
-    static Generated generated(NativeCompiler.Library library, Path into, String importPath)
-            throws IOException {
-        Files.createDirectories(into);
-        GoBindings.generate(ManifestReader.input(library.manifest(),
-                library.declarations()), into, importPath);
-        return Generated.of(into);
-    }
-
-    /**
-     * What a host whose {@code main.go} is {@code main} printed, over the library {@code model}
-     * builds, whose binding is generated as the package {@code importPath}.
-     */
-    static String ran(Path into, String model, String importPath, String main)
-            throws IOException, InterruptedException {
-        return ran(into, List.of(model), importPath, main);
-    }
-
-    /** As above, for a library of several modules, each written as a source. */
-    static String ran(Path into, List<String> modules, String importPath, String main)
-            throws IOException, InterruptedException {
-        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), modules.toArray(String[]::new));
-        Generated binding = generated(library, into.resolve("binding"), importPath);
-        return ran(into, binding, importPath, main, List.of(library.library().toString()));
-    }
-
-    /** A binding generated as the package {@code importPath}, which a host depends on. */
-    record Binding(Generated generated, String importPath) {
-    }
-
-    /**
-     * What a host whose {@code main.go} is {@code main} printed, built beside {@code binding} in
-     * {@code into} and run with {@code arguments}, where the binding and the host pass vet and the
-     * host built and ran with nothing said.
-     */
-    static String ran(Path into, Generated binding, String importPath, String main,
-                      List<String> arguments) throws IOException, InterruptedException {
-        return ran(into, List.of(new Binding(binding, importPath)), main, arguments);
-    }
-
-    /**
-     * What a host printed that depends on each of {@code bindings}: several in one program, which is
-     * what a binary that uses two libraries is.
-     */
-    static String ran(Path into, List<Binding> bindings, String main, List<String> arguments)
-            throws IOException, InterruptedException {
-        workspace(into, bindings, main);
-        List<String> vet = new ArrayList<>(List.of("vet"));
-        for (Binding binding : bindings) {
-            formatted(binding.generated());
-            askedTheRunFirst(binding.generated());
-            declaredSumTypes(binding.generated());
-            vet.add(binding.importPath() + "/...");
-        }
-        vet.add("host");
-        go(into, vet);
-        List<String> run = new ArrayList<>(List.of("run", "host"));
-        run.addAll(arguments);
-        return go(into, run);
     }
 
     /** A function of a generated package that takes a run, up to the end of it. */
@@ -177,32 +198,6 @@ final class GoHost {
         if (!difference.isEmpty()) {
             throw new AssertionError("gofmt would change what the generator wrote:\n" + difference);
         }
-    }
-
-    /** Writes the workspace of the generated modules, the runtime and a host whose {@code main.go} is {@code main}. */
-    private static void workspace(Path into, List<Binding> bindings, String main)
-            throws IOException {
-        Path host = into.resolve("host");
-        Files.createDirectories(host);
-        RuntimeModule runtime = RuntimeModule.the();
-        StringBuilder work = new StringBuilder("go " + runtime.go() + "\n\nuse (\n");
-        StringBuilder require = new StringBuilder();
-        StringBuilder replace = new StringBuilder();
-        for (Binding binding : bindings) {
-            Path relative = into.relativize(binding.generated().root());
-            work.append("\t").append(relative).append("\n");
-            require.append("require ").append(binding.importPath()).append(" v0.0.0\n");
-            replace.append("\nreplace ").append(binding.importPath()).append(" v0.0.0 => ./")
-                    .append(relative).append("\n");
-        }
-        work.append("\t").append(RUNTIME).append("\n\t./host\n)\n\nreplace ")
-                .append(runtime.path()).append(" ").append(runtime.requirement())
-                .append(" => ").append(RUNTIME).append("\n").append(replace);
-        Files.writeString(into.resolve("go.work"), work.toString(), StandardCharsets.UTF_8);
-        Files.writeString(host.resolve("go.mod"), "module host\n\ngo " + runtime.go() + "\n\n" + require
-                + "require github.com/raoh-project/raoh-go " + raohVersion() + "\n",
-                StandardCharsets.UTF_8);
-        Files.writeString(host.resolve("main.go"), main, StandardCharsets.UTF_8);
     }
 
     /** The version of Raoh the runtime module asks for, which a host that imports it asks for too. */

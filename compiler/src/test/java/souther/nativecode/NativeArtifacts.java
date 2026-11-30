@@ -69,7 +69,109 @@ final class NativeArtifacts {
     }
 
     /** What the linker was handed to make one executable. */
-    private record Linked(String document, List<Bytes> alongside, String harness) {}
+    private record Linked(String document, List<Bytes> alongside, String harness,
+                          List<RuntimeStandIn> runtime) {}
+
+    /**
+     * A C function standing in for the runtime's function {@code symbol} where the program calls
+     * it: {@code parameters} and {@code answers} as C writes them, and {@code definition} its body.
+     *
+     * <p>Not a second definition of {@code symbol}, which the runtime's archive already has and a
+     * linker refuses twice. The program's object names the function it calls by a symbol, so the
+     * name is written over in the object with one of the same length, {@link #STANDING_IN} in place
+     * of {@code souther_}, and the harness defines that. Nothing the runtime calls of its own is
+     * pointed elsewhere.
+     */
+    record RuntimeStandIn(String symbol, String parameters, String answers, String definition) {
+
+        /** What a stand-in's name begins with in place of {@code souther_}: as long, so that no
+         * offset in the object moves. */
+        static final String STANDING_IN = "standin_";
+
+        RuntimeStandIn {
+            if (!symbol.startsWith("souther_")) {
+                throw new IllegalArgumentException(symbol + " is not one of the runtime's");
+            }
+        }
+
+        String standing() {
+            return STANDING_IN + symbol.substring("souther_".length());
+        }
+
+        String defined() {
+            return answers + " " + standing() + "(" + parameters + ") {\n" + definition + "\n}\n";
+        }
+
+        /**
+         * {@code object} with the symbol {@link #symbol} named {@link #standing} instead, where its
+         * symbol table names it and nowhere else: text the program holds that spells the same
+         * name is left as it is.
+         */
+        byte[] pointedAway(byte[] object) {
+            Names names = Names.of(object);
+            byte[] name = (names.prefix() + symbol).getBytes(StandardCharsets.US_ASCII);
+            byte[] standing = (names.prefix() + standing()).getBytes(StandardCharsets.US_ASCII);
+            int written = 0;
+            // Each name in the table starts after the nought that ends the one before it, the
+            // first after the nought the table starts with.
+            for (int at = names.from() + 1; at + name.length < names.to(); at++) {
+                if (object[at - 1] == 0 && object[at + name.length] == 0
+                        && Arrays.equals(object, at, at + name.length, name, 0, name.length)) {
+                    System.arraycopy(standing, 0, object, at, standing.length);
+                    written++;
+                }
+            }
+            if (written != 1) {
+                throw new AssertionError("the program's symbol table names " + symbol + " "
+                        + written + " times, and not once");
+            }
+            return object;
+        }
+    }
+
+    /**
+     * Where an object's symbol table keeps the names of its symbols, and what a name is written
+     * with before it: Mach-O's string table, after `LC_SYMTAB`, each name after an underscore, and
+     * ELF's, the section the symbol table's `sh_link` names, each name as it is. These two are the
+     * formats the tests link on (`tests/support/mod.rs` refuses any other host), and anything else
+     * is refused here.
+     */
+    private record Names(int from, int to, String prefix) {
+
+        static Names of(byte[] object) {
+            java.nio.ByteBuffer read = java.nio.ByteBuffer.wrap(object)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            if (read.getInt(0) == 0xfeedfacf) {
+                int commands = read.getInt(16);
+                int at = 32;
+                for (int command = 0; command < commands; command++) {
+                    if (read.getInt(at) == 0x2) {
+                        int from = read.getInt(at + 16);
+                        return new Names(from, from + read.getInt(at + 20), "_");
+                    }
+                    at += read.getInt(at + 4);
+                }
+                throw new AssertionError("a Mach-O object with no LC_SYMTAB");
+            }
+            if (read.getInt(0) == 0x464c457f && object[4] == 2 && object[5] == 1) {
+                long sections = read.getLong(0x28);
+                int size = Short.toUnsignedInt(read.getShort(0x3a));
+                int count = Short.toUnsignedInt(read.getShort(0x3c));
+                for (int section = 0; section < count; section++) {
+                    int header = Math.toIntExact(sections + (long) section * size);
+                    if (read.getInt(header + 4) == 2) {
+                        int names = Math.toIntExact(
+                                sections + (long) read.getInt(header + 0x28) * size);
+                        int from = Math.toIntExact(read.getLong(names + 0x18));
+                        return new Names(from, from + Math.toIntExact(read.getLong(names + 0x20)),
+                                "");
+                    }
+                }
+                throw new AssertionError("an ELF object with no symbol table");
+            }
+            throw new AssertionError("an object neither 64-bit Mach-O nor 64-bit little-endian ELF");
+        }
+    }
 
     /**
      * An object, and the symbols it defines.
@@ -192,8 +294,15 @@ final class NativeArtifacts {
     /** The executable the linker makes of these, which is one wherever and however often asked. */
     static Path executable(CheckedProgram program, List<Bytes> alongside, String harness)
             throws IOException, InterruptedException {
+        return executable(program, alongside, harness, List.of());
+    }
+
+    /** The same, with calls of the runtime's functions the program makes answered by stand-ins. */
+    static Path executable(CheckedProgram program, List<Bytes> alongside, String harness,
+                           List<RuntimeStandIn> runtime)
+            throws IOException, InterruptedException {
         String document = document(program);
-        Linked key = new Linked(document, List.copyOf(alongside), harness);
+        Linked key = new Linked(document, List.copyOf(alongside), harness, List.copyOf(runtime));
         Path already = EXECUTABLES.get(key);
         if (already != null) {
             return already;
@@ -203,7 +312,7 @@ final class NativeArtifacts {
             return EXECUTABLES.computeIfAbsent(key, ignored -> {
                 try {
                     LINKED.computeIfAbsent(document, d -> new AtomicInteger()).incrementAndGet();
-                    return link(object, alongside, harness);
+                    return link(object, alongside, harness, runtime);
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 } catch (InterruptedException e) {
@@ -221,7 +330,7 @@ final class NativeArtifacts {
      * compiled a document itself is asking about that document, and nothing else will ask again.
      */
     static Path linked(byte[] object, String harness) throws IOException, InterruptedException {
-        return link(new Bytes(object), List.of(), harness);
+        return link(new Bytes(object), List.of(), harness, List.of());
     }
 
     /** How many times this program was compiled, for a test holding that to be once. */
@@ -236,13 +345,20 @@ final class NativeArtifacts {
         return count == null ? 0 : count.get();
     }
 
-    private static Path link(Bytes object, List<Bytes> alongside, String harness)
+    private static Path link(Bytes object, List<Bytes> alongside, String harness,
+                             List<RuntimeStandIn> runtime)
             throws IOException, InterruptedException {
         Path into = Files.createDirectory(ROOT.resolve(Integer.toString(NUMBER.getAndIncrement())));
         Path source = into.resolve("harness.c");
-        Files.writeString(source, harness, StandardCharsets.UTF_8);
+        StringBuilder written = new StringBuilder(harness);
+        byte[] bytes = object.copy();
+        for (RuntimeStandIn standIn : runtime) {
+            written.append(standIn.defined());
+            bytes = standIn.pointedAway(bytes);
+        }
+        Files.writeString(source, written, StandardCharsets.UTF_8);
         Path program = into.resolve("program.o");
-        Files.write(program, object.copy());
+        Files.write(program, bytes);
         Path executable = into.resolve("run");
 
         List<String> command = new ArrayList<>(List.of("cc", "-o", executable.toString(),

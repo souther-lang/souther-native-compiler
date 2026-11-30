@@ -31,8 +31,8 @@ use cranelift::frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift::module::{FuncId, Module};
 use cranelift::object::ObjectModule;
 use souther_native_abi::{
-    CARRIED, DECIMAL_COMPARE, HELD, LIST_ELEMENTS, LIST_LENGTH, MAP_EQUAL, NOTHING,
-    RATIONAL_COMPARE, SET_EQUAL, SLOT, field_at, member_at,
+    CARRIED, DECIMAL_COMPARE, HELD, LIST_ELEMENTS, LIST_LENGTH, MAP_EQUAL, NOTHING, RATIONAL_EQUAL,
+    SET_EQUAL, SLOT, field_at, member_at,
 };
 
 use crate::hashing;
@@ -107,28 +107,25 @@ pub(crate) fn equal(
             }
             // By amount and not by scale, which the runtime compares: `1.0` and `1.00` are equal.
             Prim::Decimal => {
-                let compared =
-                    crate::runtime_call(builder, lowering, module, DECIMAL_COMPARE, &[a, b]);
+                let compared = crate::runtime_call(builder, module, DECIMAL_COMPARE, &[a, b]);
                 Ok(builder.ins().icmp_imm_s(IntCC::Equal, compared, 0))
             }
             // By the day, the time of day or the moment they name, which the runtime compares: two
             // made apart are equal where they name one, and their addresses say nothing of it.
             Prim::Date | Prim::Time | Prim::DateTime | Prim::Instant => {
-                let compared = crate::runtime_call(
-                    builder,
-                    lowering,
-                    module,
-                    crate::temporal_compare(*prim),
-                    &[a, b],
-                );
-                Ok(builder.ins().icmp_imm_s(IntCC::Equal, compared, 0))
-            }
-            // By exact value, which the runtime compares: `1 / 2` and `2 / 4` are one value.
-            Prim::Rational => {
                 let compared =
-                    crate::runtime_call(builder, lowering, module, RATIONAL_COMPARE, &[a, b]);
+                    crate::runtime_call(builder, module, crate::temporal_compare(*prim), &[a, b]);
                 Ok(builder.ins().icmp_imm_s(IntCC::Equal, compared, 0))
             }
+            // By exact value, which the runtime answers from the one form each value is kept in:
+            // `1 / 2` and `2 / 4` are one value. Nothing is ordered, so this never runs out of room
+            // and an equality has nothing to end the run for.
+            Prim::Rational => Ok(crate::runtime_call(
+                builder,
+                module,
+                RATIONAL_EQUAL,
+                &[a, b],
+            )),
         },
         // What a function does is not something two of them can be asked to agree on, and the
         // checker gives a function no equality to ask with.
@@ -169,7 +166,6 @@ pub(crate) fn equal(
                     .address(builder, module, hashing::Kind::Equality, set);
             Ok(crate::runtime_call(
                 builder,
-                lowering,
                 module,
                 SET_EQUAL,
                 &[a, b, elements],
@@ -187,7 +183,6 @@ pub(crate) fn equal(
                     .address(builder, module, hashing::Kind::Equality, &map.value);
             Ok(crate::runtime_call(
                 builder,
-                lowering,
                 module,
                 MAP_EQUAL,
                 &[a, b, keys, values],

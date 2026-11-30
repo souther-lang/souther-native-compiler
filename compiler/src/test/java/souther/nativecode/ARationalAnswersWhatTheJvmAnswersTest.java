@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Every operator and kernel that reaches a {@code Rational}, held to what the JVM answers for the
@@ -47,6 +48,8 @@ class ARationalAnswersWhatTheJvmAnswersTest {
 
             let pick (n: Int, a: Int, b: Int): Int | Rational =
                 if n < 0 then n else a / b
+
+            let lower (n: Int, a: Int, b: Int): Bool = n < a / b
 
             behavior quotient : (a: Int, b: Int) -> String
             let quotient (a, b) = render(a / b)
@@ -156,6 +159,24 @@ class ARationalAnswersWhatTheJvmAnswersTest {
             let least (a, b, c) = match List.min([a / 3, b / 3, c / 3]) with
                 | Some r -> render(r)
                 | None -> "empty"
+
+            behavior sortedCount : (a: Int, b: Int, c: Int) -> Int
+            let sortedCount (a, b, c) = List.length(List.sort([a / 3, b / 3, c / 3]))
+
+            behavior held : (a: Int, b: Int, c: Int, d: Int) -> Bool
+            let held (a, b, c, d) = List.contains(a / b, [c / d])
+
+            behavior sortedByCount : (a: Int, b: Int, c: Int) -> Int
+            let sortedByCount (a, b, c) = List.length(List.sortBy(n -> n / 3, [a, b, c]))
+
+            behavior lowerThrough : (n: Int, a: Int, b: Int) -> Bool
+            let lowerThrough (n, a, b) = lower(n, a, b)
+
+            behavior belowThrough : (n: Int, a: Int, b: Int) -> Bool
+            let belowThrough (n, a, b) = below(n, a, b)
+
+            behavior anyBelow : (n: Int, a: Int, b: Int) -> Bool
+            let anyBelow (n, a, b) = List.any(r -> n < r, [a / b])
 
             behavior picked : (n: Int, a: Int, b: Int) -> String
             let picked (n, a, b) = match pick(n, a, b) with
@@ -331,6 +352,26 @@ class ARationalAnswersWhatTheJvmAnswersTest {
                 | "the last" : (1, 2, 3) -> "1"
                 | "below nought" : (-1, -2, -4) -> "repeating"
 
+            example sortedCount
+                | "three" : (3, 1, 2) -> 3
+
+            example held
+                | "one value written two ways" : (1, 2, 2, 4) -> true
+                | "another value" : (1, 2, 1, 3) -> false
+
+            example sortedByCount
+                | "three" : (3, 1, 2) -> 3
+
+            example lowerThrough
+                | "below a half and one" : (1, 3, 2) -> true
+
+            example belowThrough
+                | "below a half and one" : (1, 3, 2) -> true
+
+            example anyBelow
+                | "below a half and one" : (1, 3, 2) -> true
+                | "above" : (2, 3, 2) -> false
+
             example least
                 | "the first" : (1, 2, 3) -> "repeating"
                 | "below nought" : (-3, -6, -2) -> "-2"
@@ -379,14 +420,26 @@ class ARationalAnswersWhatTheJvmAnswersTest {
      * A sum and a narrowing to a {@code Decimal} always have an answer, so one the runtime has no
      * place to write is no reason the language gives: a sum whose common exponent would have to
      * be built two billion places wide, and a decimal asked for at a scale outside the 32 bits a
-     * scale is kept in. The run fails for want of room, and no status says the program was refused.
+     * scale is kept in. The run had no room for it and answers that, and no status says the
+     * program was refused. Asked in one scope, an answer written before them and one after read as
+     * they were written, and the scope closes.
      */
     @Test
-    void anAnswerTheRuntimeHasNoPlaceToWriteIsTheRunFailing() {
+    void anAnswerTheRuntimeHasNoPlaceToWriteIsTheRunWithNoRoom() throws Exception {
         Asked rationals = new Asked(RATIONALS);
-        Running.failsForWantOfRoom(() -> rationals.outcome("plusOne", decimal("1E-2147483647")));
-        Running.failsForWantOfRoom(() -> rationals.outcome("roundedDecimal",
-                integer(2147483648L), integer(0), decimal("1")));
+        RunOutcome ranOut = new RunOutcome.RanOutOfRoom();
+        Running.ScopeAnswered answered = rationals.inOneScope(
+                new Running.Question("plusOne", List.of(decimal("0.5"))),
+                new Running.Question("plusOne", List.of(decimal("1E-2147483647"))),
+                new Running.Question("roundedDecimal",
+                        List.of(integer(2147483648L), integer(0), decimal("1"))),
+                new Running.Question("plusOne", List.of(decimal("1.5"))));
+        assertThat(answered.outcomes()).containsExactly(
+                answered(new ObservedValue.Text("1.5")),
+                ranOut, ranOut,
+                answered(new ObservedValue.Text("2.5")));
+        assertThat(answered.keptAsWritten()).isTrue();
+        assertThat(answered.closed()).isTrue();
     }
 
     /**
@@ -430,6 +483,81 @@ class ARationalAnswersWhatTheJvmAnswersTest {
     }
 
     /** A program checked once and asked as many questions as a test has. */
+    /**
+     * A run that had no room to work an answer out answers {@code RUN_NO_ROOM} from wherever
+     * generated code asked for it, and the scope it was asked in, and what was made there, are as
+     * they were.
+     *
+     * <p>No input a test can afford brings the runtime to that: ordering two {@code Rational}s runs
+     * out of room only for two values that close at exponents that far apart. So the program's
+     * calls of the order and of the roundings are pointed at C functions answering
+     * {@code SETTLED_NO_ROOM}, and what is held is what generated code does with it, once for each
+     * way an order or a rounding is reached and the run ended from there: an operator, the kernel,
+     * a sort, a sort by a key the program works out, either extreme, a function the behavior calls,
+     * another behavior, a function value a kernel calls, and a rounding to an {@code Int} and to a
+     * {@code Decimal}, the first of which names a reason it ends for only where there was no place
+     * for the answer ({@link #aWholeNumberNoIntHoldsEndsTheRun}). An equality asks no order and
+     * answers.
+     *
+     * <p>Every question is asked in one scope, so each after the first is asked where a call has
+     * just ended for want of room; the answers written before and after it read as they were
+     * written just before the scope closes, and it closes. The program is the one every other test
+     * here asks, so only the stand-ins are linked anew.
+     */
+    @Test
+    void whatHadNoRoomAnswersThatAndTheScopeGoesOn() throws Exception {
+        String ordering = "const void *a, const void *b, int64_t *c";
+        String toDecimal = "int64_t a, const void *b, const void *c, void **d";
+        String noRoom = "return 2;";
+        Asked rationals = new Asked(RATIONALS)
+                .standingIn("souther_rational_compare", ordering, noRoom)
+                .standingIn("souther_rational_to_int", ordering, noRoom)
+                .standingIn("souther_rational_to_decimal", toDecimal, noRoom)
+                .standingIn("souther_rational_to_whole", "const void *a, int64_t *b", "return 3;");
+        RunOutcome ranOut = new RunOutcome.RanOutOfRoom();
+
+        Running.ScopeAnswered answered = rationals.inOneScope(
+                question("quotient", 1, 2),
+                question("below", 1, 1, 2),
+                question("compared", 1, 2, 1, 3),
+                question("sortedCount", 3, 1, 2),
+                question("sortedByCount", 3, 1, 2),
+                question("greatest", 3, 1, 2),
+                question("least", 3, 1, 2),
+                question("lowerThrough", 1, 1, 2),
+                question("belowThrough", 1, 1, 2),
+                question("anyBelow", 1, 1, 2),
+                question("rounded", 0, 1, 2),
+                question("roundedAt", 2, 0, 1, 3),
+                question("sameRatio", 1, 2, 2, 4),
+                question("held", 1, 2, 1, 3),
+                question("quotient", 1, 4));
+
+        assertThat(answered.outcomes()).containsExactly(
+                answered(new ObservedValue.Text("0.5")),
+                ranOut, ranOut, ranOut, ranOut, ranOut, ranOut, ranOut, ranOut, ranOut, ranOut,
+                ranOut,
+                answered(new ObservedValue.Bool(true)),
+                answered(new ObservedValue.Bool(false)),
+                answered(new ObservedValue.Text("0.25")));
+        assertThat(answered.keptAsWritten()).isTrue();
+        assertThat(answered.closed()).isTrue();
+
+        // A word that is none of the three is the runtime and generated code disagreeing, and
+        // traps: room the function may not have written is never read as an answer. Asked last,
+        // as it ends the process.
+        assertThatThrownBy(() -> rationals.outcome("whole", integer(6), integer(3)))
+                .isInstanceOf(AssertionError.class)
+                .hasMessageContaining("the harness itself failed rather than answering a status "
+                        + "(exited 132)");
+    }
+
+    private static Running.Question question(String behavior, long... handed) {
+        return new Running.Question(behavior, java.util.Arrays.stream(handed)
+                .mapToObj(ARationalAnswersWhatTheJvmAnswersTest::integer)
+                .toList());
+    }
+
     private static final class Asked {
 
         private final CheckedProgram program;
@@ -438,6 +566,22 @@ class ARationalAnswersWhatTheJvmAnswersTest {
         Asked(String source) {
             this.program = Checked.of(List.of(source));
             this.running = Running.of(program);
+        }
+
+        private Asked(CheckedProgram program, Running running) {
+            this.program = program;
+            this.running = running;
+        }
+
+        /** Each question asked in one scope ({@link Running#inOneScope}). */
+        Running.ScopeAnswered inOneScope(Running.Question... questions) throws Exception {
+            return running.inOneScope(program.modules().getFirst(), List.of(questions));
+        }
+
+        /** The same program, its calls of the runtime's {@code symbol} answered by {@code body}. */
+        Asked standingIn(String symbol, String parameters, String body) {
+            return new Asked(program,
+                    running.withRuntimeStandIn(symbol, parameters, "uint8_t", body));
         }
 
         RunOutcome outcome(String behavior, ObservedValue... handed) throws Exception {

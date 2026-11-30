@@ -42,8 +42,7 @@ pub(crate) fn lower(
     values: &[ir::Value],
     aborts: &[AbortKind],
 ) -> ir::Value {
-    let mut call =
-        |name: &str, handed: &[ir::Value]| runtime_call(builder, lowering, module, name, handed);
+    let mut call = |name: &str, handed: &[ir::Value]| runtime_call(builder, module, name, handed);
     match (kernel, values) {
         (LoweredKernel::SetEmpty, []) => call(SET_EMPTY, &[]),
         (LoweredKernel::MapEmpty, []) => call(MAP_EMPTY, &[]),
@@ -53,7 +52,6 @@ pub(crate) fn lower(
             let value = into_slot(builder, *value);
             put_in(
                 builder,
-                lowering,
                 module,
                 SET_INSERT,
                 &[empty, value, hasher, equality],
@@ -66,7 +64,6 @@ pub(crate) fn lower(
             let value = into_slot(builder, *value);
             put_in(
                 builder,
-                lowering,
                 module,
                 MAP_INSERT,
                 &[empty, key, value, hasher, equality],
@@ -77,7 +74,6 @@ pub(crate) fn lower(
             let value = into_slot(builder, *value);
             written_or_ended(
                 builder,
-                lowering,
                 module,
                 abort,
                 SET_INSERT,
@@ -92,7 +88,6 @@ pub(crate) fn lower(
             let value = into_slot(builder, *value);
             written_or_ended(
                 builder,
-                lowering,
                 module,
                 abort,
                 MAP_INSERT,
@@ -105,7 +100,6 @@ pub(crate) fn lower(
             let equality = equality_of(builder, lowering, module, &takes[0]);
             written_or_ended(
                 builder,
-                lowering,
                 module,
                 abort,
                 SET_UNION,
@@ -131,13 +125,7 @@ pub(crate) fn lower(
             };
             let [hasher, equality] = lowering.value_ops.both(builder, module, &takes[0]);
             let key = into_slot(builder, *key);
-            runtime_call(
-                builder,
-                lowering,
-                module,
-                name,
-                &[*collection, key, hasher, equality],
-            )
+            runtime_call(builder, module, name, &[*collection, key, hasher, equality])
         }
         (LoweredKernel::SetIntersection | LoweredKernel::SetDifference, [a, b]) => {
             let name = if kernel == LoweredKernel::SetIntersection {
@@ -146,7 +134,7 @@ pub(crate) fn lower(
                 SET_DIFFERENCE
             };
             let equality = equality_of(builder, lowering, module, &takes[0]);
-            runtime_call(builder, lowering, module, name, &[*a, *b, equality])
+            runtime_call(builder, module, name, &[*a, *b, equality])
         }
         (LoweredKernel::SetIsEmpty | LoweredKernel::MapIsEmpty, [collection]) => {
             let name = if kernel == LoweredKernel::SetIsEmpty {
@@ -168,13 +156,7 @@ pub(crate) fn lower(
                 unreachable!("`Coherent` held set.fromList to take a list");
             };
             let [hasher, equality] = lowering.value_ops.both(builder, module, element);
-            runtime_call(
-                builder,
-                lowering,
-                module,
-                SET_FROM_LIST,
-                &[*list, hasher, equality],
-            )
+            runtime_call(builder, module, SET_FROM_LIST, &[*list, hasher, equality])
         }
         (LoweredKernel::MapFromList, [list]) => {
             let Ty::List { list: pair } = &takes[0] else {
@@ -184,13 +166,7 @@ pub(crate) fn lower(
                 unreachable!("`Coherent` held map.fromList to take a list of pairs");
             };
             let [hasher, equality] = lowering.value_ops.both(builder, module, &tuple[0]);
-            runtime_call(
-                builder,
-                lowering,
-                module,
-                MAP_FROM_LIST,
-                &[*list, hasher, equality],
-            )
+            runtime_call(builder, module, MAP_FROM_LIST, &[*list, hasher, equality])
         }
         _ => unreachable!(
             "`Coherent` held {kernel:?} to be a kernel of `Set` or `Map` applied to the arguments \
@@ -218,7 +194,6 @@ fn equality_of(
 /// holds, so what the runtime answers about whether it wrote one is not read.
 fn put_in(
     builder: &mut FunctionBuilder,
-    lowering: &Lowerings,
     module: &mut ObjectModule,
     name: &str,
     handed: &[ir::Value],
@@ -226,6 +201,6 @@ fn put_in(
     let room = out_slot(builder);
     let mut handed = handed.to_vec();
     handed.push(room);
-    runtime_call(builder, lowering, module, name, &handed);
+    runtime_call(builder, module, name, &handed);
     builder.ins().load(POINTER, TRUSTED, room, 0)
 }

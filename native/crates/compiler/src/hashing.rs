@@ -144,13 +144,12 @@ impl ValueOps {
 /// `word` composed into `hash`, in order.
 fn combine(
     builder: &mut FunctionBuilder,
-    lowering: &Lowerings,
     module: &mut ObjectModule,
     hash: ir::Value,
     word: ir::Value,
 ) -> ir::Value {
     let word = into_slot(builder, word);
-    runtime_call(builder, lowering, module, HASH_COMBINE, &[hash, word])
+    runtime_call(builder, module, HASH_COMBINE, &[hash, word])
 }
 
 /// How a value of a type is hashed, as far as the type decides it: what [`hash`] and a hasher's
@@ -274,13 +273,13 @@ pub(crate) fn hash(
     Ok(match Plan::of(ty)? {
         Plan::Word => {
             let start = builder.ins().iconst(types::I64, HASH_START);
-            combine(builder, lowering, module, start, value)
+            combine(builder, module, start, value)
         }
-        Plan::Runtime(through) => runtime_call(builder, lowering, module, through, &[value]),
+        Plan::Runtime(through) => runtime_call(builder, module, through, &[value]),
         // Nothing asks what a value of it hashes to; a hasher of it is still handed to the runtime
         // (`define`).
         Plan::Unreached => builder.ins().iconst(types::I64, HASH_START),
-        Plan::Set(_) => runtime_call(builder, lowering, module, SET_HASH, &[value]),
+        Plan::Set(_) => runtime_call(builder, module, SET_HASH, &[value]),
         Plan::Map { .. } => {
             let Ty::Map { map } = ty else {
                 unreachable!("a map's plan is a map's");
@@ -288,7 +287,7 @@ pub(crate) fn hash(
             let values = lowering
                 .value_ops
                 .address(builder, module, Kind::Hasher, &map.value);
-            runtime_call(builder, lowering, module, MAP_HASH, &[value, values])
+            runtime_call(builder, module, MAP_HASH, &[value, values])
         }
         Plan::AsItsCase | Plan::Option(_) | Plan::Tuple(_) | Plan::List(_) => {
             let call_conv = builder.func.signature.call_conv;
@@ -402,13 +401,7 @@ impl Hashing<'_, '_, '_, '_> {
     fn tagged(&mut self, case: &Case) -> Lowered<ir::Value> {
         let token = token_of(self.builder, self.lowering.declared, self.module, case)?;
         let start = self.builder.ins().iconst(types::I64, HASH_START);
-        Ok(combine(
-            self.builder,
-            self.lowering,
-            self.module,
-            start,
-            token,
-        ))
+        Ok(combine(self.builder, self.module, start, token))
     }
 
     /// `from` with each slot's hash combined in, in order.
@@ -427,7 +420,7 @@ impl Hashing<'_, '_, '_, '_> {
                 .load(types::I64, TRUSTED, value, at(position) as i32);
             let held = out_of_slot(self.builder, held, machine_type(ty)?);
             let one = hash(self.builder, self.lowering, self.module, ty, held)?;
-            hashed = combine(self.builder, self.lowering, self.module, hashed, one);
+            hashed = combine(self.builder, self.module, hashed, one);
         }
         Ok(hashed)
     }
@@ -516,7 +509,7 @@ impl Hashing<'_, '_, '_, '_> {
             .ins()
             .load(types::I64, TRUSTED, value, LIST_LENGTH as i32);
         let start = self.builder.ins().iconst(types::I64, HASH_START);
-        let from = combine(self.builder, self.lowering, self.module, start, length);
+        let from = combine(self.builder, self.module, start, length);
         // Empty, so no element is read.
         if Plan::of(element)? == Plan::Unreached {
             return Ok(from);
@@ -551,7 +544,7 @@ impl Hashing<'_, '_, '_, '_> {
             .load(types::I64, TRUSTED, at, LIST_ELEMENTS as i32);
         let held = out_of_slot(self.builder, held, machine_type(element)?);
         let one = hash(self.builder, self.lowering, self.module, element, held)?;
-        let hashed = combine(self.builder, self.lowering, self.module, hashed, one);
+        let hashed = combine(self.builder, self.module, hashed, one);
         let next = self.builder.ins().iadd_imm_s(index, 1);
         self.builder.ins().jump(head, &[next.into(), hashed.into()]);
 

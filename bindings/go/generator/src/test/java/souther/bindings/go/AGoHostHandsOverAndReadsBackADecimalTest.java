@@ -1,9 +1,7 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -88,9 +86,12 @@ class AGoHostHandsOverAndReadsBackADecimalTest {
             }
             """;
 
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/pricingbinding", PRICING);
+
     @Test
-    void aDecimalIsItsIntegerAndItsScale(@TempDir Path into) throws Exception {
-        String said = GoHost.ran(into, PRICING, "example.com/pricingbinding", HOST);
+    void aDecimalIsItsIntegerAndItsScale() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 taxed: 2159e-2

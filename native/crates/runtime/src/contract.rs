@@ -71,7 +71,7 @@ macro_rules! machine {
 
 machine! {
     u8 => U8, i32 => I32, i64 => I64;
-    Bool(u8), Count(i64), Scope(i64), Comparison(i64), Hash(i64);
+    Bool(u8), Count(i64), Scope(i64), Comparison(i64), Hash(i64), Settled(u8);
     Hasher, Equality,
 }
 
@@ -132,6 +132,7 @@ words! {
     Count => Word::Host(HostWord::Count),
     Scope => Word::Host(HostWord::Scope),
     Comparison => Word::Comparison,
+    Settled => Word::Settled,
     *const u8 => Word::Host(HostWord::Bytes),
     *mut u8 => Word::Memory,
     *const Text => Word::Host(HostWord::String),
@@ -174,6 +175,7 @@ rooms! {
     *mut *mut Text => Word::Host(HostWord::String),
     *mut *mut Decimal => Word::Host(HostWord::Decimal),
     *mut *mut Rational => Word::Rational,
+    *mut Comparison => Word::Comparison,
     *mut *mut Date => Word::Host(HostWord::Date),
     *mut *mut Time => Word::Host(HostWord::Time),
     *mut *mut DateTime => Word::Host(HostWord::DateTime),
@@ -814,7 +816,18 @@ fn functions() -> Vec<(&'static str, Shape)> {
             "souther_rational_compare",
             shape_of(
                 souther_rational_compare
-                    as unsafe extern "C" fn(*const Rational, *const Rational) -> Comparison,
+                    as unsafe extern "C" fn(
+                        *const Rational,
+                        *const Rational,
+                        *mut Comparison,
+                    ) -> Settled,
+            ),
+        ),
+        (
+            "souther_rational_equal",
+            shape_of(
+                souther_rational_equal
+                    as unsafe extern "C" fn(*const Rational, *const Rational) -> Bool,
             ),
         ),
         (
@@ -825,7 +838,7 @@ fn functions() -> Vec<(&'static str, Shape)> {
                         *const Rational,
                         *const Rational,
                         *mut *mut Rational,
-                    ) -> Bool,
+                    ) -> Settled,
             ),
         ),
         (
@@ -836,7 +849,7 @@ fn functions() -> Vec<(&'static str, Shape)> {
                         *const Rational,
                         *const Rational,
                         *mut *mut Rational,
-                    ) -> Bool,
+                    ) -> Settled,
             ),
         ),
         (
@@ -847,7 +860,7 @@ fn functions() -> Vec<(&'static str, Shape)> {
                         *const Rational,
                         *const Rational,
                         *mut *mut Rational,
-                    ) -> Bool,
+                    ) -> Settled,
             ),
         ),
         (
@@ -858,28 +871,28 @@ fn functions() -> Vec<(&'static str, Shape)> {
                         *const Rational,
                         *const Rational,
                         *mut *mut Rational,
-                    ) -> Bool,
+                    ) -> Settled,
             ),
         ),
         (
             "souther_rational_to_whole",
             shape_of(
                 souther_rational_to_whole
-                    as unsafe extern "C" fn(*const Rational, *mut i64) -> Bool,
+                    as unsafe extern "C" fn(*const Rational, *mut i64) -> Settled,
             ),
         ),
         (
             "souther_rational_to_finite_decimal",
             shape_of(
                 souther_rational_to_finite_decimal
-                    as unsafe extern "C" fn(*const Rational, *mut *mut Decimal) -> Bool,
+                    as unsafe extern "C" fn(*const Rational, *mut *mut Decimal) -> Settled,
             ),
         ),
         (
             "souther_rational_to_int",
             shape_of(
                 souther_rational_to_int
-                    as unsafe extern "C" fn(*const Value, *const Rational, *mut i64) -> Bool,
+                    as unsafe extern "C" fn(*const Value, *const Rational, *mut i64) -> Settled,
             ),
         ),
         (
@@ -891,7 +904,7 @@ fn functions() -> Vec<(&'static str, Shape)> {
                         *const Value,
                         *const Rational,
                         *mut *mut Decimal,
-                    ) -> Bool,
+                    ) -> Settled,
             ),
         ),
         (

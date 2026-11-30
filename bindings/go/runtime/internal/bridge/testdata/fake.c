@@ -89,9 +89,15 @@ void souther_surface_fingerprint(uint8_t *out) {
 }
 
 #ifndef NO_DOUBLE
+/* A double past what an int64_t holds is one the library has no room to work out, and it answers
+   RUN_NO_ROOM as a library does, writing nothing and leaving the arena as it was. */
 souther_status fake_double(int64_t x, int64_t *out) {
+    int64_t doubled;
+    if (__builtin_mul_overflow(x, 2, &doubled)) {
+        return 0x7ffffffb;
+    }
     arena++;
-    *out = x * 2;
+    *out = doubled;
     return 0;
 }
 #endif

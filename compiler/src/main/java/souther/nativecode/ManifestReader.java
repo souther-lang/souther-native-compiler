@@ -50,7 +50,7 @@ public final class ManifestReader {
     public static final int VERSION = 16;
 
     /** The ABI generation the functions a manifest names answer to, which this reads. */
-    public static final int ABI = 15;
+    public static final int ABI = 16;
 
     private ManifestReader() {
     }

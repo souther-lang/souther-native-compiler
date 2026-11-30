@@ -14,6 +14,7 @@ import (
 const (
 	answered       Status = 0
 	divisionByZero Status = 4
+	runNoRoom      Status = 0x7ffffffb
 )
 
 func statuses(t *testing.T) statusTable {
@@ -24,6 +25,8 @@ func statuses(t *testing.T) statusTable {
 		"INJECTION_UNBOUND":            0x7ffffffd,
 		"INJECTION_PROTOCOL_VIOLATION": 0x7ffffffe,
 		"HOST_EXCEPTION":               hostException,
+		"RUN_NO_ROOM":                  runNoRoom,
+		"REQUIRED_FORM_HAS_NO_PLACE":   5,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -360,16 +363,35 @@ func TestACallAnswersWhatItsStatusSays(t *testing.T) {
 	})
 }
 
-func TestAStatusAManifestDoesNotNameIsAnAbortWithoutAName(t *testing.T) {
-	lib, _ := libraryOf[tagA](t, 1)
+// A call with no room for its answer is over, and the run it was made in is not: what was made in
+// it before stays, and the next call answers.
+func TestACallWithNoRoomIsNoAbortAndTheNextCallAnswers(t *testing.T) {
+	lib, a := libraryOf[tagA](t, 1)
 	_ = lib.Run(func(r *Run[tagA]) error {
+		made := NewRef(r, a.make())
 		var abort *Abort
-		err := Call(r, func() Status { return 99 })
-		if !errors.As(err, &abort) || abort.Name != "" || abort.Status != 99 {
-			t.Errorf("got %v", err)
+		if err := Call(r, func() Status { return runNoRoom }); !errors.Is(err, ErrRunNoRoom) || errors.As(err, &abort) {
+			t.Errorf("no room: %v", err)
+		}
+		if err := Call(r, func() Status { return answered }); err != nil {
+			t.Errorf("the next call: %v", err)
+		}
+		if _, err := made.In(r); err != nil {
+			t.Errorf("a value made before: %v", err)
 		}
 		return nil
 	})
+}
+
+// A status the manifest does not name is the library breaking its contract, and no Abort.
+func TestAStatusAManifestDoesNotNamePanics(t *testing.T) {
+	s := statuses(t)
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a status the manifest does not name was read as an answer")
+		}
+	}()
+	_ = s.outcome(99, nil)
 }
 
 func TestStatusesNeedTheOnesAHostTellsApart(t *testing.T) {

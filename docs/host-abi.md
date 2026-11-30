@@ -101,8 +101,24 @@ ends without a value answers the reason it ended, one of the numbers the declara
 of the range, `0x7ffffff0` to `0x7fffffff`, is reserved for what is not a reason a Souther
 computation ends: a host's implementation that threw (`HOST_EXCEPTION`), a capability with nothing
 bound (`INJECTION_UNBOUND`), an implementation that answered what it may not
-(`INJECTION_PROTOCOL_VIOLATION`), and a row's stand-in with nothing stated (`FAKE_NO_OUTPUT`). No
+(`INJECTION_PROTOCOL_VIOLATION`), a run with no room for the working width an exact answer is
+worked out at (`RUN_NO_ROOM`), and a row's stand-in with nothing stated (`FAKE_NO_OUTPUT`). No
 language abort is numbered there.
+
+`RUN_NO_ROOM` is the run's own limit and not a reason the language gives: the answer exists, and
+the library had no room to work it out. Ordering two `Rational`s that close, at exponents that far
+apart, is one, and so is an operation the language owes an answer for, a sum of two `Decimal`s say,
+at a scale or an exponent past what the runtime keeps one in. From generation 16 on a library
+answers it where it ended the process before. The call that answered it is over, and nothing else
+is: the scopes open around it stay open, what was made in them is good until they close, and the
+next call is made as any other. What a host's implementation did before it is not undone. A host's
+implementation may not answer it, and one that does has answered what it may not. An arena that
+runs out of memory is not this, and still ends the process.
+
+The manifest names every status a library answers and every outcome a reading comes to, so a host
+reads each as the one it is and nothing by elimination. A number it does not name is the library
+breaking its contract, which the three bindings refuse as that: a status is never taken for a
+language abort for not being one of the others, and an outcome never for text that was not JSON.
 
 ## What a host hands over
 
@@ -119,8 +135,8 @@ a list of a count no list has answers false with nothing written: one below noug
 list holds (`COLLECTION_HOLDS`, the JVM's largest `int`), one no room can be taken for, or one above
 nought with a column that is null. Bytes are read for as many as the count says, where the count is
 above nought; a count above nought with a null address is a datum refused like a count below nought.
-A run that has no room for what it works out itself, as opposed to what a host's count says, ends the
-process. A test hands every function a host calls data it has
+A run that has no room for the working width an exact answer is worked out at answers `RUN_NO_ROOM`;
+one whose arena runs out of memory, as opposed to what a host's count says, ends the process. A test hands every function a host calls data it has
 wrong and fails where one ends the process
 ([`native/crates/runtime/src/contract.rs`](../native/crates/runtime/src/contract.rs)).
 
@@ -176,8 +192,8 @@ spelt apart: `souther<n>`, `<n>` being the ABI generation, then the module as `_
 segment of its dotted name, then `_b_<behavior>`, `_v_<value>`, `_t_<type>`, or `_l_` and the shape
 a list's element crosses in, or `_fn_` and the shape of a function value, and then what is done with
 it. A name is written as it is where it is ASCII letters and digits, with `_` doubled and any other
-character as `_u<hex>_`, its code point. So `shop.quote` is `souther15_m_shop_b_quote` at generation
-15, and a behavior named `数量` is `..._b__u6570__u91cf_`. Inside a name `_` is only ever followed by
+character as `_u<hex>_`, its code point. So `shop.quote` is `souther16_m_shop_b_quote` at generation
+16, and a behavior named `数量` is `..._b__u6570__u91cf_`. Inside a name `_` is only ever followed by
 `_` or `u`, which keeps every spelling readable back to the names it was made from. The functions
 that spell each name are in [`native/crates/abi/src/lib.rs`](../native/crates/abi/src/lib.rs), each
 with what the function it names takes and answers.

@@ -1,9 +1,7 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -119,9 +117,12 @@ class AGoHostHoldsItsImplementationToTheRowsOfABehaviorTest {
             }
             """;
 
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/quotes", SHOP);
+
     @Test
-    void eachRowIsHeldToWhatTheImplementationAnswersByTheLibrary(@TempDir Path into) throws Exception {
-        String said = GoHost.ran(into, SHOP, "example.com/quotes", HOST);
+    void eachRowIsHeldToWhatTheImplementationAnswersByTheLibrary() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 row 0: "a price at the scale it was written" named true

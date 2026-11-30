@@ -1,14 +1,8 @@
 package souther.bindings.rust;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
+import souther.bindings.testkit.HostSuite;
 
-
-
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,15 +52,12 @@ class ARustHostReadsATupleAndAnOptionalAtAnyDepthTest {
             }
             """;
 
-    @Test
-    void aTupleAndAnOptionalAreRustsOwnAtEveryDepth(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), SHAPE);
-        Generated binding = RustHost.generated(library, into.resolve("binding"),
-                "shapes");
+    private static final HostSuite.Scenario SCENARIO =
+            RustHost.HOSTS.scenario(HOST, "shapes", SHAPE);
 
-        String said = RustHost.ran(into, binding, "shapes", HOST,
-                List.of(library.library().toString()));
+    @Test
+    void aTupleAndAnOptionalAreRustsOwnAtEveryDepth() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 pair: (3, true)

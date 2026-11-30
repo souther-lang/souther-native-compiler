@@ -190,7 +190,7 @@ var runtimeFunctions = []string{
 
 // ABIGeneration is the ABI generation this package calls a library as, which [Load] refuses any
 // other of.
-const ABIGeneration uint32 = 15
+const ABIGeneration uint32 = 16
 
 // UnsupportedGeneration is a library file of another ABI generation than [ABIGeneration]: Found is
 // the one it answers to, and nought where it has no query for one, which a library of generation 8
@@ -225,8 +225,8 @@ func Load[B any](path string, spec Spec) (*Library[B], error) {
 	if err != nil {
 		return nil, err
 	}
-	// What a reading came to is told by these two, and any other is that the text was not JSON.
-	for _, name := range []string{"VALUE", "ISSUES"} {
+	// What a reading came to is one of these three, each read as itself.
+	for _, name := range []string{"VALUE", "ISSUES", "MALFORMED"} {
 		if _, ok := spec.Outcomes[name]; !ok {
 			return nil, &UnnamedOutcome{name}
 		}

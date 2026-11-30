@@ -1,5 +1,7 @@
 package souther.bindings.rust;
 
+import souther.bindings.BindingInput;
+import souther.bindings.testkit.HostSuite;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.ManifestReader;
 import souther.nativecode.NativeCompiler;
@@ -14,16 +16,20 @@ import java.util.List;
 import souther.nativecode.Repository;
 
 /**
- * A Rust host of a library a test built, as an application would be one: a crate depending on the
- * binding generated from the library's manifest, with the runtime crate this repository holds
- * patched in for the one a registry would have, built with Cargo and run.
+ * The Rust half of {@link HostSuite}: a host is a module of one crate {@code hosts}, depending on
+ * the bindings generated from the manifests of the libraries its test built, as an application
+ * would depend on them, with the runtime crate this repository holds patched in for the one a
+ * registry would have.
  *
- * <p>What the host prints is what a test compares. What Cargo and rustc say go apart from it, and a
- * run saying anything there fails: a warning in what the binding wrote, or in the host, is a
+ * <p>What a host prints is what a test compares. What Cargo and rustc say go apart from it, and a
+ * build saying anything there fails: a warning in what a binding wrote, or in a host, is a
  * failure, since a binding a host cannot build without warnings is one it builds with
  * {@code -D warnings} at its peril.
+ *
+ * <p>A host that must not build is not one of the program's, which would then not build at all.
+ * A test asks Cargo for it on its own ({@link #refused}), and holds what rustc said.
  */
-final class RustHost {
+final class RustHost extends HostSuite {
 
     /** Where the runtime crate stands. */
     static final Path RUNTIME = Repository.file("bindings", "rust", "runtime").toAbsolutePath();
@@ -35,18 +41,108 @@ final class RustHost {
      * target keeps the dependencies and not the runtime: rust-cache drops a workspace's own crates
      * and whatever else is not one of its dependencies, the hosts among them.
      *
-     * <p>One host at a time, from writing its workspace to the end of its run, since test classes
-     * run at once. Cargo tells crates apart by their path from the workspace's root, and every
-     * workspace here is laid out alike: two hosts built at once are one crate {@code host} and one
-     * generated crate to Cargo, with one fingerprint and one {@code target/debug/host}, and a test
-     * ran or refused what another wrote. Cargo's own lock on the target is held only while it
-     * builds, and not over the run that follows.
+     * <p>Builds into it take no lock of their own. The program is built before any test runs, and
+     * a test runs a copy of it, which no later build writes over. A refused host is a crate
+     * {@code host} in a workspace laid out as every other refused one is, and Cargo tells crates
+     * apart by their path from the workspace's root, so two of them are one crate to Cargo; but
+     * Cargo holds its lock on the target while it builds, which is all a refusal does, and a build
+     * that fails records no fingerprint a later one could take as fresh.
      */
     private static final Path TARGET = RUNTIME.resolve("target");
 
-    private static final Object ONE_AT_A_TIME = new Object();
+    /** The hosts the tests here declare, each built into one program ({@link HostSuite}). */
+    static final RustHost HOSTS = new RustHost();
 
     private RustHost() {
+    }
+
+    @Override
+    protected void generate(BindingInput input, Path into, String name) throws IOException {
+        RustBindings.generate(input, into, name);
+    }
+
+    @Override
+    protected void check(Path root) throws IOException {
+        Generated binding = Generated.of(root);
+        handsOverOnlyWhatItChecks(binding);
+        exposesNoNativeWord(binding);
+        reservesEveryRootName(binding);
+    }
+
+    /**
+     * One workspace of every generated crate and a crate {@code hosts} with a module for each host,
+     * its main moved in and made public, and a main that calls the one {@link HostSuite#SCENARIO}
+     * names. Every generated crate passes Clippy with every warning an error, and the program is
+     * built, at once.
+     */
+    @Override
+    protected Path build(Path into, List<Host> hosts) throws IOException, InterruptedException {
+        Path program = into.resolve("hosts");
+        Files.createDirectories(program.resolve("src"));
+        StringBuilder members = new StringBuilder("\"hosts\"");
+        StringBuilder dependencies = new StringBuilder();
+        StringBuilder modules = new StringBuilder();
+        StringBuilder arms = new StringBuilder();
+        List<String> clippy = new ArrayList<>(List.of("clippy", "--quiet", "--manifest-path",
+                into.resolve("Cargo.toml").toString()));
+        for (Host host : hosts) {
+            for (Written binding : host.bindings()) {
+                members.append(", \"").append(toml(into.relativize(binding.root()))).append("\"");
+                dependencies.append(binding.name()).append(" = { path = \"")
+                        .append(toml(binding.root())).append("\" }\n");
+                clippy.addAll(List.of("-p", binding.name()));
+            }
+            Files.writeString(program.resolve("src").resolve(host.name() + ".rs"), moved(host),
+                    StandardCharsets.UTF_8);
+            modules.append("mod ").append(host.name()).append(";\n");
+            arms.append("        Ok(\"").append(host.name()).append("\") => ")
+                    .append(host.name()).append("::main(),\n");
+        }
+        Files.writeString(into.resolve("Cargo.toml"), """
+                [workspace]
+                resolver = "3"
+                members = [%s]
+
+                [patch.crates-io]
+                souther-binding-runtime = { path = "%s" }
+                """.formatted(members, toml(RUNTIME)), StandardCharsets.UTF_8);
+        Files.writeString(program.resolve("Cargo.toml"), """
+                [package]
+                name = "hosts"
+                version = "0.0.0"
+                edition = "2024"
+                publish = false
+
+                [dependencies]
+                %s""".formatted(dependencies), StandardCharsets.UTF_8);
+        Files.writeString(program.resolve("src").resolve("main.rs"), """
+                %s
+                fn main() {
+                    match std::env::var("%s").as_deref() {
+                %s        named => {
+                            eprintln!("no host is named {named:?}");
+                            std::process::exit(2);
+                        }
+                    }
+                }
+                """.formatted(modules, SCENARIO, arms), StandardCharsets.UTF_8);
+        clippy.addAll(List.of("--", "-D", "warnings"));
+        cargo(clippy);
+        cargo(List.of("build", "--quiet", "--manifest-path", into.resolve("Cargo.toml").toString(),
+                "-p", "hosts"));
+        Path built = into.resolve("hosts.bin");
+        Files.copy(TARGET.resolve("debug").resolve("hosts"), built);
+        return built;
+    }
+
+    /** A host's main as a module of its own named for the host, whose public {@code main} it is. */
+    private static String moved(Host host) {
+        java.util.regex.Matcher main =
+                java.util.regex.Pattern.compile("(?m)^fn main\\(\\) \\{$").matcher(host.main());
+        if (!main.find()) {
+            throw new AssertionError("host " + host.name() + " has no main");
+        }
+        return host.main().substring(0, main.start()) + "pub " + host.main().substring(main.start());
     }
 
     /** The binding of {@code library} generated into {@code into} as the crate {@code crate}. */
@@ -67,59 +163,6 @@ final class RustHost {
         RustBindings.generate(ManifestReader.input(library.manifest(),
                 library.declarations()), into, crate);
         return Generated.of(into);
-    }
-
-    /**
-     * What a host whose {@code main.rs} is {@code main} printed, built beside {@code binding} in
-     * {@code into} and run with {@code arguments}, where the binding passes Clippy with every
-     * warning an error and the host built and ran with nothing said.
-     *
-     * <p>The two are one Cargo workspace, which is where the runtime crate is patched in, so that
-     * Clippy reads what the generator wrote as a crate of the workspace's own: a lint it finds there
-     * is the generator's to answer for, and none is allowed but the ones the crate says it allows.
-     */
-    static String ran(Path into, Generated binding, String crate, String main,
-                      List<String> arguments) throws IOException, InterruptedException {
-        handsOverOnlyWhatItChecks(binding);
-        exposesNoNativeWord(binding);
-        reservesEveryRootName(binding);
-        synchronized (ONE_AT_A_TIME) {
-            workspace(into, binding, crate, main);
-            String manifest = into.resolve("Cargo.toml").toString();
-            cargo(List.of("clippy", "--quiet", "--manifest-path", manifest, "-p", crate, "--",
-                    "-D", "warnings"));
-            List<String> run = new ArrayList<>(List.of("run", "--quiet", "--manifest-path",
-                    manifest, "-p", "host", "--"));
-            run.addAll(arguments);
-            return cargo(run);
-        }
-    }
-
-    /** Writes the workspace of the generated crate and a host whose {@code main.rs} is {@code main}. */
-    private static void workspace(Path into, Generated binding, String crate,
-                                  String main) throws IOException {
-        Path host = into.resolve("host");
-        Files.createDirectories(host.resolve("src"));
-        Files.writeString(into.resolve("Cargo.toml"), """
-                [workspace]
-                resolver = "3"
-                members = ["host", "%s"]
-
-                [patch.crates-io]
-                souther-binding-runtime = { path = "%s" }
-                """.formatted(toml(into.relativize(binding.root())), toml(RUNTIME)),
-                StandardCharsets.UTF_8);
-        Files.writeString(host.resolve("Cargo.toml"), """
-                [package]
-                name = "host"
-                version = "0.0.0"
-                edition = "2024"
-                publish = false
-
-                [dependencies]
-                %s = { path = "%s" }
-                """.formatted(crate, toml(binding.root())), StandardCharsets.UTF_8);
-        Files.writeString(host.resolve("src").resolve("main.rs"), main, StandardCharsets.UTF_8);
     }
 
     /** Where a function of the generated crate starts. */
@@ -231,37 +274,50 @@ final class RustHost {
     }
 
     /**
-     * What rustc said of a host that must not build, built beside {@code binding} the way
-     * {@link #ran} builds one: where it built, the test fails, since what it asserts is that the
-     * crate refuses it.
+     * What rustc said of a host that must not build: a workspace in {@code into} of
+     * {@code binding}, generated there as the crate {@code crate}, and a crate {@code host} whose
+     * {@code main.rs} is {@code main}, built as the program is. Where it built, the test fails,
+     * since what it asserts is that the binding refuses it.
      *
      * @return what Cargo said, for the test to hold to the reason
      */
     static String refused(Path into, Generated binding, String crate, String main)
             throws IOException, InterruptedException {
-        synchronized (ONE_AT_A_TIME) {
-            return refusedAlone(into, binding, crate, main);
-        }
-    }
+        Path host = into.resolve("host");
+        Files.createDirectories(host.resolve("src"));
+        Files.writeString(into.resolve("Cargo.toml"), """
+                [workspace]
+                resolver = "3"
+                members = ["host", "%s"]
 
-    private static String refusedAlone(Path into, Generated binding, String crate, String main)
-            throws IOException, InterruptedException {
-        workspace(into, binding, crate, main);
-        String manifest = into.resolve("Cargo.toml").toString();
+                [patch.crates-io]
+                souther-binding-runtime = { path = "%s" }
+                """.formatted(toml(into.relativize(binding.root())), toml(RUNTIME)),
+                StandardCharsets.UTF_8);
+        Files.writeString(host.resolve("Cargo.toml"), """
+                [package]
+                name = "host"
+                version = "0.0.0"
+                edition = "2024"
+                publish = false
+
+                [dependencies]
+                %s = { path = "%s" }
+                """.formatted(crate, toml(binding.root())), StandardCharsets.UTF_8);
+        Files.writeString(host.resolve("src").resolve("main.rs"), main, StandardCharsets.UTF_8);
         Path said = Files.createTempFile("cargo-", ".said");
         try {
-            ProcessBuilder builder = new ProcessBuilder("cargo", "build", "--quiet",
-                    "--manifest-path", manifest, "-p", "host").redirectError(said.toFile())
-                    .redirectOutput(ProcessBuilder.Redirect.DISCARD);
+            ProcessBuilder builder = new ProcessBuilder("cargo", "check", "--quiet",
+                    "--manifest-path", into.resolve("Cargo.toml").toString(), "-p", "host")
+                    .redirectError(said.toFile()).redirectOutput(ProcessBuilder.Redirect.DISCARD);
             builder.environment().put("CARGO_TARGET_DIR", TARGET.toString());
             builder.environment().remove("RUSTFLAGS");
             builder.environment().put("CARGO_TERM_COLOR", "never");
             int status = builder.start().waitFor();
-            String saidThere = Files.readString(said, StandardCharsets.UTF_8);
             if (status == 0) {
                 throw new AssertionError("a host that must not build built, beside " + binding.root());
             }
-            return saidThere;
+            return Files.readString(said, StandardCharsets.UTF_8);
         } finally {
             Files.deleteIfExists(said);
         }

@@ -198,8 +198,9 @@ const (
 	NotKept
 	// Answered is an answer to a row whose answer is owed, of which nothing is said but what it is.
 	Answered
-	// Ended is a row that ended with no answer: the implementation failed, or the library ended
-	// the computation for a reason of its own, such as a value that holds no invariant of its type.
+	// Ended is a row that ended with no answer: the implementation failed, the library ended the
+	// computation for a reason of its own, such as a value that holds no invariant of its type, or
+	// the library had no room to work the answer out.
 	Ended
 )
 
@@ -254,7 +255,8 @@ func (o RowOutcome) Answer() (string, bool) {
 
 // Err is what a row that ended came to, as a call of the behavior would: a [*HostError] where the
 // implementation returned one, an [*Abort] where the library ended the computation for a reason
-// of its own. It is nil for any other disposition.
+// of its own, and [ErrRunNoRoom] where the library had no room to work the answer out. It is nil
+// for any other disposition.
 func (o RowOutcome) Err() error { return o.err }
 
 // Why is why a row that was not run has nothing to run, empty for any other disposition.

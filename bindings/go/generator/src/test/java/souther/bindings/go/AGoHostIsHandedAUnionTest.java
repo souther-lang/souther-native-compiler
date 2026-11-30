@@ -1,9 +1,7 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -180,9 +178,12 @@ class AGoHostIsHandedAUnionTest {
             }
             """;
 
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/unions", SHOP);
+
     @Test
-    void aUnionIsAnInterfaceOverTheTypesOfItsMembers(@TempDir Path into) throws Exception {
-        String said = GoHost.ran(into, SHOP, "example.com/unions", HOST);
+    void aUnionIsAnInterfaceOverTheTypesOfItsMembers() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 charge 0: owed 1

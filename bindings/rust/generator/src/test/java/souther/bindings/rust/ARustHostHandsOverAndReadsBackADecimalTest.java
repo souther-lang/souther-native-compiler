@@ -1,15 +1,10 @@
 package souther.bindings.rust;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
+import souther.bindings.testkit.HostSuite;
 
 
 
-import java.nio.file.Path;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -78,15 +73,12 @@ class ARustHostHandsOverAndReadsBackADecimalTest {
             }
             """;
 
-    @Test
-    void aDecimalIsItsIntegerAndItsScale(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), PRICING);
-        Generated binding =
-                RustHost.generated(library, into.resolve("binding"), "pricing-binding");
+    private static final HostSuite.Scenario SCENARIO =
+            RustHost.HOSTS.scenario(HOST, "pricing-binding", PRICING);
 
-        String said = RustHost.ran(into, binding, "pricing-binding", HOST,
-                List.of(library.library().toString()));
+    @Test
+    void aDecimalIsItsIntegerAndItsScale() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 taxed: 2159e-2

@@ -319,6 +319,8 @@ mod tests {
         assert_eq!(not.to_string(), "not kept, answering 2");
         let ended = RowOutcome::asserted(Err(Failure::Unbound), 1, WRITTEN, |_| unreachable!());
         assert!(matches!(ended, RowOutcome::Ended(Failure::Unbound)));
+        let no_room = RowOutcome::owed(Err(Failure::RunNoRoom), WRITTEN, |_| unreachable!());
+        assert!(matches!(no_room, RowOutcome::Ended(Failure::RunNoRoom)));
         let owed = RowOutcome::owed(Ok(()), WRITTEN, |_| "5".to_owned());
         assert!(!owed.kept(), "an owed row has no verdict, and is not kept");
         assert_eq!(owed.answer(), Some("5"));

@@ -144,7 +144,7 @@ Its `META-INF/MANIFEST.MF` says which generator it is and what it is compatible 
 ```text
 Souther-Binding-Id: com.acme.kotlin
 Souther-Binding-Api: 3
-Souther-Abi-Generations: 15
+Souther-Abi-Generations: 16
 ```
 
 `Souther-Binding-Id` is the generator, the same across its versions. It is qualified, with at least
@@ -240,6 +240,11 @@ number, and the runtime's functions for each case a union may carry (`Manifest.C
 made only by `Manifest.of`, which holds it to what no part can hold alone: a module says the
 functions for every list and function value it hands across, each the way it crosses, and what
 constructing a behavior requires is closed over the whole.
+
+A generator writes code that reads each status and each outcome as the one the manifest names it,
+and refuses a number it does not name as the library breaking its contract
+([host ABI](host-abi.md)): read by elimination, a status that is no other one is taken for a
+language abort and an outcome for text that was not JSON, which neither is.
 
 Everything a host reaches is a `Manifest.Reach`: `Manifest.Reach.Available` with what reaches it, or
 `Manifest.Reach.Unavailable`, where the model has the thing and a host has no way to it. A generator
