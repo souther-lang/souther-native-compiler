@@ -2765,8 +2765,10 @@ fn machine_type(ty: &Ty) -> Lowered<types::Type> {
 /// A datum holding an address the linker writes is read as a slot, and one placed at any byte
 /// leaves that address unaligned, which a linker warns of and a read that says its address is
 /// aligned does not check. A datum of bytes alone loses nothing by the alignment, so every datum is
-/// laid out here and none says its alignment again (`tests/data_sites.rs`).
+/// laid out here and none says its alignment again: Clippy refuses `DataDescription::new` anywhere
+/// else (`clippy.toml`).
 pub(crate) fn data(bytes: Box<[u8]>) -> DataDescription {
+    #[allow(clippy::disallowed_methods)]
     let mut laid = DataDescription::new();
     laid.define(bytes);
     laid.set_align(SLOT as u64);
