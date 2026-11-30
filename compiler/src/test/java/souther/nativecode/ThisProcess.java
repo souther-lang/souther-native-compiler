@@ -3,6 +3,8 @@ package souther.nativecode;
 import souther.compiler.command.Environment;
 
 import java.io.PrintStream;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * The environment a test runs the command in: this process's, as the build started it, with the
@@ -23,8 +25,15 @@ final class ThisProcess {
 
     /** This process's environment, writing to {@code out} and {@code err}. */
     static Environment writing(PrintStream out, PrintStream err) {
+        return writing(out, err, Map.of());
+    }
+
+    /** The same, with {@code properties} among its properties over what this process says. */
+    static Environment writing(PrintStream out, PrintStream err, Map<String, String> properties) {
         Environment process = Environment.ofThisProcess();
-        return new Environment(process.variables(), process.properties(),
+        Map<String, String> given = new HashMap<>(process.properties());
+        given.putAll(properties);
+        return new Environment(process.variables(), given,
                 process.workingDirectory(), process.in(), out, err, false, process.today());
     }
 }
