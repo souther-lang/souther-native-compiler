@@ -24,7 +24,7 @@ final class NativeLibrary
      * The ABI generation this runtime calls a library as, which a library is asked for before
      * anything else and refused where it answers another ({@see UnsupportedGeneration}).
      */
-    public const ABI_GENERATION = 15;
+    public const ABI_GENERATION = 16;
 
     /** @var array<int, self> by the address of the library's `souther_scope_open` */
     private static array $loaded = [];
@@ -435,7 +435,11 @@ final class NativeLibrary
 
     /**
      * @internal What a status other than `ANSWERED` means, as something to throw: `$kept` is what
-     * an implementation threw in the call that answered it ({@see Session::kept()}).
+     * an implementation threw in the call that answered it ({@see Session::thrown()}).
+     *
+     * Every status not matched here is a language abort, named where the binding names it and
+     * numbered where it does not. `RUN_NO_ROOM` is not one: the library had no room to work the
+     * answer out, and the run it was answered in goes on ({@see RunNoRoom}).
      */
     public function failure(int $status, ?\Throwable $kept = null): \Throwable
     {
@@ -447,6 +451,7 @@ final class NativeLibrary
                 'a behavior the host implements was reached with nothing handed for it'),
             'INJECTION_PROTOCOL_VIOLATION' => new InjectionProtocolViolation(
                 'an implementation answered something other than a value or an exception'),
+            'RUN_NO_ROOM' => new RunNoRoom($status),
             null => new SoutherAbort("status {$status}", $status),
             default => new SoutherAbort($name, $status),
         };

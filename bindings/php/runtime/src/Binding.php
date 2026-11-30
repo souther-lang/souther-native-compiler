@@ -20,7 +20,7 @@ abstract class Binding
      * the ABI generations: every file of a binding reads it before it declares anything, so its
      * name and where it stands are the same in every version.
      */
-    public const PROTOCOL = 15;
+    public const PROTOCOL = 16;
 
     /**
      * What each version of the protocol moved, by its number, oldest first. The versions before the
@@ -87,6 +87,11 @@ abstract class Binding
             . 'instance however it is reached, told apart by the address of its souther_scope_open, '
             . 'and a preloaded one is named by its scope alone; and a binding reads Binding::PROTOCOL '
             . 'before any of its classes is declared or calls the runtime',
+        16 => 'a library of the generation in which a call with no room for the working width an '
+            . 'exact answer is worked out at answers RUN_NO_ROOM and does not end the process, and '
+            . 'of no generation before it; that status is thrown as RunNoRoom, a SoutherFailure and '
+            . 'not a SoutherAbort, and the run it was answered in goes on '
+            . '(NativeLibrary::ABI_GENERATION, NativeLibrary::failure, RunNoRoom)',
     ];
 
     /**
