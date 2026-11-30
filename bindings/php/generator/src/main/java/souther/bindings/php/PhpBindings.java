@@ -1211,7 +1211,7 @@ public final class PhpBindings {
         if (parameters.isEmpty()) {
             return;
         }
-        StringBuilder php = declaredAgainstTheRuntime(namespace);
+        StringBuilder php = header(namespace);
         php.append(doc("", "Implementations of the behaviors `" + module.name() + "` asks a host to"
                 + " implement, handed to a run. Each is called in the innermost run going with what"
                 + " the behavior takes; an exception it throws comes back out of the call into the"
@@ -1230,7 +1230,6 @@ public final class PhpBindings {
                 }
                 """.formatted(String.join("\n", described), String.join(", ", parameters),
                 String.join(", ", entries), bindingClass()));
-        php.append(declaredAgainstTheRuntimeEnds());
         file(namespace, "Injections", php);
     }
 
@@ -1545,7 +1544,7 @@ public final class PhpBindings {
                         .append(bindOf(key)).append(", ").append(requires).append("],\n");
             }
         }
-        StringBuilder php = declaredAgainstTheRuntime(root);
+        StringBuilder php = header(root);
         php.append(doc("", "The library this binding was generated for, and the runs a host makes of"
                 + " it."));
         php.append("final class Binding extends \\Souther\\Runtime\\Binding\n{\n");
@@ -1637,7 +1636,6 @@ public final class PhpBindings {
                     }
                 }
                 """.formatted(surface.hex(), DECLARATIONS, DECLARATIONS, slots, functionSlots()));
-        php.append(declaredAgainstTheRuntimeEnds());
         file(root, "Binding", php);
     }
 
@@ -1677,8 +1675,8 @@ public final class PhpBindings {
      * It reads only {@code Binding::PROTOCOL}, the one name of the runtime that is the same in every
      * protocol. It is required and not required once: a file required once counts as included
      * before it runs, so a check that failed would be passed over the next time, by a host that
-     * caught what it threw. It answers true, which a class declared against the runtime is declared
-     * under.
+     * caught what it threw. It answers true, which every class file declares its classes under
+     * ({@link #file}).
      */
     private void protocol() throws IOException {
         String php = """
@@ -1733,34 +1731,11 @@ public final class PhpBindings {
     // Writing.
 
     /**
-     * What every class file of the binding begins with: its namespace, and the runtime held to the
-     * protocol the binding was generated for ({@link #PROTOCOL_CHECK}) before anything in the file
-     * is declared or runs.
+     * What every class file of the binding begins with: its namespace. What follows is declared
+     * only once the protocol held, which {@link #file} writes around it.
      */
-    private StringBuilder header(String namespace) {
-        return opening(namespace).append("require ").append(protocolCheck(namespace))
-                .append(";\n\n");
-    }
-
-    /**
-     * As {@link #header}, for a file whose class extends a class of the runtime: the class is
-     * declared inside the condition that the protocol held, and the caller closes the condition
-     * after it ({@link #declaredAgainstTheRuntimeEnds}).
-     *
-     * <p>A class declared at the top of a file whose parent is declared already is bound to it when
-     * the file is compiled, before any statement of the file runs, and a parent of another protocol
-     * is then an error no check in the file reaches. One declared inside a condition is declared
-     * when the condition is reached, which is after the check.
-     */
-    private StringBuilder declaredAgainstTheRuntime(String namespace) {
-        return opening(namespace).append("// Declared only once the protocol held, and not bound to"
-                + " the runtime's class before.\nif (require ").append(protocolCheck(namespace))
-                .append(") {\n\n");
-    }
-
-    /** What closes {@link #declaredAgainstTheRuntime}. */
-    private static String declaredAgainstTheRuntimeEnds() {
-        return "}\n";
+    private static StringBuilder header(String namespace) {
+        return opening(namespace);
     }
 
     private static StringBuilder opening(String namespace) {
@@ -1814,8 +1789,25 @@ public final class PhpBindings {
         return text.replace("\\", "\\\\").replace("'", "\\'");
     }
 
-    /** Writes {@code php} where PSR-4 puts {@code namespace\name} under the root namespace. */
+    /**
+     * Writes {@code php} where PSR-4 puts {@code namespace\name} under the root namespace, with
+     * everything after its {@link #header} declared under the condition that the protocol held
+     * ({@link #PROTOCOL_CHECK}).
+     *
+     * <p>Every class and interface of the binding is declared here, so none is declared before the
+     * runtime is held to the protocol, whatever kind it is. PHP declares a class at the top of a file
+     * when the file is compiled, before any statement in it runs, where it has no parent or its
+     * parent is declared already; a check that threw would then leave the class declared, and the
+     * next reach of it would not autoload, so never check again. A declaration inside a condition is
+     * made when the condition is reached, and is not made where the check threw.
+     */
     private void file(String namespace, String name, CharSequence php) throws IOException {
+        String opening = opening(namespace).toString();
+        if (!php.toString().startsWith(opening)) {
+            throw new IllegalStateException(namespace + "\\" + name + " is not begun by header()");
+        }
+        String declared = opening + "if (require " + protocolCheck(namespace) + ") {\n\n"
+                + php.subSequence(opening.length(), php.length()) + "}\n";
         Path directory = into;
         if (!namespace.equals(root)) {
             for (String part : namespace.substring(root.length() + 1).split("\\\\")) {
@@ -1824,6 +1816,6 @@ public final class PhpBindings {
         }
         Files.createDirectories(directory);
         Path at = directory.resolve(name + ".php");
-        Files.writeString(at, php, StandardCharsets.UTF_8);
+        Files.writeString(at, declared, StandardCharsets.UTF_8);
     }
 }

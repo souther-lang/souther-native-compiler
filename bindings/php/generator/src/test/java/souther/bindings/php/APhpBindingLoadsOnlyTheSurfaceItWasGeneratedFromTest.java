@@ -214,10 +214,12 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
 
     /**
      * A runtime of another protocol is refused before anything of the binding is declared or calls
-     * it, whichever of the binding's classes is reached first, and with the runtime's own class
-     * declared already, where a class of the binding declared at the top of its file would be
-     * bound to it while the file is compiled. The runtime here is the one class every protocol
-     * keeps, of another version, with a method its binding implements changed.
+     * it, whichever of the binding's classes is reached first: one extending a runtime class, with
+     * the runtime's own class declared already, and ones with no parent, which PHP would declare
+     * when their file is compiled. Refused, the class is not declared, so reaching it again is
+     * refused again, and a host that caught the first refusal has no class to call the runtime
+     * through. The runtime here is the one class every protocol keeps, of another version, with a
+     * method its binding implements changed.
      */
     @Test
     void aRuntimeOfAnotherProtocolIsRefusedBeforeAnythingIsDeclaredAgainstIt(@TempDir Path into)
@@ -237,20 +239,25 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
         Path host = into.resolve("host.php");
         Files.writeString(host, "<?php\nrequire '" + stub + "';\nrequire '"
                 + pair.cash().root().resolve("autoload.php") + "';\n" + """
-                foreach (['\\CashFirst\\Binding', '\\CashFirst\\Pay\\Payment'] as $class) {
+                $classes = ['CashFirst\\Binding', 'CashFirst\\Pay\\Payment',
+                    'CashFirst\\Pay\\Behaviors'];
+                foreach ([...$classes, ...$classes] as $class) {
                     try {
                         class_exists($class);
-                        echo "declared\\n";
+                        echo "{$class}: declared\\n";
                     } catch (\\LogicException $refused) {
-                        echo $refused->getMessage(), "\\n";
+                        echo "{$class}: ", class_exists($class, false) ? 'declared' : 'refused',
+                            ", ", $refused->getMessage(), "\\n";
                     }
                 }
                 """, StandardCharsets.UTF_8);
 
-        String refused = "this binding was generated for version " + PhpBindings.RUNTIME_PROTOCOL
-                + " of what it calls of souther-lang/php-runtime, and the runtime installed is"
-                + " version 14\n";
-        assertThat(Php.ran(List.of(host.toString()))).isEqualTo(refused + refused);
+        String refused = "refused, this binding was generated for version "
+                + PhpBindings.RUNTIME_PROTOCOL + " of what it calls of souther-lang/php-runtime,"
+                + " and the runtime installed is version 14\n";
+        String each = "CashFirst\\Binding: " + refused + "CashFirst\\Pay\\Payment: " + refused
+                + "CashFirst\\Pay\\Behaviors: " + refused;
+        assertThat(Php.ran(List.of(host.toString()))).isEqualTo(each + each);
     }
 
     /**
