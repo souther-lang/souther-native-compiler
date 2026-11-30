@@ -437,14 +437,23 @@ final class NativeLibrary
      * @internal What a status other than `ANSWERED` means, as something to throw: `$kept` is what
      * an implementation threw in the call that answered it ({@see Session::thrown()}).
      *
-     * Every status not matched here is a language abort, named where the binding names it and
-     * numbered where it does not. `RUN_NO_ROOM` is not one: the library had no room to work the
-     * answer out, and the run it was answered in goes on ({@see RunNoRoom}).
+     * The binding was generated from the manifest the library was linked beside, which the surface
+     * it is held to at loading says, and that manifest names every status the library answers:
+     * `ANSWERED`, every language abort, the host's statuses and `RUN_NO_ROOM`. Every named status
+     * not matched here is a language abort, a `SoutherAbort` naming it. `RUN_NO_ROOM` is not one:
+     * the library had no room to work the answer out, and the run it was answered in goes on
+     * ({@see RunNoRoom}).
+     *
+     * @throws \LogicException where `$status` is one the binding does not name, which is the
+     *         library answering what its manifest does not say it answers, or is `ANSWERED`, which
+     *         is no failure
      */
     public function failure(int $status, ?\Throwable $kept = null): \Throwable
     {
-        $name = $this->named[$status] ?? null;
+        $name = $this->named[$status] ?? throw new \LogicException(
+            "the library answered a status {$status} its binding does not name");
         return match ($name) {
+            'ANSWERED' => throw new \LogicException('a status that answered was read as a failure'),
             'HOST_EXCEPTION' => $kept
                 ?? new InjectionProtocolViolation('an implementation answered that it threw, and nothing was kept'),
             'INJECTION_UNBOUND' => new UnboundInjection(
@@ -452,7 +461,6 @@ final class NativeLibrary
             'INJECTION_PROTOCOL_VIOLATION' => new InjectionProtocolViolation(
                 'an implementation answered something other than a value or an exception'),
             'RUN_NO_ROOM' => new RunNoRoom($status),
-            null => new SoutherAbort("status {$status}", $status),
             default => new SoutherAbort($name, $status),
         };
     }

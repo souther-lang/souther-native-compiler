@@ -241,6 +241,11 @@ made only by `Manifest.of`, which holds it to what no part can hold alone: a mod
 functions for every list and function value it hands across, each the way it crosses, and what
 constructing a behavior requires is closed over the whole.
 
+A generator writes code that reads each status and each outcome as the one the manifest names it,
+and refuses a number it does not name as the library breaking its contract
+([host ABI](host-abi.md)): read by elimination, a status that is no other one is taken for a
+language abort and an outcome for text that was not JSON, which neither is.
+
 Everything a host reaches is a `Manifest.Reach`: `Manifest.Reach.Available` with what reaches it, or
 `Manifest.Reach.Unavailable`, where the model has the thing and a host has no way to it. A generator
 writes nothing for what is unavailable, and says nothing where it is missing.

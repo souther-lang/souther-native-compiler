@@ -202,7 +202,10 @@ A construction that does not hold its type's invariants is an `Err` with the iss
 pattern, and `invariant_violation` naming the `module`, the `type` and the `clause` for one no
 constraint states. A reading answers the issues the library found, their codes being Raoh's already,
 or `invalid_format` where the text is not JSON. A Souther computation that ends without a value
-throws `SoutherAbort`, naming the status. A call the library had no room to answer, where the
+throws `SoutherAbort`, naming the status. The binding is generated from the manifest the library
+was linked beside, which names every status the library answers, so a status the binding does not
+name is the library breaking that contract and not an abort: the runtime throws a `\LogicException`
+for it, as it does for an outcome of a reading the binding does not name. A call the library had no room to answer, where the
 working width an exact answer is worked out at is past what it keeps one in, throws `RunNoRoom`
 instead: that is the library's limit and not an abort the language gives a reason for, and the run
 the call was made in goes on, its values good and its next call made as any other. What the

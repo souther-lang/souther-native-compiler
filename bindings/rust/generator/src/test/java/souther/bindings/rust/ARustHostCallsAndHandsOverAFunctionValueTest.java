@@ -47,7 +47,7 @@ class ARustHostCallsAndHandsOverAFunctionValueTest {
                             other => println!("failed: {:?}", other.map(|_| ())),
                         }
                         match m::overflow(run).unwrap().call(run, 1) {
-                            Err(Failure::Abort(abort)) => println!("overflow: {}", abort.name().unwrap()),
+                            Err(Failure::Abort(abort)) => println!("overflow: {}", abort.name()),
                             other => println!("overflow: {:?}", other.map(|_| ())),
                         }
                         println!("pairing: {:?}", m::pairing(run).unwrap().call(run, -4).unwrap());

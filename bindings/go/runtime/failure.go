@@ -94,14 +94,12 @@ func (s statusTable) status(name string) (Status, bool) {
 // Abort is a computation that ended without an answer, for the reason the library numbers.
 type Abort struct {
 	Status Status
-	// Name is what the manifest calls the status, empty where it names none.
+	// Name is what the manifest calls the status. The manifest names every status the library
+	// answers, so every Abort has one.
 	Name string
 }
 
 func (e *Abort) Error() string {
-	if e.Name == "" {
-		return fmt.Sprintf("the library aborted the call with status %d", e.Status)
-	}
 	return fmt.Sprintf("the library aborted the call: %s (%d)", e.Name, e.Status)
 }
 
@@ -152,8 +150,13 @@ type caught struct {
 	err      error
 }
 
-// answered is what a call that answered status comes to, where a host implementation it called
+// outcome is what a call that answered status comes to, where a host implementation it called
 // back left caught: a panic raised again, and a failure answered, whatever the status.
+//
+// Each status is read as what the manifest names it, and none by elimination. The manifest names
+// every status the library answers, which its ABI generation and surface fingerprint hold it to,
+// so a status it does not name is the library breaking its contract and not a computation the
+// language ended, and it panics.
 func (s statusTable) outcome(status Status, c *caught) error {
 	if c != nil {
 		if c.panicked {
@@ -175,7 +178,11 @@ func (s statusTable) outcome(status Status, c *caught) error {
 	case s.runNoRoom:
 		return ErrRunNoRoom
 	}
-	return &Abort{Status: status, Name: s.names[status]}
+	name, ok := s.names[status]
+	if !ok {
+		panic(fmt.Sprintf("souther: the library answered a status %d its manifest does not name", status))
+	}
+	return &Abort{Status: status, Name: name}
 }
 
 // Misuse is a program that uses a run in a way Rust's types do not let it: a value after its run

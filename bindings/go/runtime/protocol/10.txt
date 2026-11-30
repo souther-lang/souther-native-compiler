@@ -252,7 +252,8 @@ TYPES
 
 type Abort struct {
 	Status Status
-	// Name is what the manifest calls the status, empty where it names none.
+	// Name is what the manifest calls the status. The manifest names every status the library
+	// answers, so every Abort has one.
 	Name string
 }
     Abort is a computation that ended without an answer, for the reason the

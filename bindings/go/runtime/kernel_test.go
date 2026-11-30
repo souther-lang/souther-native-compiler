@@ -382,16 +382,15 @@ func TestACallWithNoRoomIsNoAbortAndTheNextCallAnswers(t *testing.T) {
 	})
 }
 
-func TestAStatusAManifestDoesNotNameIsAnAbortWithoutAName(t *testing.T) {
-	lib, _ := libraryOf[tagA](t, 1)
-	_ = lib.Run(func(r *Run[tagA]) error {
-		var abort *Abort
-		err := Call(r, func() Status { return 99 })
-		if !errors.As(err, &abort) || abort.Name != "" || abort.Status != 99 {
-			t.Errorf("got %v", err)
+// A status the manifest does not name is the library breaking its contract, and no Abort.
+func TestAStatusAManifestDoesNotNamePanics(t *testing.T) {
+	s := statuses(t)
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a status the manifest does not name was read as an answer")
 		}
-		return nil
-	})
+	}()
+	_ = s.outcome(99, nil)
 }
 
 func TestStatusesNeedTheOnesAHostTellsApart(t *testing.T) {

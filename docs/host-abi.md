@@ -115,6 +115,11 @@ next call is made as any other. What a host's implementation did before it is no
 implementation may not answer it, and one that does has answered what it may not. An arena that
 runs out of memory is not this, and still ends the process.
 
+The manifest names every status a library answers and every outcome a reading comes to, so a host
+reads each as the one it is and nothing by elimination. A number it does not name is the library
+breaking its contract, which the three bindings refuse as that: a status is never taken for a
+language abort for not being one of the others, and an outcome never for text that was not JSON.
+
 ## What a host hands over
 
 Every word a function takes is either a datum or a handle, and the record says which of the two each

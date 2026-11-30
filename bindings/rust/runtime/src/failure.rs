@@ -18,15 +18,22 @@ pub struct Statuses {
     protocol_violation: Status,
     host_exception: Status,
     run_no_room: Status,
+    no_place: Status,
     named: &'static [(&'static str, Status)],
 }
 
 impl Statuses {
     /// The statuses `named` names, as a manifest says them.
     ///
+    /// A manifest of this ABI generation names every status the library can answer: `ANSWERED`,
+    /// every abort the language gives a reason for, the host statuses and `RUN_NO_ROOM`. The ones
+    /// a host tells apart, and `REQUIRED_FORM_HAS_NO_PLACE`, which this crate answers itself where
+    /// text it hands over has no place as a `String`, are asked for here, so a table that lacks
+    /// one is refused where the library is loaded and never met in a call.
+    ///
     /// # Errors
     ///
-    /// [`UnnamedStatus`] where one a host has to tell apart is not among them.
+    /// [`UnnamedStatus`] where one of those is not among them.
     pub fn new(named: &'static [(&'static str, Status)]) -> Result<Self, UnnamedStatus> {
         let of = |name: &'static str| {
             named
@@ -41,6 +48,7 @@ impl Statuses {
             protocol_violation: of("INJECTION_PROTOCOL_VIOLATION")?,
             host_exception: of("HOST_EXCEPTION")?,
             run_no_room: of("RUN_NO_ROOM")?,
+            no_place: of("REQUIRED_FORM_HAS_NO_PLACE")?,
             named,
         })
     }
@@ -54,23 +62,11 @@ impl Statuses {
     /// text a host hands it has no place as a `String` (spec §what-a-string-holds) — what
     /// `souther_string_of_utf8` and `Words::string` answer `false`/`Err` for, in place of a raw
     /// status number that call site would otherwise have to name by hand.
-    ///
-    /// # Errors
-    ///
-    /// [`UnnamedStatus`] where the library's manifest does not name it. Every library a host asks
-    /// to build a `String` from bytes has to; where it does not, that is itself a manifest that
-    /// does not match what this binding calls, the same as any other [`UnnamedStatus`].
-    pub fn no_place(&self) -> Result<Failure, UnnamedStatus> {
-        self.named
-            .iter()
-            .find(|(name, _)| *name == "REQUIRED_FORM_HAS_NO_PLACE")
-            .map(|&(name, status)| {
-                Failure::Abort(Abort {
-                    status,
-                    name: Some(name),
-                })
-            })
-            .ok_or(UnnamedStatus("REQUIRED_FORM_HAS_NO_PLACE"))
+    pub fn no_place(&self) -> Failure {
+        Failure::Abort(Abort {
+            status: self.no_place,
+            name: "REQUIRED_FORM_HAS_NO_PLACE",
+        })
     }
 
     /// What a host implementation that answered answers the library.
@@ -93,6 +89,13 @@ impl Statuses {
     /// `Failure::Abort` needs the same shape a direct call into the library would answer for the
     /// same reason. A `caught` that does not downcast to `CallbackFailure` at all — anything not
     /// produced through this generated shape — answers `Failure::Host` unchanged, as before.
+    ///
+    /// # Panics
+    ///
+    /// Where `status` is one the manifest does not name. The manifest names every status the
+    /// library can answer, and the surface it was linked beside is the one the binding was
+    /// generated from, so a status it does not name is the library answering what it says it
+    /// never does, and not a reason a computation ended.
     pub(crate) fn answered(&self, status: Status, caught: Option<Caught>) -> Result<(), Failure> {
         if let Some(caught) = caught {
             return Err(match caught.raised().downcast::<CallbackFailure>() {
@@ -109,14 +112,17 @@ impl Statuses {
             it if it == self.protocol_violation => Err(Failure::ProtocolViolation),
             it if it == self.unbound => Err(Failure::Unbound),
             it if it == self.run_no_room => Err(Failure::RunNoRoom),
-            it => Err(Failure::Abort(Abort {
-                status: it,
-                name: self
+            it => {
+                let name = self
                     .named
                     .iter()
                     .find(|(_, status)| *status == it)
-                    .map(|(name, _)| *name),
-            })),
+                    .map(|(name, _)| *name)
+                    .unwrap_or_else(|| {
+                        panic!("the library answered a status {it} its manifest does not name")
+                    });
+                Err(Failure::Abort(Abort { status: it, name }))
+            }
         }
     }
 }
@@ -248,7 +254,7 @@ pub fn crossing(f: impl FnOnce() -> Result<(), Failure>) -> Result<(), HostError
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Abort {
     status: Status,
-    name: Option<&'static str>,
+    name: &'static str,
 }
 
 impl Abort {
@@ -257,19 +263,16 @@ impl Abort {
         self.status
     }
 
-    /// What the library calls it (`INVARIANT_NOT_HELD`, `DIVISION_BY_ZERO`, ...), where it names
-    /// it.
-    pub fn name(&self) -> Option<&'static str> {
+    /// What the library calls it (`INVARIANT_NOT_HELD`, `DIVISION_BY_ZERO`, ...): the manifest
+    /// names every status, so every `Abort` has a name.
+    pub fn name(&self) -> &'static str {
         self.name
     }
 }
 
 impl fmt::Display for Abort {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.name {
-            Some(name) => write!(f, "the computation ended with {name}"),
-            None => write!(f, "the computation ended with status {}", self.status),
-        }
+        write!(f, "the computation ended with {}", self.name)
     }
 }
 
@@ -289,14 +292,6 @@ mod tests {
         ("INJECTION_PROTOCOL_VIOLATION", 2),
         ("HOST_EXCEPTION", 3),
         ("RUN_NO_ROOM", 4),
-    ];
-
-    const WITH_NO_PLACE: &[(&str, Status)] = &[
-        ("ANSWERED", 0),
-        ("INJECTION_UNBOUND", 1),
-        ("INJECTION_PROTOCOL_VIOLATION", 2),
-        ("HOST_EXCEPTION", 3),
-        ("RUN_NO_ROOM", 4),
         ("REQUIRED_FORM_HAS_NO_PLACE", 7),
     ];
 
@@ -305,8 +300,8 @@ mod tests {
     /// without a loaded library.
     #[test]
     fn crossing_boxes_a_raised_failure_as_callback_failure_crossing() {
-        let statuses = Statuses::new(WITH_NO_PLACE).unwrap();
-        let no_place = statuses.no_place().unwrap();
+        let statuses = Statuses::new(BASE).unwrap();
+        let no_place = statuses.no_place();
         let boxed = crossing(|| Err(no_place)).unwrap_err();
         let Ok(callback) = boxed.downcast::<CallbackFailure>() else {
             panic!("crossing boxes what f raises as CallbackFailure");
@@ -314,7 +309,7 @@ mod tests {
         let CallbackFailure::Crossing(Failure::Abort(abort)) = *callback else {
             panic!("expected CallbackFailure::Crossing(Failure::Abort(..))");
         };
-        assert_eq!(abort.name(), Some("REQUIRED_FORM_HAS_NO_PLACE"));
+        assert_eq!(abort.name(), "REQUIRED_FORM_HAS_NO_PLACE");
     }
 
     /// `crossing` answers `Ok(())` unchanged where `f` does.
@@ -329,12 +324,12 @@ mod tests {
     /// (souther-native-compiler#109).
     #[test]
     fn no_place_is_the_manifests_own_status_named() {
-        let statuses = Statuses::new(WITH_NO_PLACE).unwrap();
-        let Failure::Abort(abort) = statuses.no_place().unwrap() else {
+        let statuses = Statuses::new(BASE).unwrap();
+        let Failure::Abort(abort) = statuses.no_place() else {
             panic!("no_place answers an Abort");
         };
         assert_eq!(abort.status(), 7);
-        assert_eq!(abort.name(), Some("REQUIRED_FORM_HAS_NO_PLACE"));
+        assert_eq!(abort.name(), "REQUIRED_FORM_HAS_NO_PLACE");
     }
 
     /// A `Failure` a generated argument or answer conversion raised with `?` inside a host
@@ -346,14 +341,14 @@ mod tests {
     /// here as it would calling directly (souther-native-compiler#109).
     #[test]
     fn a_crossing_failure_caught_across_a_callback_is_unwrapped_and_not_doubly_wrapped() {
-        let statuses = Statuses::new(WITH_NO_PLACE).unwrap();
-        let no_place = statuses.no_place().unwrap();
+        let statuses = Statuses::new(BASE).unwrap();
+        let no_place = statuses.no_place();
         let caught = Caught::Failed(Box::new(CallbackFailure::Crossing(no_place)));
         let answered = statuses.answered(0, Some(caught));
         let Err(Failure::Abort(abort)) = answered else {
             panic!("expected Failure::Abort straight through, got {answered:?}");
         };
-        assert_eq!(abort.name(), Some("REQUIRED_FORM_HAS_NO_PLACE"));
+        assert_eq!(abort.name(), "REQUIRED_FORM_HAS_NO_PLACE");
     }
 
     /// The case a type-based downcast to `Failure` cannot tell apart from the one above: a host
@@ -366,8 +361,8 @@ mod tests {
     /// was boxed, not something inferred from the payload afterward (souther-native-compiler#109).
     #[test]
     fn a_hosts_own_failure_shaped_error_still_answers_failure_host() {
-        let statuses = Statuses::new(WITH_NO_PLACE).unwrap();
-        let no_place = statuses.no_place().unwrap();
+        let statuses = Statuses::new(BASE).unwrap();
+        let no_place = statuses.no_place();
         let caught = Caught::Failed(Box::new(CallbackFailure::Host(Box::new(no_place))));
         let answered = statuses.answered(0, Some(caught));
         let Err(Failure::Host(host)) = answered else {
@@ -400,8 +395,8 @@ mod tests {
     }
 
     /// `RUN_NO_ROOM` is read by the manifest's own number and answers `Failure::RunNoRoom`, not an
-    /// `Abort` of an unnamed status; a manifest that does not name it is not one of a library of
-    /// this generation, and is refused as `UnnamedStatus`.
+    /// `Abort`; a manifest that does not name it is not one of a library of this generation, and is
+    /// refused as `UnnamedStatus`.
     #[test]
     fn run_no_room_is_the_manifests_own_status_and_is_not_an_abort() {
         let statuses = Statuses::new(BASE).unwrap();
@@ -415,17 +410,29 @@ mod tests {
         );
     }
 
-    /// A manifest that never names `REQUIRED_FORM_HAS_NO_PLACE` — a library built before
-    /// souther-native-compiler#109, or one that never builds a `String` from a host's bytes —
-    /// answers `UnnamedStatus` rather than a wrong `Abort`: `Words::string` (native.rs) turns this
-    /// into `Failure::ProtocolViolation` rather than propagating a status-table lookup error where
-    /// its own callers expect a `Failure`.
+    /// A table that does not name `REQUIRED_FORM_HAS_NO_PLACE` is not a manifest of this
+    /// generation, which names every abort the language gives, and is refused where it is read
+    /// rather than where a `String` is first found to have no place.
     #[test]
-    fn no_place_is_unnamed_where_the_manifest_does_not_name_it() {
+    fn a_table_without_no_place_is_refused() {
+        assert_eq!(
+            Statuses::new(&BASE[..5]).err(),
+            Some(UnnamedStatus("REQUIRED_FORM_HAS_NO_PLACE"))
+        );
+    }
+
+    /// A status the manifest does not name is the library breaking its manifest, and `answered`
+    /// panics on it rather than taking it for an `Abort` it cannot name.
+    #[test]
+    fn a_status_the_manifest_does_not_name_panics() {
         let statuses = Statuses::new(BASE).unwrap();
-        let Err(unnamed) = statuses.no_place() else {
-            panic!("no_place answers UnnamedStatus where the manifest never names it");
+        let answered = std::panic::catch_unwind(|| statuses.answered(77, None));
+        let Err(raised) = answered else {
+            panic!("answered {answered:?}");
         };
-        assert_eq!(unnamed, UnnamedStatus("REQUIRED_FORM_HAS_NO_PLACE"));
+        assert_eq!(
+            raised.downcast_ref::<String>().map(String::as_str),
+            Some("the library answered a status 77 its manifest does not name")
+        );
     }
 }

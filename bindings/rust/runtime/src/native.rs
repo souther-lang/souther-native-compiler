@@ -248,7 +248,8 @@ pub enum LoadError {
         expected: [u8; SURFACE_LENGTH],
         found: [u8; SURFACE_LENGTH],
     },
-    /// The binding names no status a host has to tell apart.
+    /// The binding names no status a host has to tell apart, or no `REQUIRED_FORM_HAS_NO_PLACE`,
+    /// which this crate answers where text it hands over has no place as a `String`.
     Status(UnnamedStatus),
     /// The binding names no outcome a reading comes to.
     Outcome(&'static str),
@@ -483,12 +484,7 @@ impl Words {
         if admitted != 0 {
             Ok(word)
         } else {
-            Err(run
-                .library()
-                .runtime()
-                .statuses()
-                .no_place()
-                .unwrap_or(Failure::ProtocolViolation))
+            Err(run.library().runtime().statuses().no_place())
         }
     }
 
