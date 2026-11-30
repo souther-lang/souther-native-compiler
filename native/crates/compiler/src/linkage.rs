@@ -44,8 +44,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::index;
 use crate::transport::{
-    AlternativesForm, Answers, BoundaryOutput, Case, Copied, CopiedKind, Declaration, DeclaredBy,
-    Holds, Program, Target, Ty,
+    AlternativesForm, BoundaryOutput, Case, Copied, CopiedKind, Declaration, DeclaredBy, Holds,
+    Program, Supply, Target, Ty,
 };
 
 /// A declaration one object reaches in another: what a record is of.
@@ -96,7 +96,49 @@ impl Reached {
 }
 
 /// What a record says under each label. Compared as a whole and shown label by label.
-pub(crate) type Facts = BTreeMap<String, String>;
+pub(crate) type Facts = BTreeMap<String, Fact>;
+
+/// One thing a record says: what it is, which two records are compared by, and how a refusal
+/// shows it, which they are never compared by.
+///
+/// Apart because the two ask different things of a representation. What a fact is has to be
+/// written alike exactly when it is alike, and what is written for a reader is chosen for the
+/// reader: a type spelt as a source spells it, a list joined with commas. One string serving both
+/// held two values alike wherever their parts' spellings ran into each other. So what a fact is
+/// is the value as the transport writes it, which reads back as the value and so writes no two
+/// values alike, or a word of a closed vocabulary.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Fact {
+    pub is: serde_json::Value,
+    pub shown: String,
+}
+
+impl PartialEq for Fact {
+    fn eq(&self, other: &Fact) -> bool {
+        self.is == other.is
+    }
+}
+
+impl Eq for Fact {}
+
+impl Fact {
+    /// A word of a closed vocabulary, which is what it is and how it is shown at once.
+    fn word(word: &str) -> Fact {
+        Fact {
+            is: serde_json::Value::String(word.to_string()),
+            shown: word.to_string(),
+        }
+    }
+
+    /// `value` as the transport writes it, shown as `shown`.
+    fn of(value: &impl Serialize, shown: String) -> Fact {
+        Fact {
+            is: serde_json::to_value(value).expect("a transport value is JSON"),
+            shown,
+        }
+    }
+}
 
 /// What one object offers and assumed, declaration by declaration.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -240,8 +282,9 @@ impl Contract {
                 index::unique(&mut provides, copy_of(offer), copy(offer));
             }
             for made in &module.copies.requires {
-                // Two modules of this object copying one declaration copied it alike, which the
-                // document was held to when it was read.
+                // A copy of a module this object holds is of it as it offers it, and one of another
+                // build's that two modules made is one copy: both held when the document was read
+                // (`Coherent`), so neither is a statement left unheld by being passed over here.
                 if !modules.contains(&made.module) && !requires.contains_key(&copy_of(made)) {
                     index::unique(&mut requires, copy_of(made), copy(made));
                 }
@@ -255,43 +298,60 @@ impl Contract {
     }
 }
 
-fn facts<const N: usize>(said: [(&str, String); N]) -> Facts {
+fn facts<const N: usize>(said: [(&str, Fact); N]) -> Facts {
     said.into_iter()
         .map(|(label, fact)| (label.to_string(), fact))
         .collect()
 }
 
-/// What a call into a behavior is generated from.
+/// What a call into a behavior, and a capability of it, is generated from.
 ///
-/// Who supplies its answer and not how a call reaches it: a body, a composition and another
-/// build's implementation are all a Souther object answering, and whether a caller reaches that
-/// through a symbol or a capability is this compiler's to decide from it. The names its parameters
-/// are given are not here: nothing generated elsewhere reads them.
+/// Who supplies its answer and in what form ([`Target::supplied`]), and not how a call reaches it:
+/// a body here and a body another build implements are one supply, and whether a caller reaches it
+/// through a symbol or a capability is this compiler's to decide from that. A body and a composition
+/// are not: a host makes a capability of a body and of no composition. The names its parameters are
+/// given are not here: nothing generated elsewhere reads them.
 fn behavior(target: &Target) -> Facts {
-    let supplied = match target.is {
-        Answers::Body | Answers::Composed | Answers::Elsewhere => "implemented",
-        Answers::Injected => "injected",
-        Answers::Unwritten => "unwritten",
+    let supplied = match target.supplied() {
+        Supply::Body => "a body",
+        Supply::Composition => "a composition",
+        Supply::Host => "a host",
+        Supply::Nobody => "nobody",
     };
     let held = match target.ensures.held_by() {
         Some(Holds::WhoCalls) => "who calls",
         Some(Holds::WhatAnswers) => "what answers",
         None => "nothing",
     };
+    let takes = target.takes();
+    let requires: Vec<(&str, &str)> = target
+        .requirements
+        .iter()
+        .map(|it| (it.module.as_str(), it.name.as_str()))
+        .collect();
     let mut said = facts([
-        ("supplied", supplied.to_string()),
-        ("takes", listed(target.takes().iter().map(written))),
-        ("answers", written(&target.answers())),
-        ("answer held by", held.to_string()),
+        ("supplied", Fact::word(supplied)),
+        ("takes", Fact::of(&takes, listed(takes.iter().map(written)))),
+        (
+            "answers",
+            Fact::of(&target.answers(), written(&target.answers())),
+        ),
+        ("answer held by", Fact::word(held)),
         (
             "requires",
-            listed(target.requirements.iter().map(|it| it.declared())),
+            Fact::of(
+                &requires,
+                listed(target.requirements.iter().map(|it| it.declared())),
+            ),
         ),
     ]);
     if let BoundaryOutput::Cases { cases, form, .. } = &target.output {
         said.extend(facts([
-            ("answers as", listed(cases.iter().map(case))),
-            ("answer's form", alternatives(form)),
+            (
+                "answers as",
+                Fact::of(cases, listed(cases.iter().map(case))),
+            ),
+            ("answer's form", Fact::of(form, alternatives(form))),
         ]));
     }
     said
@@ -305,37 +365,46 @@ fn behavior(target: &Target) -> Facts {
 /// construction elsewhere is answered, and is matched by place.
 fn data(declaration: &Declaration) -> Facts {
     let fields = || {
-        listed(
-            declaration
-                .fields()
-                .iter()
-                .map(|field| format!("{}: {}", field.name, written(&field.codec.ty()))),
+        let laid: Vec<(&str, Ty)> = declaration
+            .fields()
+            .iter()
+            .map(|field| (field.name.as_str(), field.codec.ty()))
+            .collect();
+        Fact::of(
+            &laid,
+            listed(
+                laid.iter()
+                    .map(|(name, ty)| format!("{name}: {}", written(ty))),
+            ),
         )
     };
     let clauses = || {
-        listed(
-            declaration
-                .clause_names()
-                .into_iter()
-                .map(|name| name.unwrap_or("_").to_string()),
+        let names = declaration.clause_names();
+        Fact::of(
+            &names,
+            listed(
+                names
+                    .iter()
+                    .map(|name| name.unwrap_or("an unnamed clause").to_string()),
+            ),
         )
     };
     match declaration {
         Declaration::Product { .. } => facts([
-            ("is", "a product".to_string()),
+            ("is", Fact::word("a product")),
             ("fields", fields()),
             ("clauses", clauses()),
         ]),
         Declaration::Newtype { .. } => facts([
-            ("is", "a newtype".to_string()),
+            ("is", Fact::word("a newtype")),
             ("fields", fields()),
             ("clauses", clauses()),
         ]),
-        Declaration::Unit { .. } => facts([("is", "a unit".to_string())]),
+        Declaration::Unit { .. } => facts([("is", Fact::word("a unit"))]),
         Declaration::Sum { cases, form, .. } => facts([
-            ("is", "a sum".to_string()),
-            ("cases", listed(cases.iter().map(case))),
-            ("form", alternatives(form)),
+            ("is", Fact::word("a sum")),
+            ("cases", Fact::of(cases, listed(cases.iter().map(case)))),
+            ("form", Fact::of(form, alternatives(form))),
         ]),
     }
 }
@@ -351,15 +420,15 @@ fn copy_of(copied: &Copied) -> Reached {
 /// What a copy is, as the checker wrote it.
 fn copy(copied: &Copied) -> Facts {
     facts([
-        ("form", copied.form.clone()),
-        ("content", copied.content.clone()),
+        ("form", Fact::of(&copied.form, copied.form.clone())),
+        ("content", Fact::of(&copied.content, copied.content.clone())),
     ])
 }
 
 /// What a call reading a published value is generated from: the value's entry takes nothing, so
 /// it is what the entry answers.
 fn value(answers: &Ty) -> Facts {
-    facts([("answers", written(answers))])
+    facts([("answers", Fact::of(answers, written(answers)))])
 }
 
 fn listed(each: impl Iterator<Item = String>) -> String {
@@ -383,11 +452,8 @@ fn case(case: &Case) -> String {
     }
 }
 
-/// A type written so that two types are written alike exactly when they are the same type.
-///
-/// Not [`Ty::spelt`], which is written for a reader of a message and writes two tuples of as many
-/// members alike. Every case named, so a type added to the document stops this compiling until it
-/// is written here.
+/// A type as a refusal shows it. What it is is its transport form ([`Fact::of`]); this is for a
+/// reader, and is not [`Ty::spelt`] only because that writes a tuple as the number of its members.
 fn written(ty: &Ty) -> String {
     match ty {
         Ty::Prim { prim } => prim.spelt().to_string(),
@@ -498,14 +564,17 @@ pub(crate) fn agree(objects: &[Linked]) -> Result<()> {
 /// it; any other copy is a closed body or clauses in the checker's own encoding, which says nothing
 /// a reader can hold against a source, so what is said is that the copy is another. The rule the
 /// JVM backend reports a copy by (`CopyAgreement`).
-fn moved_fact(label: &str, was: Option<&String>, is: Option<&String>, record: &Facts) -> String {
+fn moved_fact(label: &str, was: Option<&Fact>, is: Option<&Fact>, record: &Facts) -> String {
     if let (Some(_), Some(_), Some(form)) = (was, is, record.get("form"))
         && label == "content"
-        && form != "constant"
+        && form.shown != "constant"
     {
-        return format!("\n    content: the {form} copied is not the one offered");
+        return format!(
+            "\n    content: the {} copied is not the one offered",
+            form.shown
+        );
     }
-    let shown = |fact: Option<&String>| fact.map_or("nothing", String::as_str).to_string();
+    let shown = |fact: Option<&Fact>| fact.map_or("nothing", |it| it.shown.as_str()).to_string();
     format!(
         "\n    {label}: built against {}, offered {}",
         shown(was),
@@ -537,7 +606,7 @@ mod tests {
     }
 
     fn held(by: &str) -> Facts {
-        facts([("answer held by", by.to_string())])
+        facts([("answer held by", Fact::word(by))])
     }
 
     #[test]
@@ -648,13 +717,13 @@ mod tests {
         };
         let base = contract(
             &["lib.base"],
-            &[(third.clone(), facts([("is", "a unit".to_string())]))],
+            &[(third.clone(), facts([("is", Fact::word("a unit"))]))],
             &[],
         );
         let middle = contract(
             &["lib.lookup"],
             &[],
-            &[(third, facts([("is", "a product".to_string())]))],
+            &[(third, facts([("is", Fact::word("a product"))]))],
         );
         let app = contract(&["app.service"], &[], &[]);
         let refused = agree(&[
@@ -689,7 +758,7 @@ mod tests {
                     module: "app.service".to_string(),
                     name: "limit".to_string(),
                 },
-                facts([("answers", "Int".to_string())]),
+                facts([("answers", Fact::word("Int"))]),
             )],
             &[(lookup(), held("who calls"))],
         );
@@ -938,5 +1007,61 @@ mod tests {
                 .contains("content: the closed helper copied is not the one offered"),
             "{refused}"
         );
+    }
+
+    /// A composition takes no parameter names, which is how a build reaching it tells it from a
+    /// body; a host makes a capability of a body and of no composition, so the two are two supplies.
+    #[test]
+    fn a_body_rebuilt_as_a_composition_is_refused() {
+        let composed = r#"{"module":"lib","name":"lookup","is":"composed","parameters":{"positional":[{"is":"scalar","scalar":"INT"}]},"output":{"is":"scalar","scalar":"INT"},"ensures":{"at":"none"},"requirements":[]}"#;
+        let lib = projected("lib", "", composed, NO_COPIES);
+        let app = projected(
+            "app",
+            "",
+            &lookup_target("elsewhere", "n", r#"{"at":"none"}"#),
+            NO_COPIES,
+        );
+        let refused = holding(lib, app).expect_err("a capability of a body was assumed");
+        assert!(
+            refused
+                .to_string()
+                .contains("supplied: built against a body, offered a composition"),
+            "{refused}"
+        );
+    }
+
+    /// Two forms whose parts, joined for a reader, read alike, are two forms.
+    #[test]
+    fn what_a_fact_is_is_not_how_it_is_shown() {
+        let one = AlternativesForm::Discriminated {
+            tag: "a".to_string(),
+            contents: "b, contents under c".to_string(),
+        };
+        let two = AlternativesForm::Discriminated {
+            tag: "a, contents under b".to_string(),
+            contents: "c".to_string(),
+        };
+        assert_eq!(alternatives(&one), alternatives(&two));
+        assert_ne!(
+            Fact::of(&one, alternatives(&one)),
+            Fact::of(&two, alternatives(&two))
+        );
+    }
+
+    /// What a type is reads back as the type, so no two types are written alike.
+    #[test]
+    fn every_kind_of_type_reads_back_from_what_it_is() {
+        let types = r#"[{"prim":"INT"},{"ref":{"is":"declared","declared":"m.A"}},
+            {"ref":{"is":"language","case":"SOME"}},{"union":[{"is":"primitive","prim":"INT"},{"is":"declared","declared":"m.A"}]},
+            {"option":{"prim":"STRING"}},{"tuple":[{"prim":"INT"},{"prim":"BOOL"}]},
+            {"fn":{"takes":[{"prim":"INT"}],"answers":{"prim":"INT"}}},{"list":{"prim":"INT"}},
+            {"set":{"prim":"INT"}},{"map":{"key":{"prim":"STRING"},"value":{"prim":"INT"}}},
+            {"var":0},{"nothing":{}},{"never":{}}]"#;
+        let read: Vec<Ty> = serde_json::from_str(types).expect("every kind of type");
+        for ty in &read {
+            let is = Fact::of(ty, written(ty)).is;
+            let back: Ty = serde_json::from_value(is).expect("what a type is reads back");
+            assert_eq!(&back, ty);
+        }
     }
 }

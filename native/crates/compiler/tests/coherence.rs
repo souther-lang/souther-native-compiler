@@ -3746,3 +3746,42 @@ fn a_module_copying_its_own_declaration_is_refused() {
         "{refused}"
     );
 }
+
+#[test]
+fn a_copy_of_a_module_of_the_document_otherwise_than_it_offers_is_refused() {
+    let refused = object_for(&copying(
+        &copies(&[constant("a", "k", "100")], &[]),
+        &copies(&[], &[constant("a", "k", "50")]),
+    ))
+    .expect_err("b copied a.k otherwise than a offers it");
+    assert!(
+        refused
+            .to_string()
+            .contains("the value a.k is copied otherwise than a offers it"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_copy_of_a_module_of_the_document_that_offers_nothing_of_it_is_refused() {
+    let refused = object_for(&copying(
+        &copies(&[], &[]),
+        &copies(&[], &[constant("a", "k", "50")]),
+    ))
+    .expect_err("a offers nothing of a.k");
+    assert!(
+        refused
+            .to_string()
+            .contains("the value a.k is copied, and a offers nothing of it to be copied"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_copy_of_a_module_of_the_document_as_it_offers_it_is_read() {
+    object_for(&copying(
+        &copies(&[constant("a", "k", "100")], &[]),
+        &copies(&[], &[constant("a", "k", "100")]),
+    ))
+    .expect("b copied a.k as a offers it");
+}

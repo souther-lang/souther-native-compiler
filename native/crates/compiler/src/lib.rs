@@ -459,8 +459,8 @@ fn build(
     // holds, which `Carried::read` held it to.
     let mut modules: BTreeMap<String, manifest::Module> = BTreeMap::new();
     for (_, carried) in &carried {
-        for module in &carried.modules {
-            index::unique(&mut modules, module.name.clone(), module.clone());
+        for (name, module) in &carried.modules {
+            index::unique(&mut modules, name.clone(), module.clone());
         }
     }
     let manifest = interface::manifest_of(modules.into_values().collect())?;

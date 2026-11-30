@@ -346,13 +346,14 @@ this build's object was built against another form of the behavior lib.lookup.lo
 ```
 
 What is recorded of a declaration is what another object's code is generated from. For a behavior:
-whether a Souther object or a host supplies its answer, the types it takes and answers, which side
-of a call holds its answer to its `ensures`, and what constructing it requires, in order. For a type:
-whether it is a product, a newtype, a unit or a sum, its fields' names and types in the order they
-are laid out, the names of its clauses in the order they run, and a sum's cases and the form it is
-written in. For a published value: what it answers. A body, a clause's condition and a parameter's
-name are not recorded, since nothing generated elsewhere reads them, and changing one does not ask
-the builds reaching it to be rebuilt. The JVM backend draws the same line (`LinkageAgreement`).
+who supplies its answer and in what form (a body, a composition, a host), since a host makes a
+capability of a body and of no composition, the types it takes and answers, which side of a call
+holds its answer to its `ensures`, and what constructing it requires, in order. For a type: whether
+it is a product, a newtype, a unit or a sum, its fields' names and types in the order they are laid
+out, the names of its clauses in the order they run, and a sum's cases and the form it is written
+in. For a published value: what it answers. A body, a clause's condition and a parameter's name are
+not recorded, since nothing generated elsewhere reads them, and changing one does not ask the builds
+reaching it to be rebuilt. The JVM backend draws the same line (`LinkageAgreement`).
 
 What a body copied of another build's declarations is held too: a constant folded in, a helper
 inlined, the clauses of a type spread into one of this build's. The checker makes those copies

@@ -710,7 +710,7 @@ impl Surface {
             object: manifest::OBJECT,
             version: manifest::VERSION,
             abi: ABI_GENERATION,
-            modules: self.modules.values().cloned().collect(),
+            modules: self.modules.clone(),
             linkage,
         };
         let written =
@@ -863,29 +863,35 @@ fn built_in(case: &transport::Case) -> manifest::Case {
 }
 
 /// That a host can construct everything a behavior it constructs requires: each requirement of each
-/// construction is a behavior a host implements or one constructed in turn, of some object the
-/// library holds.
+/// construction is a behavior a host implements, or one a host makes a capability of, of some object
+/// the library holds.
 ///
 /// A behavior reached through a capability is not a symbol the program names, so a library linked
-/// without the object that constructs one links all the same, and a host would find out when it
-/// built the capability. Refused here instead, where the objects are put together.
+/// without the object that makes one links all the same, and a host would find out when it built
+/// the capability. Refused here instead, where the objects are put together.
+///
+/// What a host hands over for a requirement is a capability, and a construction is not one: a host
+/// makes a capability of a construction only through its `bind`, which a composition has none of.
+/// So a construction stands for a requirement exactly where it binds.
 fn constructs_whole(modules: &[manifest::Module]) -> Result<()> {
-    let mut constructible = std::collections::HashSet::new();
+    let mut capable = std::collections::HashSet::new();
     for module in modules {
         for injection in &module.injections {
-            constructible.insert((module.name.as_str(), injection.name.as_str()));
+            capable.insert((module.name.as_str(), injection.name.as_str()));
         }
         for construction in &module.constructions {
-            constructible.insert((module.name.as_str(), construction.name.as_str()));
+            if construction.bind.is_some() {
+                capable.insert((module.name.as_str(), construction.name.as_str()));
+            }
         }
     }
     for module in modules {
         for construction in &module.constructions {
             for required in &construction.requires {
-                if !constructible.contains(&(required.module.as_str(), required.name.as_str())) {
+                if !capable.contains(&(required.module.as_str(), required.name.as_str())) {
                     bail!(
-                        "{}.{} requires {}.{}, which no object linked constructs or asks a host \
-                         to implement",
+                        "{}.{} requires {}.{}, of which no object linked makes a capability or \
+                         asks a host to implement",
                         module.name,
                         construction.name,
                         required.module,
@@ -1411,7 +1417,7 @@ mod tests {
         }
     }
 
-    fn construction(name: &str, requires: &[(&str, &str)]) -> manifest::Construction {
+    fn construction(name: &str, requires: &[(&str, &str)], binds: bool) -> manifest::Construction {
         manifest::Construction {
             name: name.to_string(),
             requires: requires
@@ -1421,7 +1427,11 @@ mod tests {
                     name: name.to_string(),
                 })
                 .collect(),
-            bind: None,
+            bind: binds.then(|| manifest::Function {
+                name: format!("bind_{name}"),
+                takes: Vec::new(),
+                answers: None,
+            }),
         }
     }
 
@@ -1429,8 +1439,11 @@ mod tests {
     #[test]
     fn a_requirement_another_object_constructs_is_constructible() {
         let modules = [
-            module("app", vec![construction("twice", &[("lib", "looked")])]),
-            module("lib", vec![construction("looked", &[])]),
+            module(
+                "app",
+                vec![construction("twice", &[("lib", "looked")], true)],
+            ),
+            module("lib", vec![construction("looked", &[], true)]),
         ];
         constructs_whole(&modules).expect("lib constructs what app requires");
     }
@@ -1441,13 +1454,32 @@ mod tests {
     fn a_requirement_no_object_constructs_is_refused() {
         let modules = [module(
             "app",
-            vec![construction("twice", &[("lib", "looked")])],
+            vec![construction("twice", &[("lib", "looked")], true)],
         )];
         let refused = constructs_whole(&modules).expect_err("nothing constructs lib.looked");
         assert!(
+            refused.to_string().contains(
+                "app.twice requires lib.looked, of which no object linked makes a capability"
+            ),
+            "{refused}"
+        );
+    }
+
+    /// A composition is constructed and binds nothing, so what requires it is handed nothing.
+    #[test]
+    fn a_requirement_constructed_with_no_bind_is_refused() {
+        let modules = [
+            module(
+                "app",
+                vec![construction("twice", &[("lib", "looked")], true)],
+            ),
+            module("lib", vec![construction("looked", &[], false)]),
+        ];
+        let refused = constructs_whole(&modules).expect_err("lib.looked binds nothing");
+        assert!(
             refused
                 .to_string()
-                .contains("app.twice requires lib.looked, which no object linked constructs"),
+                .contains("app.twice requires lib.looked, of which no object linked makes"),
             "{refused}"
         );
     }

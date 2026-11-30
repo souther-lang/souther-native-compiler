@@ -14,7 +14,7 @@
 //! has no idea it was told, and reading past it would be reading a program that means more than
 //! what was understood of it.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// What this side reads. A document written to say anything else is refused rather than read as
 /// much of as happens to parse.
@@ -1136,7 +1136,37 @@ impl TryFrom<WrittenTarget> for Target {
     }
 }
 
+/// Who supplies a behavior's answer, and in what form: what another build relies on of it besides
+/// how a call is made, since a host makes a capability of a body and of no composition.
+///
+/// One answer read off two things the document writes: how the behavior answers ([`Answers`]),
+/// and, for one another build implements, whether its declaration names its parameters, which a
+/// composition does not ([`Target::try_from`] holds the two together). Read here and nowhere else,
+/// so a reader asking it of the build that owns the behavior and one asking it of a build reaching
+/// it get one answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Supply {
+    /// A body of Souther code: called, and what a capability is made of.
+    Body,
+    /// A composition of other behaviors: called, and no capability is made of it.
+    Composition,
+    /// What a host implements it as.
+    Host,
+    /// Nobody: the language admits it unwritten, and nothing can run it.
+    Nobody,
+}
+
 impl Target {
+    /// Who supplies its answer, and in what form.
+    pub fn supplied(&self) -> Supply {
+        match (self.is, self.names.is_some()) {
+            (Answers::Body, _) | (Answers::Elsewhere, true) => Supply::Body,
+            (Answers::Composed, _) | (Answers::Elsewhere, false) => Supply::Composition,
+            (Answers::Injected, _) => Supply::Host,
+            (Answers::Unwritten, _) => Supply::Nobody,
+        }
+    }
+
     /// The names its declaration gives what it takes, one for each of `inputs`, or none where it
     /// is a composition.
     pub fn names(&self) -> Option<&[String]> {
@@ -1505,18 +1535,31 @@ impl MapKey {
 /// Read through [`FormOnTheWire`], so a form with one key for both the tag and a wrapped case's
 /// contents is not a value here: the two stand in one object, and the checker refuses to build
 /// one (`CheckedAlternativesForm.Discriminated`).
-#[derive(Debug, Deserialize, PartialEq, Eq, Clone)]
-#[serde(try_from = "FormOnTheWire")]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Clone)]
+#[serde(try_from = "FormOnTheWire", into = "FormOnTheWire")]
 pub enum AlternativesForm {
     Enumeration,
     Discriminated { tag: String, contents: String },
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(tag = "is", rename_all = "lowercase", deny_unknown_fields)]
 enum FormOnTheWire {
     Enumeration,
     Discriminated { tag: String, contents: String },
+}
+
+/// The form as it is written, which is what its identity in a record is: read back, it is the form
+/// again.
+impl From<AlternativesForm> for FormOnTheWire {
+    fn from(form: AlternativesForm) -> Self {
+        match form {
+            AlternativesForm::Enumeration => FormOnTheWire::Enumeration,
+            AlternativesForm::Discriminated { tag, contents } => {
+                FormOnTheWire::Discriminated { tag, contents }
+            }
+        }
+    }
 }
 
 impl TryFrom<FormOnTheWire> for AlternativesForm {
@@ -1888,14 +1931,20 @@ pub struct Header {
 /// reading one tells a value apart by its token and takes the last case for what a value tagged by
 /// none of the others is, which holds only of a set with a case in it; so the fact is held here,
 /// once, rather than by each reader remembering to ask.
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone)]
-#[serde(try_from = "Vec<Case>")]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone)]
+#[serde(try_from = "Vec<Case>", into = "Vec<Case>")]
 pub struct Cases(Vec<Case>);
 
 impl Cases {
     /// `cases`, where there is one.
     pub fn one_or_more(cases: Vec<Case>) -> Option<Cases> {
         (!cases.is_empty()).then_some(Cases(cases))
+    }
+}
+
+impl From<Cases> for Vec<Case> {
+    fn from(cases: Cases) -> Self {
+        cases.0
     }
 }
 
@@ -1933,7 +1982,7 @@ impl<'c> IntoIterator for &'c Cases {
 /// it has a representation there is the lowering's to answer.
 ///
 /// The identity only — how a case is written is read off what it reaches.
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone)]
 #[serde(tag = "is", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Case {
     Declared { declared: String },
@@ -1960,7 +2009,7 @@ impl Case {
 }
 
 /// The cases the language itself gives, a closed set.
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone, Copy)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone, Copy)]
 pub enum LanguageCase {
     #[serde(rename = "SOME")]
     Some,
@@ -2139,7 +2188,7 @@ pub struct HeldParameter {
     pub ty: Ty,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone, Copy)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone, Copy)]
 pub enum Prim {
     #[serde(rename = "INT")]
     Int,
@@ -2182,7 +2231,7 @@ impl Prim {
 ///
 /// Told apart by which key is written rather than by a word beside it, since each of these is a
 /// different shape and no two of them are ever both readable.
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Ty {
     Prim {
@@ -2248,11 +2297,11 @@ pub enum Ty {
 
 /// What [`Ty::Nothing`] is written with, which is nothing: an object with no field, read strictly
 /// so that one naming a field is not read as the bottom.
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Bottom {}
 
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct MapTy {
     pub key: Box<Ty>,
@@ -2263,7 +2312,7 @@ pub struct MapTy {
 /// `takes`/`answers` siblings of it — the same reason [`Reaches`]'s own shape is nested: a reader
 /// telling a function type apart from every other [`Ty`] shape by which key is present must not
 /// also have to notice a document naming `fn` beside `option` or `tuple` on the same object.
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct FnSignature {
     pub takes: Vec<Ty>,

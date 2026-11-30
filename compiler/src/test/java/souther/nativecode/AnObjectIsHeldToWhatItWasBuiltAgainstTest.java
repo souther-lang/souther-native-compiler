@@ -63,16 +63,16 @@ class AnObjectIsHeldToWhatItWasBuiltAgainstTest {
     }
 
     /**
-     * Every kind of declaration and copy reached, in a build changed only where nothing generated
-     * elsewhere reads it: a body, a clause's condition, a parameter's name, a helper nothing
-     * copied. Linking at all says that each declaration projects alike from the build that owns it
+     * Every kind of declaration and copy reached, a body and a composition among them, in a build
+     * changed only where nothing generated elsewhere reads it: a body, a clause's condition, a
+     * parameter's name, a helper nothing copied. Linking at all says that each declaration projects alike from the build that owns it
      * and the build that reaches it; refused, the message says which did not.
      */
     @Test
     void aBuildChangedOnlyWhereNothingElsewhereReadsItLinks(@TempDir Path into) throws Exception {
         String before = """
                 module lib.rules exposing ( Rate, Customer, Shape, Round, Square, Priced, made,
-                                            twice, threshold, doubled, unused )
+                                            twice, staged : Int, threshold, doubled, unused )
 
                 data Rate = Int
                     invariant notNegative = value >= 0
@@ -93,11 +93,20 @@ class AnObjectIsHeldToWhatItWasBuiltAgainstTest {
                 behavior twice : (a: Int) -> Int
                     ensures grows = value >= a
                 let twice (a) = a * 2
+
+                behavior stepOne : (n: Int) -> Int
+                let stepOne (n) = n + 1
+
+                behavior stepTwo : (n: Int) -> Int
+                let stepTwo (n) = n * 2
+
+                behavior staged = stepOne >-> stepTwo
                 """;
         String after = before
                 .replace("invariant notNegative = value >= 0", "invariant notNegative = value >= 1")
                 .replace("let unused (n: Int) : Int = n + 1", "let unused (n: Int) : Int = n + 2")
                 .replace("else Square { side = n }", "else Square { side = n + 1 }")
+                .replace("let stepTwo (n) = n * 2", "let stepTwo (n) = n + n")
                 .replace("""
                         behavior twice : (a: Int) -> Int
                             ensures grows = value >= a
@@ -106,11 +115,11 @@ class AnObjectIsHeldToWhatItWasBuiltAgainstTest {
                             ensures grows = value >= b + 0
                         let twice (b) = b + b""");
         assertThat(after).as("every change was made")
-                .contains("value >= 1", "n + 2", "side = n + 1", "b + b");
+                .contains("value >= 1", "n + 2", "side = n + 1", "b + b", "n + n");
         String reaching = """
-                module app.uses exposing ( Order, counted, idOf, sized, judged )
+                module app.uses exposing ( Order, counted, idOf, sized, judged, run : Int )
                 import lib.rules ( Rate, Customer, Shape, Round, Square, Priced, made, twice,
-                                   threshold, doubled )
+                                   staged, threshold, doubled )
 
                 data Order = { ...Priced, count: Int }
 
@@ -127,8 +136,24 @@ class AnObjectIsHeldToWhatItWasBuiltAgainstTest {
 
                 behavior judged : (n: Int) -> Bool
                 let judged (n) = doubled(n) >= threshold
+
+                behavior addOne : (n: Int) -> Int
+                let addOne (n) = n + 1
+
+                behavior run = staged >-> addOne
                 """;
 
+        // Linking says nothing of a declaration the program did not carry: each kind is among what
+        // it was built against, the composition as one.
+        String document = NativeArtifacts.document(Checked.of(List.of(reaching),
+                ModulePath.of(Compiler.compile(before))));
+        assertThat(document).contains(
+                "{\"module\":\"lib.rules\",\"name\":\"staged\",\"is\":\"elsewhere\","
+                        + "\"parameters\":{\"positional\":",
+                "\"name\":\"made\",\"is\":\"elsewhere\"",
+                "\"name\":\"Customer\",\"by\":\"onthepath\"",
+                "\"name\":\"Shape\",\"by\":\"onthepath\"",
+                "\"name\":\"Rate\",\"by\":\"onthepath\"");
         assertThat(linked(before, after, reaching, into).library()).exists();
     }
 
