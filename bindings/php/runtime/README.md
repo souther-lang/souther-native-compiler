@@ -286,7 +286,9 @@ another (15 at present) with a `\LogicException` naming both. Every class of the
 inside a condition that the `protocol.php` written beside it held, which a refusal leaves unmet: a
 class refused once is not declared, and reaching it again is refused again, where a class at the top
 of a file would be declared when PHP compiled the file, before any check in it ran. A check that held
-defines a constant every later file reads first, so it is made once a request and not once a file.
+defines a constant every later file reads first, so it is made once a request and not once a file;
+the constant names the protocol that held, so a file generated for another protocol and left under
+the same namespace checks for itself, and is refused.
 
 The runtime then asks the library `souther_abi_generation()` and refuses one that answers another
 generation than the one it calls, or none, with `UnsupportedGeneration`. A library that cannot be

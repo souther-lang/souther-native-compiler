@@ -1758,10 +1758,12 @@ public final class PhpBindings {
      * The constant {@link #PROTOCOL_CHECK} defines once the protocol held, which every class file
      * reads before it requires the check: the check is made once a request and not once a file,
      * which cost each class file loaded as much again as loading it. Defined only where the check
-     * held, so a file reached after a refusal checks, and is refused, again.
+     * held, so a file reached after a refusal checks, and is refused, again. It names the protocol
+     * it says held, so a file generated for another, left under the same namespace, is not let
+     * through by a check that held for this one.
      */
     private String protocolHeld() {
-        return root + "\\PROTOCOL_HELD";
+        return root + "\\PROTOCOL_HELD_" + RUNTIME_PROTOCOL;
     }
 
     /** Where PSR-4 puts the classes of {@code namespace} under the root namespace. */

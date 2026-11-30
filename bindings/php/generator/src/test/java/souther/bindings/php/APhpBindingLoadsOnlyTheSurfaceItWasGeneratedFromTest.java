@@ -55,6 +55,50 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
             }
             """;
 
+    /**
+     * A check that held holds for the protocol it checked and no other: a file generated for
+     * another protocol, left under the same namespace, is refused though the binding's own files
+     * were loaded and their protocol held. The file here is the binding's own Behaviors and its
+     * check as the generator writes them for protocol 16, which is what this generator writes but
+     * for the number.
+     */
+    @Test
+    void aCheckThatHeldLetsNoFileOfAnotherProtocolThrough(@TempDir Path into) throws Exception {
+        int other = PhpBindings.RUNTIME_PROTOCOL + 1;
+        String held = "PROTOCOL_HELD_" + PhpBindings.RUNTIME_PROTOCOL;
+        Path root = pair.cash().root();
+        Files.writeString(into.resolve("protocol.php"), Files.readString(
+                        root.resolve(PhpBindings.PROTOCOL_CHECK), StandardCharsets.UTF_8)
+                .replace("!== " + PhpBindings.RUNTIME_PROTOCOL, "!== " + other)
+                .replace("version " + PhpBindings.RUNTIME_PROTOCOL, "version " + other)
+                .replace(held, "PROTOCOL_HELD_" + other), StandardCharsets.UTF_8);
+        Files.writeString(into.resolve("Stale.php"), Files.readString(
+                        root.resolve("Pay").resolve("Behaviors.php"), StandardCharsets.UTF_8)
+                .replace("final class Behaviors", "final class Stale")
+                .replace(held, "PROTOCOL_HELD_" + other)
+                .replace("__DIR__ . '/../protocol.php'", "__DIR__ . '/protocol.php'"),
+                StandardCharsets.UTF_8);
+        Path host = into.resolve("host.php");
+        Files.writeString(host, "<?php\n" + pair.requires()
+                + "spl_autoload_register(fn (string $class) => $class === 'CashFirst\\\\Pay\\\\Stale'"
+                + " ? require '" + into.resolve("Stale.php") + "' : null);\n" + """
+                echo 'own: ', class_exists('CashFirst\\Pay\\Behaviors') ? 'declared' : 'refused', "\\n";
+                try {
+                    class_exists('CashFirst\\Pay\\Stale');
+                    echo "another protocol's: declared\\n";
+                } catch (\\LogicException $refused) {
+                    echo "another protocol's: ",
+                        class_exists('CashFirst\\Pay\\Stale', false) ? 'declared' : 'refused', ', ',
+                        $refused->getMessage(), "\\n";
+                }
+                """, StandardCharsets.UTF_8);
+
+        assertThat(Php.ran(List.of(host.toString()))).isEqualTo("own: declared\n"
+                + "another protocol's: refused, this binding was generated for version " + other
+                + " of what it calls of souther-lang/php-runtime, and the runtime installed is"
+                + " version " + PhpBindings.RUNTIME_PROTOCOL + "\n");
+    }
+
     /** The library and both bindings, made once for the class: no test changes them. */
     @TempDir
     static Path built;
