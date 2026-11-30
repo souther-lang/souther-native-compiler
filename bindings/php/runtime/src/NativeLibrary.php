@@ -54,8 +54,11 @@ final class NativeLibrary
     /** How many digits of the surface each constant the declarations number it by holds. */
     private const SURFACE_DIGITS = 4;
 
-    /** How many digits a surface is: the 32 bytes of a SHA-256 digest. */
-    private const SURFACE_LENGTH = 64;
+    /** How many bytes a surface is: a SHA-256 digest. */
+    private const SURFACE_BYTES = 32;
+
+    /** How many hexadecimal digits a surface is written in. */
+    private const SURFACE_LENGTH = self::SURFACE_BYTES * 2;
 
     /** The one query every generation has and none changes, declared alone. */
     private const GENERATION_QUERY = 'uint32_t souther_abi_generation(void);';
@@ -281,9 +284,9 @@ final class NativeLibrary
     private static function surface(?FFI $ffi, string $named, string $surface): string
     {
         try {
-            $out = $ffi?->new('uint8_t[32]');
+            $out = $ffi?->new('uint8_t[' . self::SURFACE_BYTES . ']');
             $ffi?->souther_surface_fingerprint($out);
-            $said = $out === null ? null : bin2hex(FFI::string($out, 32));
+            $said = $out === null ? null : bin2hex(FFI::string($out, self::SURFACE_BYTES));
         } catch (\FFI\Exception) {
             $said = null;
         }

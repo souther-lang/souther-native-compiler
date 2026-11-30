@@ -282,10 +282,11 @@ library the process holds costs one declaration, which is what tells the library
 
 Before any class of the binding is declared or calls the runtime, the binding reads
 `Souther\Runtime\Binding::PROTOCOL`, the version of the runtime's surface, and refuses a runtime of
-another (15 at present) with a `\LogicException` naming both. Every file of the binding requires the
-`protocol.php` written beside it first, and the two classes that extend a class of the runtime are
-declared only once it held, so a runtime whose classes changed is refused by that and not by an
-error PHP gives while declaring them.
+another (15 at present) with a `\LogicException` naming both. Every class of the binding is declared
+inside a condition that the `protocol.php` written beside it held, which a refusal leaves unmet: a
+class refused once is not declared, and reaching it again is refused again, where a class at the top
+of a file would be declared when PHP compiled the file, before any check in it ran. A check that held
+defines a constant every later file reads first, so it is made once a request and not once a file.
 
 The runtime then asks the library `souther_abi_generation()` and refuses one that answers another
 generation than the one it calls, or none, with `UnsupportedGeneration`. A library that cannot be

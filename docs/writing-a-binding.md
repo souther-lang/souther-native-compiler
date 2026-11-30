@@ -216,8 +216,9 @@ the [`Declarations`](../bindings/api/src/main/java/souther/bindings/Declarations
 [`SurfaceFingerprint`](../bindings/api/src/main/java/souther/bindings/SurfaceFingerprint.java). The
 declarations are the C the driver wrote for an FFI to read (`souther.ffi.h`), which a binding may
 carry beside itself and load the library through: a generator can copy them (`Declarations.copyTo`)
-and can do nothing else with them, since what they say about the ABI is the driver's answer, and a
-generator that read it would be giving a second one. The PHP and the Go bindings copy them; the Rust
+and write declarations of its own after the copy, and can do nothing else with them, since what they
+say about the ABI is the driver's answer, and a generator that read it would be giving a second one.
+The PHP generator writes the fingerprint there, so that an FFI scope declared by the file says it. The PHP and the Go bindings copy them; the Rust
 binding needs none.
 
 The fingerprint is the digest of the manifest and the declarations, which the library answers

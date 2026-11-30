@@ -9,6 +9,9 @@ import souther.nativecode.Generated;
 import souther.nativecode.ManifestReader;
 import souther.nativecode.Php;
 import souther.nativecode.Repository;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -273,10 +276,17 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
     private static Pair pair(Path into) throws Exception {
         TestLibrary library = SoutherBindingTest.compile(into.resolve("a"), CASH_FIRST);
         Path manifest = library.library().resolveSibling("souther.json");
-        // A case of a sum names its module before its name, which a declaration does not.
-        String swapped = java.util.regex.Pattern.compile("(\"module\": \"pay\",\\s*\"name\": \")(Cash|Card)\"")
-                .matcher(Files.readString(manifest, StandardCharsets.UTF_8))
-                .replaceAll(it -> it.group(1) + (it.group(2).equals("Cash") ? "Card" : "Cash") + "\"");
+        // The cases of Payment the other way about, and nothing else of the manifest.
+        JsonMapper json = JsonMapper.builder().build();
+        JsonNode read = json.readTree(manifest.toFile());
+        for (JsonNode declaration : read.get("modules").get(0).get("declarations")) {
+            if (declaration.get("name").stringValue().equals("Payment")) {
+                ArrayNode cases = (ArrayNode) declaration.get("cases");
+                JsonNode first = cases.remove(0);
+                cases.add(first);
+            }
+        }
+        String swapped = json.writeValueAsString(read);
         Path cardFirst = into.resolve("card-first.json");
         Files.writeString(cardFirst, swapped, StandardCharsets.UTF_8);
         Generated cash = LibraryBinding.generated(library, into.resolve("cash"), "CashFirst");

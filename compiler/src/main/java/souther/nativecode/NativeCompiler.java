@@ -126,8 +126,8 @@ public final class NativeCompiler {
      * five files copied into the place asked for and not a second build.
      *
      * <p>A build is the driver's answer to a transport document and the objects linked beside it,
-     * and nothing else: the files name nothing of where they were written (the driver's tests hold
-     * the manifest and declarations to it), so the files of one build copied elsewhere are what a
+     * and nothing else: the five files are the same wherever they are written, which the driver's
+     * library test holds byte for byte, so the files of one build copied elsewhere are what a
      * build there writes. A copy is another file, so a library copied twice is two libraries to a
      * loader, as two builds are. Only a place with nothing in it yet is answered so: one holding a
      * build already, or anything else, is the driver's to replace or refuse. An object is the bytes

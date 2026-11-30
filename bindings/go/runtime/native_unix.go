@@ -150,8 +150,12 @@ func (e *SurfaceMismatch) Error() string {
 		"from the library it loads", e.Path, e.Expected, e.Found)
 }
 
-// surfaceQuery is the function a library of [ABIGeneration] says its surface by.
-const surfaceQuery = "souther_surface_fingerprint"
+// surfaceQuery is the function a library of [ABIGeneration] says its surface by, writing
+// surfaceLength bytes.
+const (
+	surfaceQuery  = "souther_surface_fingerprint"
+	surfaceLength = 32
+)
 
 // runtimeFunctions are the library's runtime functions this package calls, which are the ABI
 // generation's: the same in every library of [ABIGeneration], and in no manifest.
@@ -252,7 +256,7 @@ func Load[B any](path string, spec Spec) (*Library[B], error) {
 	if !ok {
 		return nil, &MissingSymbols{path, []string{surfaceQuery}}
 	}
-	var said [32]byte
+	var said [surfaceLength]byte
 	C.call_surface(surface, (*C.uint8_t)(unsafe.Pointer(&said[0])))
 	if found := hex.EncodeToString(said[:]); found != spec.Surface {
 		return nil, &SurfaceMismatch{Path: path, Expected: spec.Surface, Found: found}
@@ -332,7 +336,7 @@ func (l *Library[B]) Symbol(name string) unsafe.Pointer {
 
 // isSurface is whether text is a digest as a binding writes one: 64 lowercase hexadecimal digits.
 func isSurface(text string) bool {
-	if len(text) != 64 {
+	if len(text) != 2*surfaceLength {
 		return false
 	}
 	for _, digit := range text {

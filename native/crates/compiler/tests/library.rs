@@ -246,9 +246,22 @@ struct Ran {
     /// The digest of the manifest and declarations written beside the library, worked out here
     /// from the files as `SURFACE_CONTRACT` states it.
     surface: String,
-    /// Whether either file names the directory the build was written into, which a digest of
-    /// them would then answer differently for the same program built elsewhere.
-    names_its_directory: bool,
+    /// The five files the build wrote, in the order `Library` names them.
+    files: Vec<Vec<u8>>,
+}
+
+/// The five files a build wrote, in the order `Library` names them.
+fn files_of(built: &souther_native_driver::Library) -> Vec<Vec<u8>> {
+    [
+        &built.object,
+        &built.header,
+        &built.declarations,
+        &built.manifest,
+        &built.library,
+    ]
+    .into_iter()
+    .map(|file| fs::read(file).unwrap())
+    .collect()
 }
 
 fn ran(document: &str, program: &str) -> Ran {
@@ -285,12 +298,10 @@ fn ran_as(document: &str, program: &str, compiler: &[&str], named: &str) -> Ran 
     );
     let manifest = fs::read(&built.manifest).unwrap();
     let declarations = fs::read(&built.declarations).unwrap();
-    let directory = into.path().display().to_string();
-    let names = |bytes: &[u8]| String::from_utf8_lossy(bytes).contains(&directory);
     Ran {
         said: String::from_utf8(run.stdout).unwrap(),
         surface: digest(&manifest, &declarations),
-        names_its_directory: names(&manifest) || names(&declarations),
+        files: files_of(&built),
     }
 }
 
@@ -314,10 +325,16 @@ fn digest(manifest: &[u8], declarations: &[u8]) -> String {
 fn a_host_calls_a_behavior_through_the_header_and_the_library() {
     assert!(!CALLING.contains("__asm__"));
     let ran = ran(ADDING, CALLING);
-    // The last line is the surface the library says: the digest of the files written beside it,
-    // which name nothing of where they were written, so the program built anywhere says the same.
+    // The last line is the surface the library says: the digest of the files written beside it.
     assert_eq!(ran.said, format!("0 5\n1 -1\n{}\n", ran.surface));
-    assert!(!ran.names_its_directory);
+    // And a build is the same five files wherever it is written, which is what lets a process
+    // copy one build of an input into every place it is asked for, rather than build again.
+    let elsewhere = tempdir().unwrap();
+    let again = library_for(ADDING, &linking(vec![]), elsewhere.path()).unwrap();
+    assert!(
+        files_of(&again) == ran.files,
+        "a build depends on where it is written"
+    );
 }
 
 #[test]

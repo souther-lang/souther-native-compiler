@@ -4,7 +4,6 @@ import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Generated;
 
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -374,39 +373,25 @@ class APhpHostCallsALibraryThroughItsBindingTest {
     /** Where the runtime package stands, with what Composer installed for it. */
     private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
 
-    /** The library of {@link #SHOP} and its binding, made once for the class: no test changes them. */
-    @TempDir
-    static Path built;
-
-    private static TestLibrary shop;
-
-    private static Generated shopBinding;
-
-    @BeforeAll
-    static void build() throws Exception {
-        shop = SoutherBindingTest.compile(built.resolve("native"), SHOP);
-        shopBinding = LibraryBinding.generated(shop, built.resolve("php"), "Acme\\Billing");
-    }
-
     @Test
     void aPhpApplicationUsesTheModelThroughItsGeneratedBinding(@TempDir Path into) throws Exception {
         assertThat(RUNTIME.resolve("vendor").resolve("autoload.php"))
                 .as("the dependencies of %s, which the build installs with Composer before the"
                         + " tests", RUNTIME)
                 .exists();
-        TestLibrary library = shop;
-        Generated binding = shopBinding;
-        // A copy of the library's file, which is a second library to PHP: one loaded from
-        // another file, with an arena of its own.
-        Path again = into.resolve("again").resolve(library.library().getFileName());
-        Files.createDirectories(again.getParent());
-        Files.copy(library.library(), again);
+        TestLibrary library =
+                SoutherBindingTest.compile(into.resolve("native"), SHOP);
+        Generated binding =
+                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
+        // The same model built a second time, which is a second library to PHP.
+        TestLibrary again =
+                SoutherBindingTest.compile(into.resolve("again"), SHOP);
         Path host = into.resolve("host.php");
         Files.writeString(host, HOST, StandardCharsets.UTF_8);
 
         String said = Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
                 RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString(), again.toString()));
+                library.library().toString(), again.library().toString()));
 
         assertThat(said).isEqualTo(ANSWERED);
     }
@@ -418,8 +403,10 @@ class APhpHostCallsALibraryThroughItsBindingTest {
      */
     @Test
     void aPreloadedLibraryIsCalledAsALoadedOneIs(@TempDir Path into) throws Exception {
-        TestLibrary library = shop;
-        Generated binding = shopBinding;
+        TestLibrary library =
+                SoutherBindingTest.compile(into.resolve("native"), SHOP);
+        Generated binding =
+                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
         String requires = "require '" + RUNTIME.toAbsolutePath().resolve("vendor")
                 .resolve("autoload.php") + "';\nrequire '" + binding.root().resolve("autoload.php")
                 + "';\n";

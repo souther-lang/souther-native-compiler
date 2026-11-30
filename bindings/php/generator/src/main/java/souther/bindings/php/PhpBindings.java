@@ -1675,8 +1675,9 @@ public final class PhpBindings {
      * It reads only {@code Binding::PROTOCOL}, the one name of the runtime that is the same in every
      * protocol. It is required and not required once: a file required once counts as included
      * before it runs, so a check that failed would be passed over the next time, by a host that
-     * caught what it threw. It answers true, which every class file declares its classes under
-     * ({@link #file}).
+     * caught what it threw. Once it held it defines {@link #protocolHeld}, which every class file
+     * reads before requiring it, and it answers true; every class file declares its classes under
+     * the one or the other ({@link #file}).
      */
     private void protocol() throws IOException {
         String php = """
@@ -1698,8 +1699,11 @@ public final class PhpBindings {
                     }
                 })();
 
+                // Held: every class file reads this before it requires the check again.
+                \\define('%s', true);
+
                 return true;
-                """.formatted(RUNTIME_PROTOCOL, RUNTIME_PROTOCOL);
+                """.formatted(RUNTIME_PROTOCOL, RUNTIME_PROTOCOL, quotedInSingle(protocolHeld()));
         Files.writeString(into.resolve(PROTOCOL_CHECK), php, StandardCharsets.UTF_8);
     }
 
@@ -1746,9 +1750,29 @@ public final class PhpBindings {
 
     /** Where {@link #PROTOCOL_CHECK} stands, as a file in {@code namespace} reaches it. */
     private String protocolCheck(String namespace) {
-        int depth = namespace.equals(root) ? 0
-                : namespace.substring(root.length() + 1).split("\\\\").length;
-        return "__DIR__ . '" + "/..".repeat(depth) + "/" + PROTOCOL_CHECK + "'";
+        return "__DIR__ . '/" + directoryOf(namespace).relativize(into.resolve(PROTOCOL_CHECK))
+                + "'";
+    }
+
+    /**
+     * The constant {@link #PROTOCOL_CHECK} defines once the protocol held, which every class file
+     * reads before it requires the check: the check is made once a request and not once a file,
+     * which cost each class file loaded as much again as loading it. Defined only where the check
+     * held, so a file reached after a refusal checks, and is refused, again.
+     */
+    private String protocolHeld() {
+        return root + "\\PROTOCOL_HELD";
+    }
+
+    /** Where PSR-4 puts the classes of {@code namespace} under the root namespace. */
+    private Path directoryOf(String namespace) {
+        Path directory = into;
+        if (!namespace.equals(root)) {
+            for (String part : namespace.substring(root.length() + 1).split("\\\\")) {
+                directory = directory.resolve(part);
+            }
+        }
+        return directory;
     }
 
     /**
@@ -1806,14 +1830,10 @@ public final class PhpBindings {
         if (!php.toString().startsWith(opening)) {
             throw new IllegalStateException(namespace + "\\" + name + " is not begun by header()");
         }
-        String declared = opening + "if (require " + protocolCheck(namespace) + ") {\n\n"
-                + php.subSequence(opening.length(), php.length()) + "}\n";
-        Path directory = into;
-        if (!namespace.equals(root)) {
-            for (String part : namespace.substring(root.length() + 1).split("\\\\")) {
-                directory = directory.resolve(part);
-            }
-        }
+        String declared = opening + "if (\\defined('" + quotedInSingle(protocolHeld()) + "') || require "
+                + protocolCheck(namespace) + ") {\n\n" + php.subSequence(opening.length(), php.length())
+                + "}\n";
+        Path directory = directoryOf(namespace);
         Files.createDirectories(directory);
         Path at = directory.resolve(name + ".php");
         Files.writeString(at, declared, StandardCharsets.UTF_8);
