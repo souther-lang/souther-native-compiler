@@ -23,11 +23,13 @@ the run, and it is the one reason arithmetic over `Rational`s names: a `Rational
 a sum, a difference, a product and a quotient past a zero divisor always have an answer. One the
 runtime has no place to write — an exponent past sixty-four bits, or a part wider than a
 `Decimal`'s integer, asked of the answer once it is in its one form and not of what was worked with
-on the way to it — is the run failing for want of room, as an arena that has run out is, and no
-status says the program was refused. A whole number no `Int` holds is the language's refusal, and
-ends the run for that reason. An order or a rounding of values at exponents nothing can be built at
-is answered from what is known of them, to as many bits as it takes. Two `Rational`s whose order
-needs more room than the run has fail it the same way.
+on the way to it — is the run with no room for it: the host is answered `RUN_NO_ROOM`, no status
+says the program was refused, and the next call is made as any other. A whole number no `Int` holds
+is the language's refusal, and ends the run for that reason. An order or a rounding of values at
+exponents nothing can be built at is answered from what is known of them, to as many bits as it
+takes. Two `Rational`s whose order needs more room than the run has answer `RUN_NO_ROOM` the same
+way, even where the site names a reason of its own. Whether two are equal asks no order: each value
+is kept in one form, so equality reads the two forms and never runs out of room.
 
 ## Kernels and text
 

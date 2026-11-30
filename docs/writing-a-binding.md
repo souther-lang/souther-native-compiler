@@ -144,7 +144,7 @@ Its `META-INF/MANIFEST.MF` says which generator it is and what it is compatible 
 ```text
 Souther-Binding-Id: com.acme.kotlin
 Souther-Binding-Api: 3
-Souther-Abi-Generations: 15
+Souther-Abi-Generations: 16
 ```
 
 `Souther-Binding-Id` is the generator, the same across its versions. It is qualified, with at least
