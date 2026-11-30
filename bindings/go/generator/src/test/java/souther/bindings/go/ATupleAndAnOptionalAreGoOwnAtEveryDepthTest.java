@@ -1,9 +1,7 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -85,9 +83,12 @@ class ATupleAndAnOptionalAreGoOwnAtEveryDepthTest {
             }
             """;
 
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/shapes", SHAPE);
+
     @Test
-    void aTupleAndAnOptionalAreGoOwnAtEveryDepth(@TempDir Path into) throws Exception {
-        String said = GoHost.ran(into, SHAPE, "example.com/shapes", HOST);
+    void aTupleAndAnOptionalAreGoOwnAtEveryDepth() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 pair: 3 true

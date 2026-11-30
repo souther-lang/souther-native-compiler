@@ -1,13 +1,9 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
+import souther.bindings.testkit.HostSuite;
 import souther.nativecode.Documents;
-import souther.nativecode.NativeCompiler;
 
-import java.nio.file.Path;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -114,14 +110,12 @@ class AGoHostCallsAndHandsOverAFunctionValueTest {
             }
             """;
 
-    @Test
-    void aFunctionValueIsATypeOfTheLibrarysAndTheHostsOwn(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library =
-                Documents.library(Documents.FUNCTIONS, into.resolve("native"));
-        Generated binding = GoHost.generated(library, into.resolve("binding"), "example.com/calling");
+    private static final HostSuite.Scenario SCENARIO = GoHost.HOSTS.scenario(HOST, into ->
+            HostSuite.bound(Documents.library(Documents.FUNCTIONS, into), "example.com/calling"));
 
-        String said = GoHost.ran(into, binding, "example.com/calling", HOST,
-                List.of(library.library().toString()));
+    @Test
+    void aFunctionValueIsATypeOfTheLibrarysAndTheHostsOwn() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 bump: 8

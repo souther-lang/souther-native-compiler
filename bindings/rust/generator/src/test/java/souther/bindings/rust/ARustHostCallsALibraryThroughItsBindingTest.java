@@ -1,15 +1,7 @@
 package souther.bindings.rust;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
-
-
-
-import java.nio.file.Path;
-import java.util.List;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -174,14 +166,12 @@ class ARustHostCallsALibraryThroughItsBindingTest {
             after: 9
             """;
 
-    @Test
-    void aRustApplicationUsesTheModelThroughItsGeneratedCrate(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), SHOP);
-        Generated binding = RustHost.generated(library, into.resolve("acme"), "acme");
+    private static final HostSuite.Scenario SCENARIO =
+            RustHost.HOSTS.scenario(HOST, "acme", SHOP);
 
-        String said = RustHost.ran(into, binding, "acme", HOST,
-                List.of(library.library().toString()));
+    @Test
+    void aRustApplicationUsesTheModelThroughItsGeneratedCrate() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo(ANSWERED);
     }

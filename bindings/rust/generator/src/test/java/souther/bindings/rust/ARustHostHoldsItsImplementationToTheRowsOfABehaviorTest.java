@@ -1,13 +1,7 @@
 package souther.bindings.rust;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
-import souther.nativecode.Generated;
-
-import java.nio.file.Path;
-import java.util.List;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -211,14 +205,12 @@ class ARustHostHoldsItsImplementationToTheRowsOfABehaviorTest {
             }
             """;
 
-    @Test
-    void aRustHostRunsEachRowAgainstItsImplementationAndTheLibraryHoldsTheAnswer(
-            @TempDir Path into) throws Exception {
-        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), HELD);
-        Generated binding = RustHost.generated(library, into.resolve("binding"), "rows");
+    private static final HostSuite.Scenario SCENARIO =
+            RustHost.HOSTS.scenario(HOST, "rows", HELD);
 
-        String said = RustHost.ran(into, binding, "rows", HOST,
-                List.of(library.library().toString()));
+    @Test
+    void aRustHostRunsEachRowAgainstItsImplementationAndTheLibraryHoldsTheAnswer() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 held.priced 0 Named("a price \\"as written\\"") Asserted

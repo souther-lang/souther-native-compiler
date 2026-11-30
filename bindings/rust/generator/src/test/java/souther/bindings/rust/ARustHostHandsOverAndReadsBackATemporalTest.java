@@ -1,15 +1,7 @@
 package souther.bindings.rust;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
-
-
-
-import java.nio.file.Path;
-import java.util.List;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -83,15 +75,12 @@ class ARustHostHandsOverAndReadsBackATemporalTest {
             }
             """;
 
-    @Test
-    void aTemporalIsTheRuntimesTypeHeldAsItsNumbers(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), CALENDAR);
-        Generated binding = RustHost.generated(library, into.resolve("binding"),
-                "calendar");
+    private static final HostSuite.Scenario SCENARIO =
+            RustHost.HOSTS.scenario(HOST, "calendar", CALENDAR);
 
-        String said = RustHost.ran(into, binding, "calendar", HOST,
-                List.of(library.library().toString()));
+    @Test
+    void aTemporalIsTheRuntimesTypeHeldAsItsNumbers() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 shifted: 2024-02-29

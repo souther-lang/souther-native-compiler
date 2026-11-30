@@ -1,10 +1,9 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.testkit.HostSuite;
 import souther.nativecode.Checked;
 
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -95,9 +94,12 @@ class ASumAndItsNarrowerSumAreOfOneModuleTest {
         assertThatThrownBy(() -> Checked.of(List.of(A, OTHER))).hasMessageContaining("E1606");
     }
 
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/narrower", A);
+
     @Test
-    void aNarrowerSumIsTakenForTheWiderOneWhereTheyAreWritten(@TempDir Path into) throws Exception {
-        String said = GoHost.ran(into, List.of(A), "example.com/narrower", HOST);
+    void aNarrowerSumIsTakenForTheWiderOneWhereTheyAreWritten() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 wide 0: X

@@ -1,19 +1,7 @@
 package souther.bindings.php;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
-import souther.nativecode.Generated;
-
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import souther.nativecode.Php;
-
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import souther.nativecode.Repository;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -95,22 +83,22 @@ class APhpHostBindsABehaviorToWhatItRequiresTest {
             require $argv[1] . '/vendor/autoload.php';
             require $argv[2] . '/autoload.php';
 
-            use Acme\\Billing\\Binding;
-            use Acme\\Billing\\Catalog\\Injections as CatalogInjections;
-            use Acme\\Billing\\Catalog\\Price;
-            use Acme\\Billing\\Catalog\\PriceOf;
-            use Acme\\Billing\\Shop\\Behaviors;
-            use Acme\\Billing\\Shop\\Both;
-            use Acme\\Billing\\Shop\\DiscountFor;
-            use Acme\\Billing\\Shop\\Injections as ShopInjections;
-            use Acme\\Billing\\Shop\\Priced;
-            use Acme\\Billing\\Shop\\Quote;
-            use Acme\\Billing\\Shop\\Total;
-            use Acme\\Billing\\Shop\\Twice;
-            use Acme\\Billing\\Shop\\Line;
-            use Acme\\Billing\\Shop\\LineOf;
-            use Acme\\Billing\\Shop\\Resold;
-            use Acme\\Billing\\Wholesale\\PriceOf as WholesalePriceOf;
+            use Acme\\Requiring\\Binding;
+            use Acme\\Requiring\\Catalog\\Injections as CatalogInjections;
+            use Acme\\Requiring\\Catalog\\Price;
+            use Acme\\Requiring\\Catalog\\PriceOf;
+            use Acme\\Requiring\\Shop\\Behaviors;
+            use Acme\\Requiring\\Shop\\Both;
+            use Acme\\Requiring\\Shop\\DiscountFor;
+            use Acme\\Requiring\\Shop\\Injections as ShopInjections;
+            use Acme\\Requiring\\Shop\\Priced;
+            use Acme\\Requiring\\Shop\\Quote;
+            use Acme\\Requiring\\Shop\\Total;
+            use Acme\\Requiring\\Shop\\Twice;
+            use Acme\\Requiring\\Shop\\Line;
+            use Acme\\Requiring\\Shop\\LineOf;
+            use Acme\\Requiring\\Shop\\Resold;
+            use Acme\\Requiring\\Wholesale\\PriceOf as WholesalePriceOf;
             use Souther\\Runtime\\Expired;
             use Souther\\Runtime\\OutsideAnyRun;
             use Souther\\Runtime\\UnboundInjection;
@@ -279,19 +267,11 @@ class APhpHostBindsABehaviorToWhatItRequiresTest {
             made in the inner run: Souther\\Runtime\\Expired
             """;
 
-    private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
+    private static final HostSuite.Scenario SCENARIO =
+            PhpHost.HOSTS.scenario(HOST, "Acme\\Requiring", CATALOG, WHOLESALE, SHOP);
 
     @Test
-    void aHostBindsABehaviorToClassesImplementingWhatItRequires(@TempDir Path into)
-            throws Exception {
-        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), CATALOG, WHOLESALE, SHOP);
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
-        Path host = into.resolve("host.php");
-        Files.writeString(host, HOST, StandardCharsets.UTF_8);
-
-        assertThat(Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString()))).isEqualTo(ANSWERED);
+    void aHostBindsABehaviorToClassesImplementingWhatItRequires() throws Exception {
+        assertThat(HostSuite.ran(SCENARIO)).isEqualTo(ANSWERED);
     }
 }

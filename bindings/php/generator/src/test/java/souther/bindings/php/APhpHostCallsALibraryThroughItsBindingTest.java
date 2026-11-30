@@ -1,20 +1,19 @@
 package souther.bindings.php;
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.testkit.HostSuite;
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Generated;
-
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import souther.nativecode.Php;
+import souther.nativecode.Repository;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -374,39 +373,36 @@ class APhpHostCallsALibraryThroughItsBindingTest {
     /** Where the runtime package stands, with what Composer installed for it. */
     private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
 
-    /** The library of {@link #SHOP} and its binding, made once for the class: no test changes them. */
-    @TempDir
-    static Path built;
-
+    /** The library of {@link #SHOP}, built once for the class: no test changes it. */
     private static TestLibrary shop;
 
-    private static Generated shopBinding;
-
-    @BeforeAll
-    static void build() throws Exception {
-        shop = SoutherBindingTest.compile(built.resolve("native"), SHOP);
-        shopBinding = LibraryBinding.generated(shop, built.resolve("php"), "Acme\\Billing");
+    /** The library of {@link #SHOP}, built into {@code into} if it is not yet built. */
+    private static synchronized TestLibrary shop(Path into) throws IOException {
+        if (shop == null) {
+            shop = SoutherBindingTest.compile(into, SHOP);
+        }
+        return shop;
     }
 
-    @Test
-    void aPhpApplicationUsesTheModelThroughItsGeneratedBinding(@TempDir Path into) throws Exception {
-        assertThat(RUNTIME.resolve("vendor").resolve("autoload.php"))
-                .as("the dependencies of %s, which the build installs with Composer before the"
-                        + " tests", RUNTIME)
-                .exists();
-        TestLibrary library = shop;
-        Generated binding = shopBinding;
+    private static final HostSuite.Scenario SCENARIO = PhpHost.HOSTS.scenario(HOST, into -> {
+        TestLibrary library = shop(into.resolve("shop"));
         // A copy of the library's file, which is a second library to PHP: one loaded from
         // another file, with an arena of its own.
         Path again = into.resolve("again").resolve(library.library().getFileName());
         Files.createDirectories(again.getParent());
         Files.copy(library.library(), again);
-        Path host = into.resolve("host.php");
-        Files.writeString(host, HOST, StandardCharsets.UTF_8);
+        return new HostSuite.Prepared(HostSuite.bound(library, "Acme\\Billing").bindings(),
+                List.of(library.library().toString(), again.toString()));
+    });
 
-        String said = Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString(), again.toString()));
+    @Test
+    void aPhpApplicationUsesTheModelThroughItsGeneratedBinding() throws Exception {
+        assertThat(RUNTIME.resolve("vendor").resolve("autoload.php"))
+                .as("the dependencies of %s, which the build installs with Composer before the"
+                        + " tests", RUNTIME)
+                .exists();
+
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo(ANSWERED);
     }
@@ -418,8 +414,8 @@ class APhpHostCallsALibraryThroughItsBindingTest {
      */
     @Test
     void aPreloadedLibraryIsCalledAsALoadedOneIs(@TempDir Path into) throws Exception {
-        TestLibrary library = shop;
-        Generated binding = shopBinding;
+        TestLibrary library = shop(into.resolve("shop"));
+        Generated binding = LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
         String requires = "require '" + RUNTIME.toAbsolutePath().resolve("vendor")
                 .resolve("autoload.php") + "';\nrequire '" + binding.root().resolve("autoload.php")
                 + "';\n";

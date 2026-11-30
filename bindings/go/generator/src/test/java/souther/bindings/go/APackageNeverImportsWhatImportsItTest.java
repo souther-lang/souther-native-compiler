@@ -1,9 +1,7 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -79,9 +77,12 @@ class APackageNeverImportsWhatImportsItTest {
             }
             """;
 
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/cycle", Z, A);
+
     @Test
-    void twoModulesSayingOneUnionAlikeEachHaveTheirOwn(@TempDir Path into) throws Exception {
-        String said = GoHost.ran(into, java.util.List.of(Z, A), "example.com/cycle", HOST);
+    void twoModulesSayingOneUnionAlikeEachHaveTheirOwn() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 z: int 1

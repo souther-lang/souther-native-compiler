@@ -1,19 +1,11 @@
 package souther.bindings.php;
 
+import org.junit.jupiter.api.Test;
+import souther.bindings.testkit.HostSuite;
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
-import souther.nativecode.Generated;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import souther.nativecode.Php;
-
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
-import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -93,24 +85,22 @@ class APhpLibraryLoadedByTwoBindingsCallsEachOnesOwnTest {
                 . \\B\\Shop\\Quote::bind(new ListedByB())('ab')), "\\n";
             """;
 
-    private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
+    /** One library, bound under A and then B, and run with its path. */
+    private static final HostSuite.Scenario SCENARIO = PhpHost.HOSTS.scenario(HOST, into -> {
+        TestLibrary library = SoutherBindingTest.compile(into.resolve("library"), CATALOG, SHOP);
+        return new HostSuite.Prepared(List.of(new HostSuite.Bound(library.bindingInput(), "A"),
+                new HostSuite.Bound(library.bindingInput(), "B")),
+                List.of(library.library().toString()));
+    });
 
     @Test
-    void eachBindingsImplementationIsCalledThroughItsOwnAdapter(@TempDir Path into) throws Exception {
-        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), CATALOG, SHOP);
-        Generated a = LibraryBinding.generated(library, into.resolve("a"), "A");
-        Generated b = LibraryBinding.generated(library, into.resolve("b"), "B");
-        Path host = into.resolve("host.php");
-        Files.writeString(host, HOST, StandardCharsets.UTF_8);
-
-        assertThat(Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), a.root().toString(), b.root().toString(),
-                library.library().toString()))).isEqualTo("""
-                        A bound: 12
-                        B bound: 20
-                        A handed: 14
-                        B in A's run: 14
-                        both: 12 20
-                        """);
+    void eachBindingsImplementationIsCalledThroughItsOwnAdapter() throws Exception {
+        assertThat(HostSuite.ran(SCENARIO)).isEqualTo("""
+                A bound: 12
+                B bound: 20
+                A handed: 14
+                B in A's run: 14
+                both: 12 20
+                """);
     }
 }

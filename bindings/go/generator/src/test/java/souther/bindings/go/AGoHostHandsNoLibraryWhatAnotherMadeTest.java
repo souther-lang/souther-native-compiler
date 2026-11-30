@@ -1,17 +1,13 @@
 package souther.bindings.go;
 
+import org.junit.jupiter.api.Test;
+import souther.bindings.testkit.HostSuite;
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
-
 import souther.nativecode.Copied;
 import souther.nativecode.Documents;
 import souther.nativecode.NativeCompiler;
 
-
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -63,8 +59,8 @@ class AGoHostHandsNoLibraryWhatAnotherMadeTest {
             	"fmt"
             	"os"
 
-            	"example.com/foreign"
-            	"example.com/foreign/shop"
+            	"example.com/foreignbinding"
+            	"example.com/foreignbinding/shop"
 
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             )
@@ -134,8 +130,8 @@ class AGoHostHandsNoLibraryWhatAnotherMadeTest {
             	"fmt"
             	"os"
 
-            	"example.com/foreign"
-            	"example.com/foreign/m"
+            	"example.com/foreigncalls"
+            	"example.com/foreigncalls/m"
 
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             )
@@ -158,15 +154,15 @@ class AGoHostHandsNoLibraryWhatAnotherMadeTest {
             }
 
             func main() {
-            	a := made(foreignbinding.Load(os.Args[1]))
-            	b := made(foreignbinding.Load(os.Args[2]))
-            	err := a.Run(func(ra *foreignbinding.Run) error {
+            	a := made(foreigncalls.Load(os.Args[1]))
+            	b := made(foreigncalls.Load(os.Args[2]))
+            	err := a.Run(func(ra *foreigncalls.Run) error {
             		bump := made(m.Bump(ra))
-            		err := b.Run(func(rb *foreignbinding.Run) error {
+            		err := b.Run(func(rb *foreigncalls.Run) error {
             			twice := made(m.Twice(rb))
             			fmt.Printf("called: %s\\n", said(bump.Call(rb, 1)))
             			fmt.Printf("handed over: %s\\n", said(twice.Call(rb, bump, 1)))
-            			hosted := m.HostFnIntToInt(func(r *foreignbinding.Run, x int64) (int64, error) { return x + 1, nil })
+            			hosted := m.HostFnIntToInt(func(r *foreigncalls.Run, x int64) (int64, error) { return x + 1, nil })
             			fmt.Printf("a host's: %s\\n", said(twice.Call(rb, hosted, 1)))
             			return nil
             		})
@@ -182,18 +178,24 @@ class AGoHostHandsNoLibraryWhatAnotherMadeTest {
             }
             """;
 
-    @Test
-    void aValueOrABindingAnotherLibraryMadeIsRefusedBeforeTheCall(@TempDir Path into)
-            throws Exception {
+    private static final HostSuite.Scenario VALUES = GoHost.HOSTS.scenario(HOST, into -> {
         TestLibrary a = SoutherBindingTest.compile(into.resolve("a"), SHOP);
         // Another library of the same build: what one made is held apart from the other.
         TestLibrary b = a.copiedTo(into.resolve("b"));
-        Generated binding = GoHost.generated(a, into.resolve("binding"), "example.com/foreignbinding");
-
-        String said = GoHost.ran(into, binding, "example.com/foreignbinding",
-                HOST.replace("\"example.com/foreign\"", "\"example.com/foreignbinding\"")
-                        .replace("\"example.com/foreign/shop\"", "\"example.com/foreignbinding/shop\""),
+        return new HostSuite.Prepared(HostSuite.bound(a, "example.com/foreignbinding").bindings(),
                 List.of(a.library().toString(), b.library().toString(), a.library().toString()));
+    });
+
+    private static final HostSuite.Scenario FUNCTIONS = GoHost.HOSTS.scenario(CALLING, into -> {
+        NativeCompiler.Library a = Documents.library(Documents.FUNCTIONS, into.resolve("a"));
+        NativeCompiler.Library b = Copied.library(a, into.resolve("b"));
+        return new HostSuite.Prepared(HostSuite.bound(a, "example.com/foreigncalls").bindings(),
+                List.of(a.library().toString(), b.library().toString()));
+    });
+
+    @Test
+    void aValueOrABindingAnotherLibraryMadeIsRefusedBeforeTheCall() throws Exception {
+        String said = HostSuite.ran(VALUES);
 
         assertThat(said).isEqualTo("""
                 value: refused
@@ -211,16 +213,8 @@ class AGoHostHandsNoLibraryWhatAnotherMadeTest {
     }
 
     @Test
-    void aFunctionValueAnotherLibraryMadeIsRefusedBeforeTheCall(@TempDir Path into)
-            throws Exception {
-        NativeCompiler.Library a = Documents.library(Documents.FUNCTIONS, into.resolve("a"));
-        NativeCompiler.Library b = Copied.library(a, into.resolve("b"));
-        Generated binding = GoHost.generated(a, into.resolve("binding"), "example.com/foreignbinding");
-
-        String said = GoHost.ran(into, binding, "example.com/foreignbinding",
-                CALLING.replace("\"example.com/foreign\"", "\"example.com/foreignbinding\"")
-                        .replace("\"example.com/foreign/m\"", "\"example.com/foreignbinding/m\""),
-                List.of(a.library().toString(), b.library().toString()));
+    void aFunctionValueAnotherLibraryMadeIsRefusedBeforeTheCall() throws Exception {
+        String said = HostSuite.ran(FUNCTIONS);
 
         assertThat(said).isEqualTo("""
                 called: refused

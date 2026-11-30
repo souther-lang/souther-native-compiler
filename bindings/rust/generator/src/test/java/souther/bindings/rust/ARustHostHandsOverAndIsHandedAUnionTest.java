@@ -1,15 +1,7 @@
 package souther.bindings.rust;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
-
-
-
-import java.nio.file.Path;
-import java.util.List;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -157,15 +149,12 @@ class ARustHostHandsOverAndIsHandedAUnionTest {
             }
             """;
 
-    @Test
-    void aUnionIsAnEnumOfItsMembers(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), SHOP);
-        Generated binding = RustHost.generated(library, into.resolve("binding"),
-                "unions");
+    private static final HostSuite.Scenario SCENARIO =
+            RustHost.HOSTS.scenario(HOST, "unions", SHOP);
 
-        String said = RustHost.ran(into, binding, "unions", HOST,
-                List.of(library.library().toString()));
+    @Test
+    void aUnionIsAnEnumOfItsMembers() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 charge 0: owed 1

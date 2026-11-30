@@ -1,14 +1,9 @@
 package souther.bindings.rust;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
-import souther.nativecode.Generated;
+import souther.bindings.testkit.HostSuite;
 import souther.nativecode.IssueMetaContract;
 
-import java.nio.file.Path;
-import java.util.List;
 import java.util.StringJoiner;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,10 +27,10 @@ class ARustHostIsHandedEachValueOfAnIssueAsItsTypeTest {
                     .formatted(row.label(), row.type(), rust(row.document())));
         }
         return """
-                use shop_binding::meta::*;
-                use shop_binding::raoh::json::prelude::*;
-                use shop_binding::raoh::{Issues, MetaValue};
-                use shop_binding::{Decoding, Library};
+                use issues_binding::meta::*;
+                use issues_binding::raoh::json::prelude::*;
+                use issues_binding::raoh::{Issues, MetaValue};
+                use issues_binding::{Decoding, Library};
 
                 fn written(value: &MetaValue) -> String {
                     match value {
@@ -55,7 +50,7 @@ class ARustHostIsHandedEachValueOfAnIssueAsItsTypeTest {
                     }
                 }
 
-                fn said<T>(read: Result<Result<T, Issues>, shop_binding::Failure>) -> String {
+                fn said<T>(read: Result<Result<T, Issues>, issues_binding::Failure>) -> String {
                     match read {
                         Ok(Ok(_)) => "ok".to_owned(),
                         Ok(Err(issues)) => issues
@@ -80,7 +75,7 @@ class ARustHostIsHandedEachValueOfAnIssueAsItsTypeTest {
                     }
                 }
 
-                fn render<T>(read: Result<Result<T, Issues>, shop_binding::Failure>) -> String {
+                fn render<T>(read: Result<Result<T, Issues>, issues_binding::Failure>) -> String {
                     match read {
                         Ok(Ok(_)) => "ok".to_owned(),
                         Ok(Err(issues)) => issues
@@ -131,13 +126,12 @@ class ARustHostIsHandedEachValueOfAnIssueAsItsTypeTest {
         return "r#\"" + document + "\"#";
     }
 
-    @Test
-    void eachValueIsTheTypeTheJvmHoldsItAs(@TempDir Path into) throws Exception {
-        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), IssueMetaContract.MODULE);
-        Generated binding = RustHost.generated(library, into.resolve("binding"), "shop-binding");
+    private static final HostSuite.Scenario SCENARIO =
+            RustHost.HOSTS.scenario(host(), "issues-binding", IssueMetaContract.MODULE);
 
-        String said = RustHost.ran(into, binding, "shop-binding", host(),
-                List.of(library.library().toString()));
+    @Test
+    void eachValueIsTheTypeTheJvmHoldsItAs() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo(IssueMetaContract.answered(IssueMetaContract.DecimalWritten.STRING));
         assertThat(IssueMetaContract.typesIn(said)).isEqualTo(IssueMetaContract.metaTypes());

@@ -1,9 +1,7 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -95,9 +93,12 @@ class AGoHostHandsOverAndReadsBackASetAndAMapTest {
             }
             """;
 
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/tallybinding", TALLY);
+
     @Test
-    void aSetAndAMapCrossAsSlicesOfWhatTheyHold(@TempDir Path into) throws Exception {
-        String said = GoHost.ran(into, TALLY, "example.com/tallybinding", HOST);
+    void aSetAndAMapCrossAsSlicesOfWhatTheyHold() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 sized: 3

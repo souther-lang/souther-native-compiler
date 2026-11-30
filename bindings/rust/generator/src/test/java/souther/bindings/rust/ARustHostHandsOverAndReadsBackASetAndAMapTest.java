@@ -1,14 +1,8 @@
 package souther.bindings.rust;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
+import souther.bindings.testkit.HostSuite;
 
-
-
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -72,15 +66,12 @@ class ARustHostHandsOverAndReadsBackASetAndAMapTest {
             }
             """;
 
-    @Test
-    void aSetAndAMapCrossAsSlicesOfWhatTheyHold(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), TALLY);
-        Generated binding =
-                RustHost.generated(library, into.resolve("binding"), "tally-binding");
+    private static final HostSuite.Scenario SCENARIO =
+            RustHost.HOSTS.scenario(HOST, "tally-binding", TALLY);
 
-        String said = RustHost.ran(into, binding, "tally-binding", HOST,
-                List.of(library.library().toString()));
+    @Test
+    void aSetAndAMapCrossAsSlicesOfWhatTheyHold() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 sized: 3

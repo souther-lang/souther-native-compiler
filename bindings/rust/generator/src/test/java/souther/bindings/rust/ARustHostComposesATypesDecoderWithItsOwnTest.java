@@ -1,15 +1,7 @@
 package souther.bindings.rust;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
-
-
-
-import java.nio.file.Path;
-import java.util.List;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -141,14 +133,12 @@ class ARustHostComposesATypesDecoderWithItsOwnTest {
             }
             """;
 
-    @Test
-    void aTypesDecoderComposesWithRaohsAndReportsAtItsPath(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), ORDERING);
-        Generated binding = RustHost.generated(library, into.resolve("binding"), "shop-binding");
+    private static final HostSuite.Scenario SCENARIO =
+            RustHost.HOSTS.scenario(HOST, "shop-binding", ORDERING);
 
-        String said = RustHost.ran(into, binding, "shop-binding", HOST,
-                List.of(library.library().toString()));
+    @Test
+    void aTypesDecoderComposesWithRaohsAndReportsAtItsPath() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 individual: ok

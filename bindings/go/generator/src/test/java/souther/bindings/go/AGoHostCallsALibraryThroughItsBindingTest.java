@@ -1,15 +1,7 @@
 package souther.bindings.go;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
-
-
-
-import java.nio.file.Path;
-import java.util.List;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -202,13 +194,12 @@ class AGoHostCallsALibraryThroughItsBindingTest {
             after: 9
             """;
 
-    @Test
-    void aGoApplicationUsesTheModelThroughItsGeneratedPackages(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), SHOP);
-        Generated binding = GoHost.generated(library, into.resolve("acme"), "example.com/acme");
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/acme", SHOP);
 
-        String said = GoHost.ran(into, binding, "example.com/acme", HOST, List.of(library.library().toString()));
+    @Test
+    void aGoApplicationUsesTheModelThroughItsGeneratedPackages() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo(ANSWERED);
     }

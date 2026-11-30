@@ -1,13 +1,9 @@
 package souther.bindings.rust;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
+import souther.bindings.testkit.HostSuite;
 import souther.nativecode.Documents;
-import souther.nativecode.NativeCompiler;
 
-import java.nio.file.Path;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -75,15 +71,12 @@ class ARustHostCallsAndHandsOverAFunctionValueTest {
             }
             """;
 
-    @Test
-    void aFunctionValueIsAnEnumOfTheLibrarysAndTheHostsOwn(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library =
-                Documents.library(Documents.FUNCTIONS, into.resolve("native"));
-        Generated binding =
-                RustHost.generated(library, into.resolve("binding"), "calling");
+    private static final HostSuite.Scenario SCENARIO = RustHost.HOSTS.scenario(HOST, into ->
+            HostSuite.bound(Documents.library(Documents.FUNCTIONS, into), "calling"));
 
-        String said = RustHost.ran(into, binding, "calling", HOST,
-                List.of(library.library().toString()));
+    @Test
+    void aFunctionValueIsAnEnumOfTheLibrarysAndTheHostsOwn() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 bump: 8

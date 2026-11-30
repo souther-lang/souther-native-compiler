@@ -1,16 +1,16 @@
 package souther.bindings.rust;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
-
+import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.SoutherBindingTest;
+import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Copied;
 import souther.nativecode.Documents;
+import souther.nativecode.Generated;
 import souther.nativecode.NativeCompiler;
 
-
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -112,8 +112,8 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
             """;
 
     private static final String CALLING = """
-            use calling::m::{self, FnIntToInt};
-            use calling::{Failure, Library};
+            use foreign_calling::m::{self, FnIntToInt};
+            use foreign_calling::{Failure, Library};
 
             fn said<T: std::fmt::Debug>(called: Result<T, Failure>) -> String {
                 match called {
@@ -143,27 +143,96 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
             }
             """;
 
-    /** The library of {@link Documents#FUNCTIONS}, built once for the class: no test changes it. */
-    @TempDir
-    static Path built;
+    /**
+     * A host reading the address out of a function value, over the crate {@code crate}. It must
+     * not build.
+     */
+    private static String reading(String crate) {
+        return """
+                use %1$s::m::{self, FnIntToInt};
+                use %1$s::Library;
 
-    private static NativeCompiler.Library functions;
-
-    @org.junit.jupiter.api.BeforeAll
-    static void build() throws Exception {
-        functions = Documents.library(Documents.FUNCTIONS, built.resolve("functions"));
+                fn main() {
+                    let path = std::env::args().nth(1).unwrap();
+                    // SAFETY: the library the binding was generated from.
+                    let library = unsafe { Library::load(path) }.unwrap();
+                    library.run(|run| {
+                        let bump: FnIntToInt<'_> = m::bump(run).unwrap();
+                        let FnIntToInt(_held) = bump;
+                    }).unwrap();
+                }
+                """.formatted(crate.replace('-', '_'));
     }
 
-    @Test
-    void aValueOrABindingAnotherLibraryMadeIsRefusedBeforeTheCall(@TempDir Path into)
-            throws Exception {
+    /**
+     * A host putting the address of one function type into another, over the crate {@code crate}.
+     * It must not build.
+     */
+    private static String putting(String crate) {
+        return """
+                use %1$s::m::{self, FnIntToInt, FnIntToFnIntToInt};
+                use %1$s::Library;
+
+                fn main() {
+                    let path = std::env::args().nth(1).unwrap();
+                    // SAFETY: the library the binding was generated from.
+                    let library = unsafe { Library::load(path) }.unwrap();
+                    library.run(|run| {
+                        let bump: FnIntToInt<'_> = m::bump(run).unwrap();
+                        let _ = FnIntToFnIntToInt(bump.0);
+                    }).unwrap();
+                }
+                """.formatted(crate.replace('-', '_'));
+    }
+
+    /** The library of {@link Documents#FUNCTIONS}, built once for the class: no host changes it. */
+    private static NativeCompiler.Library functions;
+
+    /** The library of {@link Documents#FUNCTIONS}, built into {@code into} if it is not yet built. */
+    private static synchronized NativeCompiler.Library functions(Path into)
+            throws IOException, InterruptedException {
+        if (functions == null) {
+            functions = Documents.library(Documents.FUNCTIONS, into);
+        }
+        return functions;
+    }
+
+    private static final HostSuite.Scenario VALUES = RustHost.HOSTS.scenario(HOST, into -> {
         TestLibrary a = SoutherBindingTest.compile(into.resolve("a"), SHOP);
         // Another library of the same build: what one made is held apart from the other.
         TestLibrary b = a.copiedTo(into.resolve("b"));
-        Generated binding = RustHost.generated(a, into.resolve("binding"), "foreign");
+        return new HostSuite.Prepared(List.of(new HostSuite.Bound(a.bindingInput(), "foreign")),
+                List.of(a.library().toString(), b.library().toString(), a.library().toString()));
+    });
 
-        String said = RustHost.ran(into, binding, "foreign", HOST, List.of(a.library().toString(),
-                b.library().toString(), a.library().toString()));
+    private static final HostSuite.Scenario FUNCTION_VALUES = RustHost.HOSTS.scenario(CALLING,
+            into -> {
+                NativeCompiler.Library a = functions(into.resolve("functions"));
+                NativeCompiler.Library b = Copied.library(a, into.resolve("b"));
+                HostSuite.Prepared bound = HostSuite.bound(a, "foreign-calling");
+                return new HostSuite.Prepared(bound.bindings(),
+                        List.of(a.library().toString(), b.library().toString()));
+            });
+
+    /**
+     * The host of {@link #reading} without the reach into the value, which builds: the names it
+     * uses exist, so what is refused there is the reach and not a name.
+     */
+    private static final HostSuite.Scenario READING_NAMES = RustHost.HOSTS.scenario(
+            reading("reading").replace("let FnIntToInt(_held) = bump;", "let _ = &bump;"),
+            into -> HostSuite.bound(functions(into.resolve("functions")), "reading"));
+
+    /** The host of {@link #putting} without the reach into the value, which builds. */
+    private static final HostSuite.Scenario PUTTING_NAMES = RustHost.HOSTS.scenario(
+            putting("putting")
+                    .replace("use putting::m::{self, FnIntToInt, FnIntToFnIntToInt};",
+                            "use putting::m::{self, FnIntToInt};")
+                    .replace("let _ = FnIntToFnIntToInt(bump.0);", "let _ = &bump;"),
+            into -> HostSuite.bound(functions(into.resolve("functions")), "putting"));
+
+    @Test
+    void aValueOrABindingAnotherLibraryMadeIsRefusedBeforeTheCall() throws Exception {
+        String said = HostSuite.ran(VALUES);
 
         assertThat(said).isEqualTo("""
                 value: refused
@@ -181,14 +250,8 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
     }
 
     @Test
-    void aFunctionValueAnotherLibraryMadeIsRefusedBeforeTheCall(@TempDir Path into)
-            throws Exception {
-        NativeCompiler.Library a = functions;
-        NativeCompiler.Library b = Copied.library(a, into.resolve("b"));
-        Generated binding = RustHost.generated(a, into.resolve("binding"), "calling");
-
-        String said = RustHost.ran(into, binding, "calling", CALLING,
-                List.of(a.library().toString(), b.library().toString()));
+    void aFunctionValueAnotherLibraryMadeIsRefusedBeforeTheCall() throws Exception {
+        String said = HostSuite.ran(FUNCTION_VALUES);
 
         assertThat(said).isEqualTo("""
                 called: refused
@@ -213,50 +276,14 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
      */
     @Test
     void aFunctionValueCannotBeUnderAnotherFunctionType(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = functions;
-        Generated binding = RustHost.generated(library, into.resolve("binding"),
-                "calling");
-        String reading = """
-                use calling::m::{self, FnIntToInt};
-                use calling::Library;
+        HostSuite.ran(READING_NAMES);
+        HostSuite.ran(PUTTING_NAMES);
 
-                fn main() {
-                    let path = std::env::args().nth(1).unwrap();
-                    // SAFETY: the library the binding was generated from.
-                    let library = unsafe { Library::load(path) }.unwrap();
-                    library.run(|run| {
-                        let bump: FnIntToInt<'_> = m::bump(run).unwrap();
-                        let FnIntToInt(_held) = bump;
-                    }).unwrap();
-                }
-                """;
-        String putting = """
-                use calling::m::{self, FnIntToInt, FnIntToFnIntToInt};
-                use calling::Library;
-
-                fn main() {
-                    let path = std::env::args().nth(1).unwrap();
-                    // SAFETY: the library the binding was generated from.
-                    let library = unsafe { Library::load(path) }.unwrap();
-                    library.run(|run| {
-                        let bump: FnIntToInt<'_> = m::bump(run).unwrap();
-                        let _ = FnIntToFnIntToInt(bump.0);
-                    }).unwrap();
-                }
-                """;
-
-        // The names exist: the same programs without the reach into the value build, so what is
-        // refused below is the reach and not a name.
-        RustHost.ran(into, binding, "calling", reading.replace("let FnIntToInt(_held) = bump;",
-                "let _ = &bump;"), List.of(library.library().toString()));
-        RustHost.ran(into, binding, "calling", putting
-                .replace("use calling::m::{self, FnIntToInt, FnIntToFnIntToInt};",
-                        "use calling::m::{self, FnIntToInt};")
-                .replace("let _ = FnIntToFnIntToInt(bump.0);", "let _ = &bump;"),
-                List.of(library.library().toString()));
-
-        assertThat(RustHost.refused(into, binding, "calling", reading)).contains("private fields");
-        assertThat(RustHost.refused(into, binding, "calling", putting))
+        NativeCompiler.Library library = functions(into.resolve("functions"));
+        Generated binding = RustHost.generated(library, into.resolve("binding"), "calling");
+        assertThat(RustHost.refused(into, binding, "calling", reading("calling")))
+                .contains("private fields");
+        assertThat(RustHost.refused(into, binding, "calling", putting("calling")))
                 .contains("field `0` of struct `FnIntToInt` is private");
     }
 }
