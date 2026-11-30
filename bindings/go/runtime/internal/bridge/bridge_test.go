@@ -3,6 +3,7 @@ package bridge_test
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,6 +90,21 @@ func TestALibraryIsCalledThroughItsAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A call the library had no room for is over, and the run it was made in is not: the next call in
+// it answers.
+func TestACallWithNoRoomEndsAndTheNextCallAnswers(t *testing.T) {
+	lib := load(t, "fake")
+	_ = lib.Run(func(r *bridge.Run) error {
+		if _, err := bridge.Double(r, math.MaxInt64); !errors.Is(err, souther.ErrRunNoRoom) {
+			t.Errorf("Double(MaxInt64): %v", err)
+		}
+		if got, err := bridge.Double(r, 21); err != nil || got != 42 {
+			t.Errorf("Double(21) after it = %d, %v", got, err)
+		}
+		return nil
+	})
 }
 
 func TestAFileThatIsNoLibraryIsNotLoaded(t *testing.T) {

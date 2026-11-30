@@ -69,6 +69,7 @@ var Spec = souther.Spec{
 		"INJECTION_UNBOUND":            0x7ffffffd,
 		"INJECTION_PROTOCOL_VIOLATION": 0x7ffffffe,
 		"HOST_EXCEPTION":               0x7fffffff,
+		"RUN_NO_ROOM":                  0x7ffffffb,
 	},
 	Symbols: []string{"fake_bind", "fake_call", "fake_double", "fake_implement", "fake_run"},
 }

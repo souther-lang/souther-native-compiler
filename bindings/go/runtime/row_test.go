@@ -66,6 +66,15 @@ func TestARowEndedByTheLibraryHasTheErrorACallWouldHave(t *testing.T) {
 	}
 }
 
+func TestARowWithNoRoomEndedForThatReason(t *testing.T) {
+	called := 0
+	row := rowsOf(&called).Asserted(0, RowNamed("wide"),
+		func(*Run[tagA], unsafe.Pointer, *uint8, *unsafe.Pointer) Status { return runNoRoom })
+	if outcome := evaluated(t, row); outcome.Disposition() != Ended || !errors.Is(outcome.Err(), ErrRunNoRoom) {
+		t.Fatalf("%v", outcome)
+	}
+}
+
 func TestARowAnsweredWithNoVerdictWrittenIsAViolation(t *testing.T) {
 	called := 0
 	row := rowsOf(&called).Asserted(0, RowUnnamed(1),

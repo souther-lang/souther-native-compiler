@@ -235,7 +235,10 @@ another runtime made), which comes back as itself; a panic is caught
 before it reaches the library and raised again where the call returns. A behavior reached through a
 requirement it was handed nothing for is `souther.ErrUnbound`, and a computation the library ended
 without an answer for a reason of its own is a `*souther.Abort` carrying the status and the name
-the manifest gives it.
+the manifest gives it. A call the library had no room to work out the answer of, at the working
+width an exact answer needs (`RUN_NO_ROOM`), is `souther.ErrRunNoRoom`: the language gives no reason
+for it, so it is no `*souther.Abort`. The call is over and nothing else is: the runs open around it
+stay open, what was made in them is good until they end, and the next call is made as any other.
 
 ## Holding an implementation to the rows of its behavior
 
@@ -254,7 +257,8 @@ set in another order, keeps it, which the external form does not. The `souther.R
 which of `Kept`, `NotKept`, `Answered` (an owed row's answer, with no verdict), `Ended` and `NotRun`
 it came to. `Answer` is the answer in external form, for a report and nothing else; `Err` is what an
 ended row came to, as a call of the behavior would (a `*souther.HostError` where the implementation
-returned an error, a `*souther.Abort` where the library ended it); a panic in the implementation is
+returned an error, a `*souther.Abort` where the library ended it, `souther.ErrRunNoRoom` where it
+had no room to work the answer out); a panic in the implementation is
 raised again. `Failed` is whether the answer did not keep the row or the row ended, and `String`
 says the outcome in one line. A row that was `NotRun` has not failed and was not held to anything
 either, so the test below skips it rather than letting it pass: `Kept` is what says the
@@ -312,7 +316,7 @@ binding's own would have to be, where that name is another's in the package.
 
 ## The protocol and the ABI generation
 
-What a generated package may call of this module is its protocol (`souther.Protocol`, now 9). The
+What a generated package may call of this module is its protocol (`souther.Protocol`, now 10). The
 surface of each protocol is recorded under [`protocol`](protocol), a test fails where the surface
 is not what the record says, and a generated package does not compile against another protocol
 than the one it was written for. A change to what a generated package may call is a new protocol,
@@ -321,7 +325,7 @@ not an edit of one.
 That is separate from the library's ABI generation. This module calls a library of one generation
 (`souther.ABIGeneration`) and asks each library for its generation before anything else, as above.
 A function generated for a behavior or a type also carries the generation in its name
-(`souther15_m_shop_b_quote`), so a binding generated against another generation finds none of its
+(`souther16_m_shop_b_quote`), so a binding generated against another generation finds none of its
 functions.
 
 ## Platforms and versions

@@ -1,0 +1,889 @@
+package souther // import "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
+
+Package souther is what every Go binding of a Souther library runs on.
+
+A library keeps what a computation makes in an arena of its own, one for each OS
+thread, and a run is a scope of it that the library is told to close, dropping
+what was made in it, when the run ends. A value made in a run is an address into
+that arena, good until then. The Rust runtime holds that in types. Go cannot,
+so a value keeps the run it was made in and is checked when it is used:
+
+  - A run holds its goroutine on one OS thread (runtime.LockOSThread) from the
+    scope's opening to its closing, and everything is made on that thread.
+    No other goroutine runs on a locked thread, so being on the run's thread is
+    being in the run's goroutine.
+  - Using a value after its run ended, from another goroutine, or through a
+    run that is not the innermost one is a program that Rust does not compile.
+    Here it panics with a *Misuse.
+  - What Rust reports at run time is an error here as well: a value another
+    runtime made (ErrForeignHandle), and a second root run of one runtime on one
+    thread (ErrAlreadyRunning).
+  - Reading a value, and copying what a native call answered into the host's own
+    memory, leave no arena-owned value with the caller, and need the value's run
+    to be live and on this thread. Whatever makes a new value in the arena needs
+    the run it is made in to be the innermost.
+
+A binding gives each generated library a tag type B, and its Run and Ref are
+of that tag: a run of another generated binding is another type, and does not
+compile.
+
+A library's runtime is known by its identity, the address of its
+souther_scope_open. Whatever works on one arena has one, so two [Runtime]s with
+the same identity are two handles on one arena, however the library was reached.
+
+CONSTANTS
+
+const ABIGeneration uint32 = 16
+    ABIGeneration is the ABI generation this package calls a library as,
+    which Load refuses any other of.
+
+const Protocol = 10
+    Protocol is the number of what this package's public surface is, which every
+    generated package is written against and refuses to compile without. The
+    surface of each protocol is recorded in protocol/<n>.txt, and a test fails
+    where it is not what the record says: a change to what a generated package
+    may call is a new protocol, with its own record, and not an edit of one.
+
+    It says nothing of the native library, whose ABI generation Load asks it
+    for, and everything of what a generated package and this package agree on,
+    which Go compiles.
+
+
+VARIABLES
+
+var (
+	// ErrUnbound is a behavior reached through a requirement it was handed nothing for.
+	ErrUnbound = errors.New("a behavior was reached through a requirement it was handed nothing for")
+	// ErrProtocolViolation is a host implementation that answered what it may not, or said it
+	// failed and nothing was kept.
+	ErrProtocolViolation = errors.New("a host implementation answered what it may not, or failed and left nothing")
+	// ErrForeignHandle is a value, a function value or what stands for a required behavior that
+	// another runtime made, handed to this one's. The call was not made.
+	ErrForeignHandle = errors.New("a value that another library's runtime made was handed to this one's")
+	// ErrAlreadyRunning is a root run asked for where one of the same runtime is already open on
+	// this thread. A run inside it is opened from it with [Run.Scope].
+	ErrAlreadyRunning = errors.New("a run of this library is already open on this thread; a run inside it is opened from it with Scope")
+	// ErrRunNoRoom is a call the library had no room to work out the answer of, at the working
+	// width an exact answer needs: the answer exists, and the language gives no reason it does
+	// not, so it is no [*Abort]. The call is over and nothing else is: the runs open around it
+	// stay open, what was made in them is good until they end, and the next call is made as any
+	// other.
+	ErrRunNoRoom = errors.New("the library had no room to work out the answer at the width it needs")
+)
+var (
+	// ErrExpired is a value used after the run it was made in ended.
+	ErrExpired = errors.New("the run this was made in has ended")
+	// ErrRunOnAnotherGoroutine is a run, or a value made in one, used from another goroutine than
+	// the one that opened it.
+	ErrRunOnAnotherGoroutine = errors.New("a run belongs to the goroutine that opened it")
+	// ErrNotTheInnermostRun is something made through a run while a run inside it is open.
+	ErrNotTheInnermostRun = errors.New("something was made through a run that is not the innermost one")
+	// ErrNoValue is a value that was never made: the zero value of a handle.
+	ErrNoValue = errors.New("this handle holds no value: it is a zero value, and was not made by the library")
+	// ErrNoCallOpen is a host implementation the library reached while no call is open through
+	// the run it was made in: one made in a run and handed to a call of another library.
+	ErrNoCallOpen = errors.New("a host implementation was reached by no call open through the run it was made in")
+)
+var ErrNotTemporal = errors.New("numbers that name no value of a temporal type")
+    ErrNotTemporal is numbers that name no value of a temporal type.
+
+var ErrNotUTF8 = errors.New("text handed to the library is not valid UTF-8")
+    ErrNotUTF8 is text handed to the library that is not UTF-8, which a String
+    holds only as.
+
+var ErrScopeRefused = errors.New("the library refused to close the innermost scope this package opened")
+    ErrScopeRefused is the library refusing to close the innermost scope this
+    package opened, which is this package and the library disagreeing about
+    which scopes are open, and nothing a program did. What a run came to stays
+    what it came to, and this is joined to it.
+
+
+FUNCTIONS
+
+func Addr[T any](s []T) unsafe.Pointer
+    Addr is where the elements of s are, to hand to the library for the length
+    of a call: an address even where there are none, which the library then
+    reads none of.
+
+func Amount[B any](r *Run[B], word unsafe.Pointer) raoh.Decimal
+    Amount is the Decimal the library answered, with the scale it has: 1.50 is
+    150 at scale 2 and 1.5 is 15 at scale 1, and Scale says which. Two are equal
+    as amounts by Cmp, and as Go values only where they are written alike.
+
+func Call[B any](r *Run[B], native func() Status) error
+    Call calls into the library: native is the call, made while r is the
+    innermost run, and what it answers is the status the call answered.
+
+    A host implementation the library calls back meanwhile is lent the innermost
+    run through Host, and a panic it raised is raised again here, once the
+    library has returned.
+
+    It returns the failure the status says, where it is not the one saying the
+    call answered: a *HostError where a host implementation answered one.
+
+func Called[B any](r *Run[B], native func() Status) error
+    Called is Call for a caller that has asked Making of r already, as every
+    function a binding generates does before anything else, so that the run is
+    asked once and by the first thing a function does, whatever it goes on to
+    do. It is not the way to call for one that has not.
+
+func Crossing(err error) error
+    Crossing marks err as one met while crossing a host implementation's answer,
+    such as text with no place as a String or a value another runtime made.
+    The call into the library comes to err itself, where any other error an
+    implementation returns comes to a *HostError.
+
+func DateTimeWord[B any](r *Run[B], dt DateTime) (unsafe.Pointer, error)
+    DateTimeWord is dt as the library holds a DateTime, made in r.
+
+func DateWord[B any](r *Run[B], date Date) (unsafe.Pointer, error)
+    DateWord is date as the library holds a Date, made in r.
+
+func Decimal[B any](r *Run[B], d raoh.Decimal) (unsafe.Pointer, error)
+    Decimal is d as the library holds a Decimal, made in r. The unscaled digits
+    are the integer's text and never the value's written form, so they are never
+    fallible on what a String holds. It returns ErrProtocolViolation where the
+    library says they name no Decimal, which a raoh.Decimal never is.
+
+func Decoder[B, T any](r *Run[B], decode func(*Run[B], []byte) (T, error)) raoh.Decoder[any, T]
+    Decoder is decode, a type's reading of its external form, as a raoh decoder
+    of what a host has decoded already, reading in r: a host composes it with
+    decoders of its own, as a JVM host composes a type's decoder(), so that the
+    issues of both come back together.
+
+    What it is handed is a value of raoh's input model, such as what
+    raoh.DecodeJSON read, and the library reads text, so the value is written
+    back as the JSON it is: an object's members in the order they came in,
+    and a number as it was written. What the library finds wrong is found at
+    the path the decoder was reached at. A member that is not there is raoh's
+    to report, as it is for any field, since there is no text to hand over;
+    null is handed over, and the type says whether it takes one. A value that no
+    JSON writes is a type_mismatch. Any other error of decode, the run ending,
+    stops the decode and is not taken for invalid input.
+
+    Unlike raoh's own decoders, it holds r, and is good only while r is the
+    innermost run open, on the goroutine that opened it: made for one decode
+    inside the run, not kept past it or shared with another goroutine. A decode
+    outside that panics with a *Misuse, as any other use of r does.
+
+func HostFunction[B any](r *Run[B], key any, dispatch func() any, implement func(room, userdata unsafe.Pointer) unsafe.Pointer) unsafe.Pointer
+    HostFunction is a function of the host's own made into a function value
+    the library calls, made in r: implement is the library's function making
+    one of the shape, handed room for what it is laid out as and the userdata
+    the library hands the function first, which holds what dispatch makes.
+    The room and the userdata are held until r ends.
+
+    key says which function of the host's this is: one handed over again in this
+    run is the value it was made into the first time, however often the library
+    calls it.
+
+func InstantOf(t time.Time) (Instant, error)
+    InstantOf is the Instant of t, which is the same moment in any zone.
+
+func InstantWord[B any](r *Run[B], i Instant) (unsafe.Pointer, error)
+    InstantWord is i as the library holds an Instant, made in r.
+
+func Load[B any](path string, spec Spec) (*Library[B], error)
+    Load opens the library file at path as the library of a binding of the tag
+    B.
+
+    It asks the file which ABI generation it answers to before anything else,
+    by the one query every generation has (souther_abi_generation),
+    and returns an *UnsupportedGeneration where it is not ABIGeneration.
+    It then asks the file which manifest and declarations it was linked beside,
+    and returns a *SurfaceMismatch where that is not the binding's Spec.Surface:
+    a library of the same generation and the same names built from another
+    form of the model is refused here, before anything of it is called. It then
+    checks that every function the binding calls is there.
+
+func Making[B any](r *Run[B])
+    Making panics with a *Misuse unless something may be made through r: it is
+    live, is on this goroutine, and is the innermost run. A generated function
+    that hands the library a list or a union it builds itself asks first,
+    before anything is made.
+
+func NewDate(year int32, month, day uint8) (Date, error)
+    NewDate is the Date of year, month and day, or ErrNotTemporal where the
+    calendar has no such day, or the year is past what a Date holds.
+
+func NewInstant(second int64, nano uint32) (Instant, error)
+    NewInstant is the Instant second seconds and nano nanoseconds after
+    1970-01-01T00:00:00Z, or ErrNotTemporal where the nanosecond is not below a
+    second, or the moment is past what an Instant holds.
+
+func NewTime(hour, minute, second uint8) (Time, error)
+    NewTime is the Time of hour, minute and second, or ErrNotTemporal where they
+    name no time of day.
+
+func NoValue()
+    NoValue panics with a *Misuse for a value that was never made: a nil
+    interface where the model has a union, which has no zero value.
+
+func Reading[B any](r *Run[B], decoded unsafe.Pointer) (unsafe.Pointer, error)
+    Reading is what reading a value out of its external form, or constructing
+    one, came to: the address of the value the library read or built, or the
+    issues found in it as a *raoh.Issues error, or an invalid_format issue where
+    the text is not JSON. A construction refused is refused for the one clause
+    that did not hold, the issue the type's decoder answers for the same value.
+
+func String[B any](r *Run[B], text string) (unsafe.Pointer, error)
+    String is text as the library holds a String, made in r, for a call about to
+    be made in it.
+
+    The library puts text in NFC where it takes it, by the Unicode version
+    the language names, and asks of the host only that it is UTF-8. It returns
+    ErrNotUTF8 where it is not, and an *Abort of REQUIRED_FORM_HAS_NO_PLACE
+    where the canonical value is longer than a String holds.
+
+func Text[B any](r *Run[B], word unsafe.Pointer) string
+    Text is the text of a String the library answered, copied into a Go string:
+    the bytes are in the arena, and are good only until the run they were made
+    in ends. word is the address the library answered, and r the run it was made
+    in or one inside it.
+
+func TimeWord[B any](r *Run[B], t Time) (unsafe.Pointer, error)
+    TimeWord is t as the library holds a Time, made in r.
+
+func UserdataValue(userdata unsafe.Pointer) any
+    UserdataValue is the v that [Run.userdata] made userdata of.
+
+
+TYPES
+
+type Abort struct {
+	Status Status
+	// Name is what the manifest calls the status, empty where it names none.
+	Name string
+}
+    Abort is a computation that ended without an answer, for the reason the
+    library numbers.
+
+func (e *Abort) Error() string
+
+type Capability[B any] struct {
+	// Has unexported fields.
+}
+    Capability stands for a behavior another requires: a behavior bound in turn,
+    or a host's own implementation of one. The library calls through it, and
+    reads what it points at, for as long as anything bound to it may be called,
+    so it is laid out in C memory a run holds until it ends.
+
+    The runtime that made it is the only one it may be handed to: a call made
+    with one another runtime made, or bound to one at any depth, is refused
+    before it is made.
+
+func Bound[B any](r *Run[B], requires []Capability[B], bind func(capability, requirements unsafe.Pointer)) Capability[B]
+    Bound is a behavior bound to what stands for each behavior it requires,
+    in the order it requires them, and its own capability where something may
+    require it: bind is the library's function that writes it, handed room for
+    it and the address of the capabilities of what it requires.
+
+    What is made is held until r ends. The capabilities bound to are borrowed
+    from the runs they were made in, and each is asked whether it is good where
+    a call is made.
+
+func Implemented[B any](r *Run[B], dispatch any, implement func(capability, hosted, userdata unsafe.Pointer)) Capability[B]
+    Implemented is a host's own implementation of a behavior, made into a
+    capability the library calls it through: implement is the library's function
+    making it, handed room for the capability, room for what it is read out of,
+    and the userdata the library hands the implementation first, which holds
+    dispatch. All of it is held until r ends.
+
+func (c Capability[B]) Requirements(r *Run[B]) (unsafe.Pointer, error)
+    Requirements is what a call of the behavior in r is handed first: the
+    address of the capabilities of what it requires, or nil where it requires
+    nothing.
+
+    It panics with a *Misuse where the run the behavior was bound in has ended
+    or is on another goroutine, and returns ErrForeignHandle where another
+    runtime bound it, or bound anything it stands on: the call would run another
+    library's code over this one's arena.
+
+type Date struct {
+	// Has unexported fields.
+}
+    Date is a Souther Date: a day of the proleptic ISO calendar, in a year a
+    java.time.LocalDate holds. It is comparable and its zero value is no date:
+    make one with NewDate.
+
+func DateOf[B any](r *Run[B], word unsafe.Pointer) Date
+    DateOf is the Date the library answered.
+
+func (d Date) Day() uint8
+    Day is the day of the month, from 1.
+
+func (d Date) MarshalJSON() ([]byte, error)
+    MarshalJSON writes the Date as Raoh observes one: the JSON string of its
+    text.
+
+func (d Date) Month() uint8
+    Month is the month, from 1.
+
+func (d Date) String() string
+    String is the text LocalDate.toString writes for it.
+
+func (d Date) Year() int32
+    Year is the year, which is negative before year 1 as the ISO calendar
+    counts.
+
+type DateTime struct {
+	// Has unexported fields.
+}
+    DateTime is a Souther DateTime: a date and a time of day, in no zone.
+
+func DateTimeOf[B any](r *Run[B], word unsafe.Pointer) DateTime
+    DateTimeOf is the DateTime the library answered.
+
+func NewDateTime(date Date, time Time) DateTime
+    NewDateTime is the DateTime of date at time.
+
+func (d DateTime) Date() Date
+    Date is the day.
+
+func (d DateTime) MarshalJSON() ([]byte, error)
+    MarshalJSON writes the DateTime as Raoh observes one: the JSON string of its
+    text.
+
+func (d DateTime) String() string
+    String is the text LocalDateTime.toString writes for it.
+
+func (d DateTime) Time() Time
+    Time is the time of day.
+
+type Disposition int
+    Disposition is what came of evaluating a row.
+
+const (
+	// NotRun is a row with nothing to run: one the compile could not read, or one stating an
+	// answer the library cannot compare one with.
+	NotRun Disposition = iota
+	// Kept is an answer that keeps the row.
+	Kept
+	// NotKept is an answer that does not keep the row.
+	NotKept
+	// Answered is an answer to a row whose answer is owed, of which nothing is said but what it is.
+	Answered
+	// Ended is a row that ended with no answer: the implementation failed, the library ended the
+	// computation for a reason of its own, such as a value that holds no invariant of its type, or
+	// the library had no room to work the answer out.
+	Ended
+)
+func (d Disposition) String() string
+
+type HostError struct{ Err error }
+    HostError is a call that a host implementation it called back answered a
+    failure of its own for. Err is the failure the implementation returned.
+
+func (e *HostError) Error() string
+
+func (e *HostError) Unwrap() error
+
+type Instant struct {
+	// Has unexported fields.
+}
+    Instant is a Souther Instant: a moment, as the second from
+    1970-01-01T00:00:00Z and the nanosecond within it, in the range
+    java.time.Instant holds.
+
+func InstantOfWord[B any](r *Run[B], word unsafe.Pointer) Instant
+    InstantOfWord is the Instant the library answered.
+
+func (i Instant) MarshalJSON() ([]byte, error)
+    MarshalJSON writes the Instant as Raoh observes one: the JSON string of its
+    text.
+
+func (i Instant) Nano() uint32
+    Nano is the nanosecond within the second.
+
+func (i Instant) Second() int64
+    Second is the second from 1970-01-01T00:00:00Z.
+
+func (i Instant) String() string
+    String is the text Instant.toString writes for it: in UTC, with a fraction
+    only where there is one.
+
+func (i Instant) Time() time.Time
+    Time is the moment as a time.Time in UTC.
+
+type Layout struct {
+	// Pointer is the size of a pointer to a capability, which the capabilities of what a behavior
+	// requires are laid out as an array of.
+	Pointer uintptr
+	// Capability is the size of souther_capability.
+	Capability uintptr
+	// Hosted is the size of souther_hosted.
+	Hosted uintptr
+	// HostedFunction is the size of souther_hosted_function.
+	HostedFunction uintptr
+}
+    Layout is what the library's declarations say a host lays out room for, in
+    bytes, as the C compiler says them: the size of a pointer, of a capability,
+    of what a host's implementation is read out of, and of what a function value
+    of the host's is. It is never worked out here, since it is the declarations'
+    and not this package's: a room a size too small is one the library writes
+    past.
+
+type Library[B any] struct {
+	// Has unexported fields.
+}
+    Library is a loaded library, of the binding B was made for.
+
+func (l *Library[B]) Run(f func(*Run[B]) error) error
+    Run opens a root run of the library on this goroutine, hands it to f,
+    and drops everything made in it once f has returned, or panicked. It holds
+    the goroutine on its OS thread until then.
+
+    It returns f's error, and ErrAlreadyRunning where a root run of this runtime
+    is open on this thread, through this handle on it or another one.
+
+func (l *Library[B]) Runtime() *Runtime
+    Runtime is the runtime the library was built with.
+
+func (l *Library[B]) Symbol(name string) unsafe.Pointer
+    Symbol is where the library has name, which Load resolved: a function the
+    binding was generated to call. It panics for a name the binding did not say
+    it calls.
+
+type MissingSymbols struct {
+	Path  string
+	Names []string
+}
+    MissingSymbols are functions the binding calls that the library file does
+    not have, which is then not the library the binding was generated from.
+    A library of another ABI generation is refused before this is asked,
+    as UnsupportedGeneration.
+
+func (e *MissingSymbols) Error() string
+
+type Misuse struct{ Err error }
+    Misuse is a program that uses a run in a way Rust's types do not let it:
+    a value after its run ended, a run from another goroutine, or a run that
+    is not the innermost. It is a fault of the program and not a condition
+    to handle, so it is raised as a panic. Err is one of ErrExpired,
+    ErrRunOnAnotherGoroutine, ErrNotTheInnermostRun, ErrNoValue and
+    ErrNoCallOpen.
+
+func (m *Misuse) Error() string
+
+func (m *Misuse) Unwrap() error
+
+type Option[T any] struct {
+	// Has unexported fields.
+}
+    Option is an optional value of the model: a value, or nothing. It is a type
+    of its own, since a pointer cannot tell an optional that holds nothing from
+    one that holds an optional that holds nothing.
+
+    The zero value holds nothing.
+
+func None[T any]() Option[T]
+    None is an optional that holds nothing.
+
+func Some[T any](value T) Option[T]
+    Some is an optional that holds value.
+
+func (o Option[T]) Get() (T, bool)
+    Get is what it holds, and whether it holds one.
+
+func (o Option[T]) IsSome() bool
+    IsSome is whether it holds a value.
+
+func (o Option[T]) OrElse(fallback T) T
+    OrElse is what it holds, or fallback where it holds nothing.
+
+type Ref[B any] struct {
+	// Has unexported fields.
+}
+    Ref is a value in a library's arena: where it stands, and the run it was
+    made in. It is good until that run ends.
+
+func NewRef[B any](run *Run[B], ptr unsafe.Pointer) Ref[B]
+    NewRef is the value at ptr, which the library answered in run. ptr is memory
+    of the library's arena and never Go's.
+
+func (v Ref[B]) In(run *Run[B]) (unsafe.Pointer, error)
+    In is where the value stands, to hand to a computation started in run.
+
+    It panics with a *Misuse where either run has ended, is on another
+    goroutine, or where run is not the innermost. A value made in a run outside
+    run is good here; one made inside has ended. It returns ErrForeignHandle
+    where another runtime made the value: its address is one of another arena,
+    which the computation would read as its own. Two handles on one library are
+    one runtime, and a value one made is the other's.
+
+func (v Ref[B]) Read() unsafe.Pointer
+    Read is where the value stands, to read it through the library that made it:
+    a field, a case, its external form. It panics with a *Misuse where the run
+    it was made in has ended or is on another goroutine.
+
+func (v Ref[B]) Run() *Run[B]
+    Run is the run the value was made in.
+
+type Row[B, I any] struct {
+	// Has unexported fields.
+}
+    Row is one row of a behavior a host implements, of the behavior I is the
+    interface of, which a host runs against an implementation of its own with
+    Row.Evaluate. A generated package lists the rows of each such behavior in
+    the order they are written (<Behavior>Examples), and a row of one behavior
+    is another type than a row of another.
+
+    What is listed and what is run are two things, as in the JVM's
+    BoundExamples, and nothing runs every row at once: what an implementation
+    answers from (a database, a clock) is the state of the test that loops over
+    the rows, which makes it for each row as it would for any other call.
+
+func (row Row[B, I]) At() int
+    At is where the row stands among the behavior's rows, from nought.
+
+func (row Row[B, I]) Evaluate(r *Run[B], impl I) RowOutcome
+    Evaluate runs the row in r against impl: impl is made into the behavior's
+    capability in r, as Implement<Behavior> makes one, and the row is run with
+    it, which hands it what the row states and has the library hold the answer
+    to it.
+
+    Whether an answer keeps the row is the library's to say, by the language's
+    equality, and not the external form's: a decimal at another scale, or a set
+    in another order, keeps a row its text does not match. The external form is
+    only what a report shows.
+
+    An implementation's error, and anything else that ends the row with no
+    answer, comes to an outcome that ended, with the error a call of the
+    behavior would come to; a panic in impl is raised again here, as a call
+    raises it. A row with nothing to run is not run, and impl is not called.
+    It panics with a *Misuse where something may not be made through r. What is
+    made is held until r ends, so a test that evaluates many rows in one run may
+    evaluate each in a Run.Scope of it.
+
+func (row Row[B, I]) Identity() RowIdentity
+    Identity is what the row names itself.
+
+func (row Row[B, I]) Kind() RowKind
+    Kind is what a host can do with the row.
+
+func (row Row[B, I]) Shown() string
+    Shown is what a report calls the row, which is a name a subtest of it can be
+    run under.
+
+func (row Row[B, I]) Why() string
+    Why is why the row has nothing to run, empty where it has something.
+
+type RowIdentity struct {
+	// Has unexported fields.
+}
+    RowIdentity is what a row of a behavior names itself: the name it was
+    written with, or which row it is, from one, where it was written with none.
+
+func RowNamed(name string) RowIdentity
+    RowNamed is the identity of a row written with name.
+
+func RowUnnamed(ordinal int) RowIdentity
+    RowUnnamed is the identity of a row written with no name, the ordinal-th of
+    the behavior's rows.
+
+func (id RowIdentity) Name() (string, bool)
+    Name is the name the row was written with, and whether it was written with
+    one.
+
+func (id RowIdentity) Shown() string
+    Shown is what a report calls the row: its name, or "row n" for the n-th
+    where it has none, as every runtime and the JVM call it.
+
+type RowKind int
+    RowKind is what a host can do with a row: run it and be told whether the
+    answer keeps it, run it and be told the answer only, or nothing.
+
+const (
+	// Asserted is a row that states an answer, which the library holds what an implementation
+	// answers to by the language's equality.
+	Asserted RowKind = iota
+	// Owed is a row whose answer is owed (<?>): it states nothing an answer could keep, so running
+	// it says what an implementation answers and nothing of whether that is right.
+	Owed
+	// NotComparable is a row that states an answer the library holds no value of what the behavior
+	// answers to compare with, so there is nothing to run.
+	NotComparable
+	// Unreproducible is a row the compile could not read, so there is nothing to run.
+	Unreproducible
+)
+func (k RowKind) String() string
+
+type RowOutcome struct {
+	// Has unexported fields.
+}
+    RowOutcome is what came of evaluating a row against an implementation:
+    its Disposition, and what goes with it. An answer is in the language's
+    external form, for a report, and is nothing to compare: whether it kept the
+    row is the disposition.
+
+func (o RowOutcome) Answer() (string, bool)
+    Answer is the answer in the language's external form, and whether there is
+    one: there is for a row that was kept, not kept or answered.
+
+func (o RowOutcome) Disposition() Disposition
+    Disposition is what came of the evaluation.
+
+func (o RowOutcome) Err() error
+    Err is what a row that ended came to, as a call of the behavior would:
+    a *HostError where the implementation returned one, an *Abort where the
+    library ended the computation for a reason of its own, and ErrRunNoRoom
+    where the library had no room to work the answer out. It is nil for any
+    other disposition.
+
+func (o RowOutcome) Failed() bool
+    Failed is whether the row was run and its answer did not keep it,
+    or it ended with no answer. A row with nothing to run has not failed, and
+    nor has an owed row that was answered. Neither was held to anything either,
+    so a test that passes a row on !Failed alone passes one it never ran:
+    RowOutcome.Kept is what says the implementation kept the row.
+
+func (o RowOutcome) Kept() bool
+    Kept is whether the answer kept the row. An owed row's answer keeps nothing,
+    and is not a failure either: a test asks RowOutcome.Failed for that.
+
+func (o RowOutcome) String() string
+    String says what came of the evaluation in one line, for a report.
+
+func (o RowOutcome) Why() string
+    Why is why a row that was not run has nothing to run, empty for any other
+    disposition.
+
+type Rows[B, I any] struct {
+	// Has unexported fields.
+}
+    Rows is what a generated package makes the rows of one behavior with:
+    how an implementation of it is made into its capability, which every row of
+    it is run with.
+
+func RowsOf[B, I any](implement func(*Run[B], I) Capability[B]) Rows[B, I]
+    RowsOf makes the rows of a behavior whose implementations implement makes
+    into its capability, as Implement<Behavior> does.
+
+func (rs Rows[B, I]) Asserted(at int, identity RowIdentity,
+	call func(r *Run[B], capabilities unsafe.Pointer, kept *uint8, answer *unsafe.Pointer) Status) Row[B, I]
+    Asserted is the row at among the behavior's rows that states an answer:
+    call calls the library's function for it with the capabilities the row runs
+    with, room for whether the answer keeps the row and room for the answer in
+    external form, and answers its status.
+
+func (rs Rows[B, I]) NotComparable(at int, identity RowIdentity) Row[B, I]
+    NotComparable is the row at among the behavior's rows that states an answer
+    the library cannot compare one with, which has nothing to run.
+
+func (rs Rows[B, I]) Owed(at int, identity RowIdentity,
+	call func(r *Run[B], capabilities unsafe.Pointer, answer *unsafe.Pointer) Status) Row[B, I]
+    Owed is the row at among the behavior's rows whose answer is owed:
+    as Rows.Asserted, and call is handed no room for whether the answer keeps
+    the row, which nothing writes.
+
+func (rs Rows[B, I]) Unreproducible(at int, identity RowIdentity, why string) Row[B, I]
+    Unreproducible is the row at among the behavior's rows that the compile
+    could not read, for the reason why, which has nothing to run.
+
+type Run[B any] struct {
+	// Has unexported fields.
+}
+    Run is a run: what a computation is made in.
+
+    It belongs to the goroutine that opened it, and ends when the function it
+    was handed to returns, or panics.
+
+func (r *Run[B]) Library() *Library[B]
+    Library is the library this is a run of.
+
+func (r *Run[B]) Scope(f func(*Run[B]) error) error
+    Scope opens a run inside this one, hands it to f, and drops what was made in
+    it once f has returned, or panicked.
+
+    Until then this run is not the innermost, and making anything through it
+    panics. A value made in this run can still be read in the run inside,
+    and handed to a computation it starts; one made inside cannot be used once
+    it has ended.
+
+type Runtime struct {
+	// Has unexported fields.
+}
+    Runtime is one library's runtime: the functions that open a scope of its
+    arena and close it, and what its statuses are numbered.
+
+func (r *Runtime) Identity() uintptr
+    Identity is the address of the library's souther_scope_open.
+
+type Spec struct {
+	// Surface is the digest of the manifest and declarations the binding was generated from, as 64
+	// lowercase hexadecimal digits, which [Load] refuses a library that does not answer.
+	Surface  string
+	Layout   Layout
+	Statuses map[string]Status
+	// Outcomes is what a reading comes to, by the names the manifest gives them.
+	Outcomes map[string]int32
+	Symbols  []string
+}
+    Spec is what a generated binding needs of a library: which manifest and
+    declarations it was generated from, the statuses the manifest numbers,
+    what a reading comes to, and every function the binding calls.
+
+type Status = uint32
+    Status is what a function of the library answers: whether it answered,
+    and why not.
+
+func Host[B any](origin *Run[B], f func(*Run[B]) error) Status
+    Host runs a host implementation of a behavior, which the library has just
+    called back, in the run the call it was called back from was made in.
+    origin is the run the implementation was made in.
+
+    No run is opened: what f makes is answered to the library, which is still in
+    the middle of the call, and is dropped with the run that call was made in.
+
+    Neither a panic in f nor an error it returns unwinds into the library.
+    Either is kept, and the call raises the panic again or answers the error
+    once the library has returned. It answers the status the library is to be
+    told: that f answered, or that it failed. An implementation whose run has
+    ended or is on another thread, or that is reached with no call open through
+    its run, is a *Misuse, and it is kept for the call the thread is in, which
+    raises it once the library has returned. Where the thread is in no call,
+    nothing is kept, and the library is told the implementation failed.
+
+func Hosted[B any, H any](userdata unsafe.Pointer, origin func(H) *Run[B], f func(H, *Run[B]) error) Status
+    Hosted is Host for the implementation userdata was made of ([Run.userdata]):
+    userdata is read as an H inside what keeps a panic from unwinding into the
+    library, and origin says which run H was made in. What the library hands an
+    implementation first is the one thing of the callback that is read before it
+    is known which run to keep a failure for, so a panic reading it is kept for
+    the call the thread is in.
+
+type StatusRenumbered struct {
+	Name string
+	// Numbered is what the manifest numbers it, and Fixed what the ABI does.
+	Numbered, Fixed Status
+}
+    StatusRenumbered is a status the ABI fixes that a manifest numbers
+    otherwise: a library of another generation than this package answers to,
+    which the two would read each other's statuses wrongly with.
+
+func (e *StatusRenumbered) Error() string
+
+type SurfaceMismatch struct {
+	Path     string
+	Expected string
+	Found    string
+}
+    SurfaceMismatch is a library file of this ABI generation that was linked
+    beside another manifest and declarations than the binding was generated
+    from: the same names can be other cases in another order, or other fields,
+    which the binding would read by the wrong tokens and layout. Expected is the
+    binding's digest and Found the library's.
+
+func (e *SurfaceMismatch) Error() string
+
+type Time struct {
+	// Has unexported fields.
+}
+    Time is a Souther Time: a time of day, held to the second. Its zero value is
+    midnight.
+
+func TimeOf[B any](r *Run[B], word unsafe.Pointer) Time
+    TimeOf is the Time the library answered.
+
+func (t Time) Hour() uint8
+    Hour is the hour, from 0.
+
+func (t Time) MarshalJSON() ([]byte, error)
+    MarshalJSON writes the Time as Raoh observes one: the JSON string of its
+    text.
+
+func (t Time) Minute() uint8
+    Minute is the minute, from 0.
+
+func (t Time) Second() uint8
+    Second is the second, from 0.
+
+func (t Time) String() string
+    String is the text LocalTime.toString writes for it, held to the second:
+    HH:mm, and :ss where the second is not nought.
+
+type Tuple2[A any, B any] struct {
+	V0 A
+	V1 B
+}
+    Tuple2 is a tuple of 2 members: V0 is the first.
+
+type Tuple3[A any, B any, C any] struct {
+	V0 A
+	V1 B
+	V2 C
+}
+    Tuple3 is a tuple of 3 members: V0 is the first.
+
+type Tuple4[A any, B any, C any, D any] struct {
+	V0 A
+	V1 B
+	V2 C
+	V3 D
+}
+    Tuple4 is a tuple of 4 members: V0 is the first.
+
+type Tuple5[A any, B any, C any, D any, E any] struct {
+	V0 A
+	V1 B
+	V2 C
+	V3 D
+	V4 E
+}
+    Tuple5 is a tuple of 5 members: V0 is the first.
+
+type Tuple6[A any, B any, C any, D any, E any, F any] struct {
+	V0 A
+	V1 B
+	V2 C
+	V3 D
+	V4 E
+	V5 F
+}
+    Tuple6 is a tuple of 6 members: V0 is the first.
+
+type Tuple7[A any, B any, C any, D any, E any, F any, G any] struct {
+	V0 A
+	V1 B
+	V2 C
+	V3 D
+	V4 E
+	V5 F
+	V6 G
+}
+    Tuple7 is a tuple of 7 members: V0 is the first.
+
+type Tuple8[A any, B any, C any, D any, E any, F any, G any, H any] struct {
+	V0 A
+	V1 B
+	V2 C
+	V3 D
+	V4 E
+	V5 F
+	V6 G
+	V7 H
+}
+    Tuple8 is a tuple of 8 members: V0 is the first.
+
+type UnnamedOutcome struct{ Name string }
+    UnnamedOutcome is what a reading comes to that a host has to tell apart and
+    a manifest does not name.
+
+func (e *UnnamedOutcome) Error() string
+
+type UnnamedStatus struct{ Name string }
+    UnnamedStatus is a status a host has to tell apart that a manifest does not
+    name.
+
+func (e *UnnamedStatus) Error() string
+
+type UnsupportedGeneration struct {
+	Path  string
+	Found uint32
+}
+    UnsupportedGeneration is a library file of another ABI generation than
+    ABIGeneration: Found is the one it answers to, and nought where it has no
+    query for one, which a library of generation 8 or earlier does not.
+
+func (e *UnsupportedGeneration) Error() string
+
