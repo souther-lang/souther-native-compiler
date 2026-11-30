@@ -235,8 +235,9 @@ crate. `scripts/rust-cart-example.sh` reads crates.io the same way (`crate_listi
 version. `--check` publishes nothing and takes another index; without it the script asks crates.io
 and runs `cargo publish --locked` where the version is not listed. Every build asks crates.io with
 `--check`, and [`scripts/verify-rust-runtime-release.sh`](../scripts/verify-rust-runtime-release.sh)
-holds the check to a registry served from a directory, through each of those answers, and the
-publication with a `cargo` that records what it is asked.
+holds each of those answers at the function that reads it, of a few lines and a crate of a few files
+made for it, and a publication, once on each of its paths, of a runtime of four files with a `cargo`
+that records what it is asked.
 
 The checksums are a fact about builds that follow the commit, so the file is not committed, and a
 build of a release version that does not have every one of them fails

@@ -110,10 +110,10 @@ jobs:
       #
       # Rust. The same from Rust: the command line builds a library and its crate, Cargo builds a
       # host depending on the crate with the runtime patched in from the clone, and it calls the
-      # library. Then what the runtime is held to against a registry, asked of one that is a
-      # directory served here: a version it lists is the crate Cargo packages of the runtime, and a
-      # registry that could not be asked or answered otherwise is not taken for one that has no such
-      # version. Then the same asked of crates.io: where it has the version the runtime says it is,
+      # library. Then what a registry's answers are read as, what two crates hold, and what a
+      # publication asks Cargo, each held of a few files made for it: a registry that could not be
+      # asked or answered otherwise is not taken for one that has no such version, and a publication
+      # is of a checkout of its commit, to crates.io. Then the runtime asked of crates.io: where it has the version the runtime says it is,
       # the crate it has is what Cargo packages of the runtime as this commit has it, so a change to
       # the runtime that leaves its version alone is found here and not by `cargo publish`. Then the
       # runtime's library with the rust-version Raoh asks for, which is older than

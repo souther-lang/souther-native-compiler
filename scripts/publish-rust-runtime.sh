@@ -90,39 +90,13 @@ fetch_listed_crate "$index" "$scratch/listed" "$scratch/published.crate"
     --manifest-path "$manifest" --target-dir "$scratch/target") \
     || refuse "cargo could not package $directory as $commit has it"
 
-mkdir "$scratch/published" "$scratch/now"
-tar -xzf "$scratch/published.crate" -C "$scratch/published"
-tar -xzf "$scratch/target/package/$name-$version.crate" -C "$scratch/now"
-published_root="$scratch/published/$name-$version"
-now_root="$scratch/now/$name-$version"
-
-# Each file of a crate and its SHA-256, a line each, by one shasum for the whole crate rather than a
-# process for each file. Both hold a Cargo.toml, so shasum is never left to read its standard input.
-hashes() {
-    (cd "$1" && find . -type f ! -path ./.cargo_vcs_info.json -print0 | xargs -0 shasum -a 256 \
-        | sed -E 's#^([0-9a-f]{64})  \./#\1 #')
-}
-hashes "$published_root" > "$scratch/published.hashes"
-hashes "$now_root" > "$scratch/now.hashes"
-# What the runtime changed, added and does not have, each named by its path, in that order.
-differences="$(awk '
-    { hash = substr($0, 1, 64); path = substr($0, 66) }
-    FNR == NR { published[path] = hash; next }
-    { now[path] = hash }
-    END {
-        for (path in now) {
-            if (!(path in published)) print "2 " path
-            else if (published[path] != now[path]) print "1 " path
-        }
-        for (path in published) if (!(path in now)) print "3 " path
-    }' "$scratch/published.hashes" "$scratch/now.hashes" | LC_ALL=C sort)"
-
+mkdir "$scratch/compared"
+differences="$(crate_differences "$scratch/published.crate" "$scratch/target/package/$name-$version.crate" \
+    "$name-$version" "$scratch/compared")"
 if [ -n "$differences" ]; then
     {
         echo "$name $version is published on $index, and $directory as $commit has it is not what was published at that version."
-        printf '%s\n' "$differences" | awk '
-            $1 != section { section = $1; print (section == 1 ? "Changed:" : section == 2 ? "Added:" : "Removed:") }
-            { print "  " substr($0, 3) }'
+        printf '%s\n' "$differences"
         echo "A published version is not published again: give the runtime another version in $directory/Cargo.toml."
     } >&2
     exit 1
