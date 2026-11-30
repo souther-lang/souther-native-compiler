@@ -10,9 +10,13 @@ use FFI;
  * A shared library a binding was generated for, loaded once per process, with the numbers its
  * functions answer.
  *
- * One instance for each library, however many bindings load it: what the library keeps (its arena)
- * is the library's and not a binding's, so a value one binding made is one another binding of the
- * same library may hand over.
+ * One instance for each library, however many bindings load it and however it was reached, by a
+ * path or by a scope `opcache.preload` declared: what the library keeps (its arena) is the
+ * library's and not a binding's, so a value one binding made is one another binding of the same
+ * library may hand over, and two instances over one arena would be two stacks of runs over it, each
+ * taking the other's inner run for its own. A library is told apart by the address of its
+ * `souther_scope_open`, as the Go and Rust runtimes tell one apart: that is the library the loader
+ * answered, whichever path or scope named it.
  */
 final class NativeLibrary
 {
@@ -22,7 +26,7 @@ final class NativeLibrary
      */
     public const ABI_GENERATION = 15;
 
-    /** @var array<string, self> */
+    /** @var array<int, self> by the address of the library's `souther_scope_open` */
     private static array $loaded = [];
 
     /** @var array<int, string> */
@@ -66,40 +70,23 @@ final class NativeLibrary
     private readonly string $surface;
 
     /**
-     * @param string $library where the library was loaded from, named where it is refused
-     * @param string $surface the surface of the binding loading it, which the library and the
-     *        declarations it is declared by both say, or the library is refused
+     * The library `$ffi` declares, which {@see admitted()} held to its generation and to
+     * declarations of `$surface`.
+     *
+     * @param string $named what the library was reached by, named where it is refused
+     * @param string $surface the surface of the binding loading it, which the library says or is
+     *        refused
      * @param array<string, int> $statuses every status the library answers, by name
      * @param array<string, int> $outcomes what a reading comes to, by name
      */
     private function __construct(
         private readonly FFI $ffi,
-        string $library,
+        string $named,
         string $surface,
         private readonly array $statuses,
         private readonly array $outcomes,
     ) {
-        // Asked first, by the one query every generation has and none changes.
-        self::generation($ffi);
-        $this->surface = self::surface($ffi, $library, $surface);
-        // And what the declarations say, which another binding's would say otherwise: the library
-        // is called as they declare it, so they are the binding's own or nothing is called.
-        try {
-            $declared = '';
-            for ($at = 0; $at < self::SURFACE_LENGTH / self::SURFACE_DIGITS; $at++) {
-                $declared .= sprintf('%0' . self::SURFACE_DIGITS . 'x', $ffi->{'SOUTHER_SURFACE_' . $at});
-            }
-        } catch (\FFI\Exception) {
-            $declared = null;
-        }
-        if ($declared !== $surface) {
-            throw new SurfaceMismatch($declared === null
-                ? "the declarations {$library} is declared by say no surface, so they are not the ones"
-                    . ' a binding was generated with'
-                : "the declarations {$library} is declared by say the surface {$declared}, and the"
-                    . " binding loading it was generated from {$surface}: declare it by the binding's"
-                    . ' own');
-        }
+        $this->surface = self::surface($ffi, $named, $surface);
         foreach ($statuses as $name => $number) {
             if ($ffi->{'SOUTHER_' . $name} !== $number) {
                 throw new \LogicException(
@@ -168,9 +155,8 @@ final class NativeLibrary
     public static function load(string $declarations, string $library, string $surface,
                                 array $statuses, array $outcomes): self
     {
-        $key = self::identity($library);
-        if (isset(self::$loaded[$key])) {
-            return self::$loaded[$key]->held($library, $surface, $statuses, $outcomes);
+        if (!is_file($library)) {
+            throw new \InvalidArgumentException("no library at {$library}");
         }
         $declared = file_get_contents($declarations);
         if ($declared === false) {
@@ -182,7 +168,7 @@ final class NativeLibrary
             self::refusing($library, $surface);
             throw $unresolved;
         }
-        return self::$loaded[$key] = new self($ffi, $library, $surface, $statuses, $outcomes);
+        return self::admitted($ffi, $library, $surface, $statuses, $outcomes);
     }
 
     /**
@@ -207,22 +193,65 @@ final class NativeLibrary
     }
 
     /**
-     * The library at `$library`, as `opcache.preload` declared it under `$scope`, for
-     * `ffi.enable=preload`, where a request cannot declare one itself, for a binding generated from
-     * `$surface`.
+     * The library `opcache.preload` declared under `$scope`, for `ffi.enable=preload`, where a
+     * request cannot declare one itself, for a binding generated from `$surface`. The scope says
+     * which library it is: the preload script named the file, and the loader answered it.
      *
      * @param array<string, int> $statuses
      * @param array<string, int> $outcomes
      */
-    public static function preloaded(string $scope, string $library, string $surface,
-                                     array $statuses, array $outcomes): self
+    public static function preloaded(string $scope, string $surface, array $statuses,
+                                     array $outcomes): self
     {
-        $key = self::identity($library);
-        if (isset(self::$loaded[$key])) {
-            return self::$loaded[$key]->held($library, $surface, $statuses, $outcomes);
+        try {
+            $ffi = FFI::scope($scope);
+        } catch (\FFI\Exception $none) {
+            throw new \InvalidArgumentException("no scope {$scope} was preloaded", 0, $none);
         }
-        return self::$loaded[$key] = new self(FFI::scope($scope), $library, $surface, $statuses,
-            $outcomes);
+        return self::admitted($ffi, "the library preloaded under the scope {$scope}", $surface,
+            $statuses, $outcomes);
+    }
+
+    /**
+     * The one instance of the library `$ffi` declares, made the first time any binding reaches it
+     * by any path or scope, and held to the binding reaching it every time.
+     *
+     * The library is asked its generation first, by the one query every generation has. The
+     * declarations `$ffi` was declared by say the surface they are of, which is the binding's own or
+     * another binding's: the binding calls the library through declarations of its surface or not
+     * at all. The library is then told apart from every other by the address of its
+     * `souther_scope_open` in this process, which is the library the loader answered and not the
+     * name it was asked for; the instance holding that library says its surface, and the binding is
+     * held to it, whether or not it is the first to reach it.
+     *
+     * @param array<string, int> $statuses
+     * @param array<string, int> $outcomes
+     */
+    private static function admitted(FFI $ffi, string $named, string $surface, array $statuses,
+                                     array $outcomes): self
+    {
+        self::generation($ffi);
+        try {
+            $declared = '';
+            for ($at = 0; $at < self::SURFACE_LENGTH / self::SURFACE_DIGITS; $at++) {
+                $declared .= sprintf('%0' . self::SURFACE_DIGITS . 'x', $ffi->{'SOUTHER_SURFACE_' . $at});
+            }
+        } catch (\FFI\Exception) {
+            $declared = null;
+        }
+        if ($declared !== $surface) {
+            throw new SurfaceMismatch($declared === null
+                ? "the declarations {$named} is declared by say no surface, so they are not the ones"
+                    . ' a binding was generated with'
+                : "the declarations {$named} is declared by say the surface {$declared}, and the"
+                    . " binding loading it was generated from {$surface}: declare it by the binding's"
+                    . ' own');
+        }
+        $key = $ffi->cast('uintptr_t', $ffi->souther_scope_open)->cdata;
+        if (isset(self::$loaded[$key])) {
+            return self::$loaded[$key]->held($named, $surface, $statuses, $outcomes);
+        }
+        return self::$loaded[$key] = new self($ffi, $named, $surface, $statuses, $outcomes);
     }
 
     /**
@@ -249,7 +278,7 @@ final class NativeLibrary
      * The surface the library `$ffi` declares says, refused where it is not `$surface`, or where it
      * says none, which no library of this generation built by souther-native-compiler does.
      */
-    private static function surface(?FFI $ffi, string $library, string $surface): string
+    private static function surface(?FFI $ffi, string $named, string $surface): string
     {
         try {
             $out = $ffi?->new('uint8_t[32]');
@@ -260,9 +289,9 @@ final class NativeLibrary
         }
         if ($said !== $surface) {
             throw new SurfaceMismatch($said === null
-                ? "{$library} says no surface, and is not a library of generation "
+                ? "{$named} says no surface, and is not a library of generation "
                     . self::ABI_GENERATION . ' built by souther-native-compiler'
-                : "{$library} was linked beside another manifest than the binding loading it was"
+                : "{$named} was linked beside another manifest than the binding loading it was"
                     . " generated from (the binding's surface is {$surface}, the library's {$said}):"
                     . ' generate the binding from the library it loads');
         }
@@ -281,10 +310,10 @@ final class NativeLibrary
      * @param array<string, int> $statuses
      * @param array<string, int> $outcomes
      */
-    private function held(string $library, string $surface, array $statuses, array $outcomes): self
+    private function held(string $named, string $surface, array $statuses, array $outcomes): self
     {
         if ($surface !== $this->surface) {
-            throw new SurfaceMismatch("{$library} was linked beside another manifest than the"
+            throw new SurfaceMismatch("{$named} was linked beside another manifest than the"
                 . " binding loading it was generated from (the binding's surface is {$surface}, the"
                 . " library's {$this->surface}): generate the binding from the library it loads");
         }
@@ -315,20 +344,6 @@ final class NativeLibrary
                 . ' outcomes otherwise than the binding that loaded it first');
         }
         return $this;
-    }
-
-    /**
-     * Which file `$library` is, as the loader tells files apart: by device and inode, and not by
-     * a path. The arena is the library's, one for each file however it is reached, so two instances over one file would be two stacks of runs over one arena, each
-     * taking the other's inner run for its own.
-     */
-    private static function identity(string $library): string
-    {
-        $stat = @stat($library);
-        if ($stat === false) {
-            throw new \InvalidArgumentException("no library at {$library}");
-        }
-        return $stat['dev'] . ':' . $stat['ino'];
     }
 
     /**

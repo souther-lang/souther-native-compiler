@@ -423,7 +423,7 @@ class APhpHostCallsALibraryThroughItsBindingTest {
                 use Acme\\Billing\\Shop\\Line;
                 use Acme\\Billing\\Shop\\Money;
 
-                $binding = Binding::preloaded('souther_shop', $argv[1]);
+                $binding = Binding::preloaded('souther_shop');
                 echo $binding->run(fn (): int => Behaviors::owing(Behaviors::settle(
                     Line::of(Money::of(3)->getOrThrow(), 2)->getOrThrow(), 2))), "\\n";
                 """, StandardCharsets.UTF_8);

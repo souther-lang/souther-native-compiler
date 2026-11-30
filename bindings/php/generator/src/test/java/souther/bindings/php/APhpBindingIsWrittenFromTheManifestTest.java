@@ -272,8 +272,8 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 "0 => new \\Acme\\Billing\\M\\Found($session->held($answer))",
                 "1 => new \\Acme\\Billing\\M\\Missing($session->held($answer))");
         assertThat(generated.files()).extracting(it -> generated.root().relativize(it).toString())
-                .containsExactlyInAnyOrder("Binding.php", "autoload.php", "souther.ffi.h",
-                        "M/Found.php", "M/Missing.php", "M/Behaviors.php", "M/Find.php");
+                .containsExactlyInAnyOrder("Binding.php", "autoload.php", "protocol.php",
+                        "souther.ffi.h", "M/Found.php", "M/Missing.php", "M/Behaviors.php", "M/Find.php");
     }
 
     /**

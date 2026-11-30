@@ -15,6 +15,11 @@ abstract class Binding
      * Which version of what a generated binding calls of this runtime this is. It moves when a
      * binding generated before would call something this does not have, or call it as something it
      * is not; a binding says which it was generated for and refuses to load over any other.
+     *
+     * This constant of this class is outside the protocols, as `souther_abi_generation` is outside
+     * the ABI generations: a binding reads it before anything else of the runtime, from the
+     * `protocol.php` every one of its files requires first, so its name and where it stands are the
+     * same in every version.
      */
     public const PROTOCOL = 15;
 
@@ -79,7 +84,10 @@ abstract class Binding
             . 'another are refused with SurfaceMismatch wherever a binding loads or is handed the '
             . 'library, a second binding of a library already loaded among them; a binding loads '
             . 'its library through the declarations copied beside it and no others '
-            . '(NativeLibrary::load, NativeLibrary::preloaded, SurfaceMismatch)',
+            . '(NativeLibrary::load, NativeLibrary::preloaded, SurfaceMismatch); a library is one '
+            . 'instance however it is reached, told apart by the address of its souther_scope_open, '
+            . 'and a preloaded one is named by its scope alone; and a binding reads Binding::PROTOCOL '
+            . 'before any of its classes is declared or calls the runtime',
     ];
 
     /**

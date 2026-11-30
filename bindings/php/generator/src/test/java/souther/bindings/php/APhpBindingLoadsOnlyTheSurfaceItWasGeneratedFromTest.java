@@ -164,8 +164,8 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
                 StandardCharsets.UTF_8);
         Path host = into.resolve("host.php");
         Files.writeString(host, "<?php\n" + pair.requires() + SAID + """
-                echo said(fn () => \\CashFirst\\Binding::preloaded('theirs', $argv[1])), "\\n";
-                echo said(fn () => \\CashFirst\\Binding::preloaded('ours', $argv[1])), "\\n";
+                echo said(fn () => \\CashFirst\\Binding::preloaded('theirs')), "\\n";
+                echo said(fn () => \\CashFirst\\Binding::preloaded('ours')), "\\n";
                 """, StandardCharsets.UTF_8);
 
         assertThat(Php.ran(List.of("-d", "opcache.enable_cli=1",
@@ -173,8 +173,84 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
                 host.toString(), library.toString()))).isEqualTo("refused\nloaded\n");
     }
 
+    /**
+     * A library is one instance however it is reached: through a scope and through its path it is
+     * the same library, and the binding over it is the same. A copy of the file is another library,
+     * whose arena is its own, though it says the same surface: what tells two apart is the library
+     * the loader answered, never a name it was asked for.
+     */
+    @Test
+    void aLibraryIsOneInstanceHoweverItIsReached(@TempDir Path into) throws Exception {
+        Path library = pair.cashFirst().library();
+        Path copy = into.resolve("copy" + library.getFileName());
+        Files.copy(library, copy);
+        Path preload = into.resolve("preload.php");
+        Files.writeString(preload, "<?php\n" + pair.requires()
+                + "foreach (['cash' => '" + library + "', 'copy' => '" + copy + "'] as $scope => $at) {\n"
+                + "    $header = '" + into + "/' . $scope . '.h';\n"
+                + "    file_put_contents($header, \\CashFirst\\Binding::preloadHeader($scope, $at));\n"
+                + "    FFI::load($header);\n}\n", StandardCharsets.UTF_8);
+        Path host = into.resolve("host.php");
+        Files.writeString(host, "<?php\n" + pair.requires() + """
+                $byScope = \\CashFirst\\Binding::preloaded('cash');
+                $byPath = \\CashFirst\\Binding::load($argv[1]);
+                $ofTheCopy = \\CashFirst\\Binding::preloaded('copy');
+                echo 'by its scope and by its path: ', $byScope === $byPath ? 'one' : 'two', "\\n";
+                echo 'and its copy: ', $ofTheCopy === $byScope ? 'one' : 'two', "\\n";
+                """, StandardCharsets.UTF_8);
+
+        assertThat(Php.ran(List.of("-d", "opcache.enable_cli=1",
+                "-d", "opcache.preload=" + preload, "-d", "ffi.enable=1",
+                host.toString(), library.toString()))).isEqualTo("""
+                        by its scope and by its path: one
+                        and its copy: two
+                        """);
+    }
+
+    /**
+     * A runtime of another protocol is refused before anything of the binding is declared or calls
+     * it, whichever of the binding's classes is reached first, and with the runtime's own class
+     * declared already, where a class of the binding declared at the top of its file would be
+     * bound to it while the file is compiled. The runtime here is the one class every protocol
+     * keeps, of another version, with a method its binding implements changed.
+     */
+    @Test
+    void aRuntimeOfAnotherProtocolIsRefusedBeforeAnythingIsDeclaredAgainstIt(@TempDir Path into)
+            throws Exception {
+        Path stub = into.resolve("Binding.php");
+        Files.writeString(stub, """
+                <?php
+                namespace Souther\\Runtime;
+
+                abstract class Binding
+                {
+                    public const PROTOCOL = 14;
+
+                    abstract public static function session(int $changed): void;
+                }
+                """, StandardCharsets.UTF_8);
+        Path host = into.resolve("host.php");
+        Files.writeString(host, "<?php\nrequire '" + stub + "';\nrequire '"
+                + pair.cash().root().resolve("autoload.php") + "';\n" + """
+                foreach (['\\CashFirst\\Binding', '\\CashFirst\\Pay\\Payment'] as $class) {
+                    try {
+                        class_exists($class);
+                        echo "declared\\n";
+                    } catch (\\LogicException $refused) {
+                        echo $refused->getMessage(), "\\n";
+                    }
+                }
+                """, StandardCharsets.UTF_8);
+
+        String refused = "this binding was generated for version " + PhpBindings.RUNTIME_PROTOCOL
+                + " of what it calls of souther-lang/php-runtime, and the runtime installed is"
+                + " version 14\n";
+        assertThat(Php.ran(List.of(host.toString()))).isEqualTo(refused + refused);
+    }
+
     /** The two libraries, each with its binding, and what a script requires to reach both. */
-    private record Pair(TestLibrary cashFirst, TestLibrary cardFirst, String requires) {
+    private record Pair(TestLibrary cashFirst, TestLibrary cardFirst, Generated cash,
+                        String requires) {
     }
 
     private static Pair pair(Path into) throws Exception {
@@ -190,6 +266,6 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
         String requires = "require '" + RUNTIME.toAbsolutePath().resolve("vendor")
                 .resolve("autoload.php") + "';\nrequire '" + cash.root().resolve("autoload.php")
                 + "';\nrequire '" + card.root().resolve("autoload.php") + "';\n";
-        return new Pair(cashFirst, cardFirst, requires);
+        return new Pair(cashFirst, cardFirst, cash, requires);
     }
 }

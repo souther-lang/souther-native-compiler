@@ -83,7 +83,7 @@ Souther\Runtime\NativeLibrary::load(string $declarations, string $library, strin
 Souther\Runtime\NativeLibrary::open(array $injected): Souther\Runtime\Session 
 Souther\Runtime\NativeLibrary::outcome(string $name): int 
 Souther\Runtime\NativeLibrary::preloadHeader(string $declarations, string $scope, string $library): string static
-Souther\Runtime\NativeLibrary::preloaded(string $scope, string $library, string $surface, array $statuses, array $outcomes): Souther\Runtime\NativeLibrary static
+Souther\Runtime\NativeLibrary::preloaded(string $scope, string $surface, array $statuses, array $outcomes): Souther\Runtime\NativeLibrary static
 Souther\Runtime\NativeLibrary::status(string $name): int 
 Souther\Runtime\NativeValue interface extends - implements 
 Souther\Runtime\NativeValue::nativeHandle(): Souther\Runtime\NativeHandle abstract

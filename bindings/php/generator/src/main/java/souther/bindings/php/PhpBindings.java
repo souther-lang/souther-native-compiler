@@ -63,6 +63,13 @@ public final class PhpBindings {
     /** Where the declarations are copied to, beside the binding that loads them. */
     static final String DECLARATIONS = "souther.ffi.h";
 
+    /**
+     * The file every class file of the binding requires first, which refuses a runtime of another
+     * protocol than {@link #RUNTIME_PROTOCOL} before anything of the binding is declared or calls
+     * the runtime ({@link #protocol}).
+     */
+    static final String PROTOCOL_CHECK = "protocol.php";
+
     /** What says a directory is a PHP binding this wrote, and may be replaced whole. */
 
     private static final String RUNTIME = "\\Souther\\Runtime\\";
@@ -236,6 +243,7 @@ public final class PhpBindings {
             module(module);
         }
         binding();
+        protocol();
         autoload();
     }
 
@@ -1203,7 +1211,7 @@ public final class PhpBindings {
         if (parameters.isEmpty()) {
             return;
         }
-        StringBuilder php = header(namespace);
+        StringBuilder php = declaredAgainstTheRuntime(namespace);
         php.append(doc("", "Implementations of the behaviors `" + module.name() + "` asks a host to"
                 + " implement, handed to a run. Each is called in the innermost run going with what"
                 + " the behavior takes; an exception it throws comes back out of the call into the"
@@ -1222,6 +1230,7 @@ public final class PhpBindings {
                 }
                 """.formatted(String.join("\n", described), String.join(", ", parameters),
                 String.join(", ", entries), bindingClass()));
+        php.append(declaredAgainstTheRuntimeEnds());
         file(namespace, "Injections", php);
     }
 
@@ -1536,7 +1545,7 @@ public final class PhpBindings {
                         .append(bindOf(key)).append(", ").append(requires).append("],\n");
             }
         }
-        StringBuilder php = header(root);
+        StringBuilder php = declaredAgainstTheRuntime(root);
         php.append(doc("", "The library this binding was generated for, and the runs a host makes of"
                 + " it."));
         php.append("final class Binding extends \\Souther\\Runtime\\Binding\n{\n");
@@ -1576,14 +1585,14 @@ public final class PhpBindings {
                     }
 
                     /**
-                     * The library at `$library`, as `opcache.preload` declared it under `$scope`, for
+                     * The library `opcache.preload` declared under `$scope`, for
                      * `ffi.enable=preload`: by what {@see preloadHeader()} answered, which is this
-                     * binding's declarations.
+                     * binding's declarations and names the library, so the scope says which it is.
                      */
-                    public static function preloaded(string $scope, string $library): self
+                    public static function preloaded(string $scope): self
                     {
                         return self::over(\\Souther\\Runtime\\NativeLibrary::preloaded(
-                            $scope, $library, self::SURFACE, self::STATUSES, self::OUTCOMES));
+                            $scope, self::SURFACE, self::STATUSES, self::OUTCOMES));
                     }
 
                     /**
@@ -1622,21 +1631,13 @@ public final class PhpBindings {
                      */
                     private static function over(\\Souther\\Runtime\\NativeLibrary $library): self
                     {
-                        $speaks = \\defined('\\Souther\\Runtime\\Binding::PROTOCOL')
-                            ? \\Souther\\Runtime\\Binding::PROTOCOL : 0;
-                        if ($speaks !== %s) {
-                            throw new \\LogicException('this binding was generated for version %s of'
-                                . ' what it calls of souther-lang/php-runtime, and the runtime installed'
-                                . ' is version ' . $speaks);
-                        }
                         return self::$bindings[spl_object_id($library)] ??= new self($library, [
                 %s        ], [
                 %s        ], self::CONSTRUCTIONS, self::INJECTED);
                     }
                 }
-                """.formatted(surface.hex(), DECLARATIONS, DECLARATIONS, RUNTIME_PROTOCOL,
-                RUNTIME_PROTOCOL, slots,
-                functionSlots()));
+                """.formatted(surface.hex(), DECLARATIONS, DECLARATIONS, slots, functionSlots()));
+        php.append(declaredAgainstTheRuntimeEnds());
         file(root, "Binding", php);
     }
 
@@ -1667,6 +1668,43 @@ public final class PhpBindings {
                 .collect(Collectors.joining(", ", "[", "]"));
     }
 
+    /**
+     * The protocol check every class file requires first ({@link #PROTOCOL_CHECK}).
+     *
+     * <p>What a binding calls of the runtime, and which of its classes it extends, is the protocol
+     * of the runtime it was generated for, and a runtime of another protocol may have none of it,
+     * or another signature, so the check is made before the first contact and not at one of them.
+     * It reads only {@code Binding::PROTOCOL}, the one name of the runtime that is the same in every
+     * protocol. It is required and not required once: a file required once counts as included
+     * before it runs, so a check that failed would be passed over the next time, by a host that
+     * caught what it threw. It answers true, which a class declared against the runtime is declared
+     * under.
+     */
+    private void protocol() throws IOException {
+        String php = """
+                <?php
+
+                // Generated by souther-native-compiler from souther.json. Written again on every build.
+
+                declare(strict_types=1);
+
+                // The runtime this binding calls is the version of souther-lang/php-runtime's surface it
+                // was generated for, or nothing of the binding is declared and nothing calls it.
+                (static function (): void {
+                    $speaks = \\defined('\\Souther\\Runtime\\Binding::PROTOCOL')
+                        ? \\Souther\\Runtime\\Binding::PROTOCOL : 0;
+                    if ($speaks !== %d) {
+                        throw new \\LogicException('this binding was generated for version %d of what it'
+                            . ' calls of souther-lang/php-runtime, and the runtime installed is version '
+                            . $speaks);
+                    }
+                })();
+
+                return true;
+                """.formatted(RUNTIME_PROTOCOL, RUNTIME_PROTOCOL);
+        Files.writeString(into.resolve(PROTOCOL_CHECK), php, StandardCharsets.UTF_8);
+    }
+
     /** A loader for the binding's classes, for a host that does not map the namespace itself. */
     private void autoload() throws IOException {
         String php = """
@@ -1694,10 +1732,48 @@ public final class PhpBindings {
     // ---------------------------------------------------------------------------------------------
     // Writing.
 
-    private static StringBuilder header(String namespace) {
+    /**
+     * What every class file of the binding begins with: its namespace, and the runtime held to the
+     * protocol the binding was generated for ({@link #PROTOCOL_CHECK}) before anything in the file
+     * is declared or runs.
+     */
+    private StringBuilder header(String namespace) {
+        return opening(namespace).append("require ").append(protocolCheck(namespace))
+                .append(";\n\n");
+    }
+
+    /**
+     * As {@link #header}, for a file whose class extends a class of the runtime: the class is
+     * declared inside the condition that the protocol held, and the caller closes the condition
+     * after it ({@link #declaredAgainstTheRuntimeEnds}).
+     *
+     * <p>A class declared at the top of a file whose parent is declared already is bound to it when
+     * the file is compiled, before any statement of the file runs, and a parent of another protocol
+     * is then an error no check in the file reaches. One declared inside a condition is declared
+     * when the condition is reached, which is after the check.
+     */
+    private StringBuilder declaredAgainstTheRuntime(String namespace) {
+        return opening(namespace).append("// Declared only once the protocol held, and not bound to"
+                + " the runtime's class before.\nif (require ").append(protocolCheck(namespace))
+                .append(") {\n\n");
+    }
+
+    /** What closes {@link #declaredAgainstTheRuntime}. */
+    private static String declaredAgainstTheRuntimeEnds() {
+        return "}\n";
+    }
+
+    private static StringBuilder opening(String namespace) {
         return new StringBuilder("<?php\n\n// Generated by souther-native-compiler from souther.json."
                 + " Written again on every build.\n\ndeclare(strict_types=1);\n\nnamespace ")
                 .append(namespace).append(";\n\n");
+    }
+
+    /** Where {@link #PROTOCOL_CHECK} stands, as a file in {@code namespace} reaches it. */
+    private String protocolCheck(String namespace) {
+        int depth = namespace.equals(root) ? 0
+                : namespace.substring(root.length() + 1).split("\\\\").length;
+        return "__DIR__ . '" + "/..".repeat(depth) + "/" + PROTOCOL_CHECK + "'";
     }
 
     /**
