@@ -79,7 +79,8 @@ final class Running {
      * it: C evaluates a call's arguments in no order it promises, so a reading handed by value
      * beside the call that writes it, {@code built(make(&reading), reading, into)}, is read before
      * it is written where a compiler evaluates the arguments right to left, as GCC does. No
-     * {@code %} in it, so a harness formatted after it is whole.
+     * {@code %} in it, so a harness formatted after it is whole: the numbers it compares with are
+     * the record's ({@link #recorded}), put in before it is handed on.
      */
     static final String BUILT = """
             #include <stdint.h>
@@ -96,11 +97,11 @@ final class Running {
 
             static const char *built(uint32_t status, const void *const *written,
                                      const void **into) {
-                if (status != 0) {
+                if (status != %1$d) {
                     return "ended";
                 }
                 const void *reading = *written;
-                if (souther_decoded_outcome(reading) == 0) {
+                if (souther_decoded_outcome(reading) == %2$d) {
                     *into = souther_decoded_value(reading);
                     return "built";
                 }
@@ -114,7 +115,7 @@ final class Running {
                 builtSaid[8 + length] = 0;
                 return builtSaid;
             }
-            """;
+            """.formatted(recorded("const ANSWERED"), recorded("const DECODED_VALUE"));
 
     /**
      * One thing a run can reach in the object: a behavior by its own symbol, or a row by the entry
@@ -675,27 +676,43 @@ final class Running {
 
     /**
      * What a row's entry answers where a stand-in the row states is asked for what the row states
-     * nothing about: {@code souther_native_abi::FAKE_NO_OUTPUT}, written here a second time for the
-     * reason {@link #ANSWERED} is. No Souther computation answers it, so it is not an abort.
+     * nothing about: {@code souther_native_abi::FAKE_NO_OUTPUT}. No Souther computation answers it,
+     * so it is not an abort.
      */
-    static final int FAKE_NO_OUTPUT = 0x7fff_fffc;
+    static final int FAKE_NO_OUTPUT = recorded("status FAKE_NO_OUTPUT");
 
     /**
      * What a run answers where it had no room to work out or write an answer the language owes:
-     * {@code souther_native_abi::RUN_NO_ROOM}, written here a second time for the reason
-     * {@link #ANSWERED} is. No Souther computation answers it, so it is not an abort, and the run
-     * that answered it goes on serving the next question.
+     * {@code souther_native_abi::RUN_NO_ROOM}. No Souther computation answers it, so it is not an
+     * abort, and the run that answered it goes on serving the next question.
      */
-    static final int RUN_NO_ROOM = 0x7fff_fffb;
+    static final int RUN_NO_ROOM = recorded("status RUN_NO_ROOM");
 
     /**
      * The one status a generated function's status answers with when the pointer it was handed
-     * holds the value. Written here a second time for the reason the C declaration in
-     * {@link #harnessFor} is — {@code souther_native_abi::ANSWERED} is what generated code and the
-     * native runtime agree on, and a test harness is a third party to that agreement that has to
-     * say it in C and, to read it back, in Java.
+     * holds the value: {@code souther_native_abi::ANSWERED}.
      */
-    private static final int ANSWERED = 0;
+    private static final int ANSWERED = recorded("const ANSWERED");
+
+    /**
+     * The number a line of the record of this generation's contract states ({@code
+     * native/crates/abi/generations/<n>.txt}, `name = number`), which the abi crate's own test
+     * holds to the constant it names. Read there rather than written here a second time, so the
+     * harness, a third party to what generated code and the runtime agree on, cannot come to say a
+     * number of its own.
+     */
+    private static int recorded(String name) {
+        Path record = Repository.file("native", "crates", "abi", "generations", ABI + ".txt");
+        try {
+            return java.nio.file.Files.readAllLines(record, StandardCharsets.UTF_8).stream()
+                    .filter(line -> line.startsWith(name + " = "))
+                    .map(line -> Integer.parseInt(line.substring(name.length() + 3)))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError(record + " states no " + name));
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
 
     /**
      * The wire number a status this harness read that is not {@link #ANSWERED} maps back to, held
@@ -970,7 +987,7 @@ final class Running {
                         return 2;
                     }
                     printf("%%u\\n", status);
-                    if (status == 0) {
+                    if (status == %d) {
                         fwrite(souther_string_bytes(answered), 1,
                                 (size_t) souther_string_length(answered), stdout);
                         printf("\\n");
@@ -1053,6 +1070,7 @@ final class Running {
                 declared,
                 reaching,
                 chosen,
+                ANSWERED,
                 SERVE,
                 OPEN,
                 OPEN,
