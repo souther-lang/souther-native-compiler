@@ -213,12 +213,20 @@ on its own, and the two scripts refuse the rest.
 The Rust runtime's version is the one its `Cargo.toml` says, and crates.io publishes a version
 once: a yanked one is still downloaded by a host that locked it. So
 `scripts/publish-rust-runtime.sh` holds a runtime at a version crates.io lists to the crate crates.io
-has under it, which is what Cargo packages of the runtime as the commit has it: the two are compared
-file by file, every file but `.cargo_vcs_info.json`, which names the commit packaged. Cargo writes
-the rest of a crate the same from the same runtime, under the toolchain `rust-toolchain.toml` pins;
-one whose Cargo writes the manifest or the lock otherwise is found as that change, and is not told
-apart from a change to the runtime. A runtime that is not what was published needs another version,
-and the script says which files differ.
+has under it, which is what Cargo packages of the runtime as the commit has it. A crate is taken as
+its files, each by its path, whether it is executable and what it holds, read out of the archive by
+[`scripts/crates.py`](../scripts/crates.py), which needs Python 3; Cargo packs a file as 0755 or
+0644 by whether its owner may run it, and nothing of when or by whom, as Git's tree of the Go and
+PHP runtimes says the same of theirs. Every file is compared but `.cargo_vcs_info.json`, which names
+the commit packaged. Cargo writes the rest of a crate the same from the same runtime, under the
+toolchain `rust-toolchain.toml` pins; one whose Cargo writes the manifest or the lock otherwise is
+found as that change, and is not told apart from a change to the runtime. A runtime that is not what
+was published needs another version, and the script says which files differ.
+
+A registry does not tell apart two versions that differ in their build metadata alone, and
+publishes one of them; so an index line is taken for the version whatever build metadata either
+has, and the runtime's own version is refused where it has any, as the Go and PHP runtimes' are,
+whose versions are refused where they are not plain semantic versions.
 
 Everything Cargo is asked is asked of one checkout of the commit, a repository of its own that reads
 this clone's objects (`checkout_commit` in [`scripts/rust-runtime.sh`](../scripts/rust-runtime.sh)):
@@ -235,14 +243,18 @@ before the version is looked for; an index that could not be asked, that answers
 not JSON, a line that is not a version of the crate, or the version twice, says nothing of the
 version, and ends the script without a word about versions. So does a config that names no place
 for crates, and a crate that is not there, does not have the checksum the index lists, or is not a
-crate. `scripts/rust-cart-example.sh` reads crates.io the same way (`crate_listing`), and
+crate: a gzipped tar of regular files under its root, each once, with no link and no path climbing
+out of it. Whether the index lists the version is answered in a variable, and not by how the
+function that reads it ends, which a condition would take for "not listed" whatever failed. `scripts/rust-cart-example.sh` reads crates.io the same way (`crate_listing`), and
 `scripts/php-cart-example.sh` reads Packagist as a listing of the package before it looks for the
 version. `--check` publishes nothing and takes another index; without it the script asks crates.io
 and runs `cargo publish --locked` where the version is not listed. Every build asks crates.io with
 `--check`, and [`scripts/verify-rust-runtime-release.sh`](../scripts/verify-rust-runtime-release.sh)
 holds each of those answers at the function that reads it, of a few lines and a crate of a few files
-made for it, and a publication, once on each of its paths, of a runtime of four files with a `cargo`
-that records what it is asked.
+made for it, what a crate is in one Python of archives it writes, and a publication, once on each of
+its paths, of a runtime of four files with a `cargo` that records what it is asked. The three
+runtimes' verifications run Git with no configuration but the clone's own, told not to guess who
+makes a commit, so a commit a test makes says who makes it on every machine.
 
 The checksums are a fact about builds that follow the commit, so the file is not committed, and a
 build of a release version that does not have every one of them fails

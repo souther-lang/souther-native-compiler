@@ -6,8 +6,10 @@
 # host that locked it still downloads it. So a runtime at a version crates.io has is held to the
 # crate crates.io has under it, and one that is not needs another version. What is compared is the
 # crate Cargo packages of the runtime as the commit has it, against the .crate crates.io serves, file
-# by file, every file Cargo puts in it but .cargo_vcs_info.json, which names the commit packaged and
-# not anything of the runtime. Cargo writes the rest the same from the same runtime: the crate it
+# by file, each by its path, whether it is executable and what it holds (scripts/crates.py), every
+# file Cargo puts in it but .cargo_vcs_info.json, which names the commit packaged and not anything of
+# the runtime. A version with build metadata is refused: a registry takes it for the version without
+# it. Cargo writes the rest the same from the same runtime: the crate it
 # packages of the commit 0.2.0 was published from is, but for that file, byte for byte the one
 # crates.io serves. A toolchain whose Cargo writes the manifest or the lock otherwise is found here
 # as that, and is not told apart from a change to the runtime.
@@ -71,8 +73,11 @@ identity="$(cd "$checkout" && cargo metadata --no-deps --format-version 1 --mani
 name="$(printf '%s' "$identity" | jq -r --arg m "$manifest" '.packages[] | select(.manifest_path == $m) | .name')"
 version="$(printf '%s' "$identity" | jq -r --arg m "$manifest" '.packages[] | select(.manifest_path == $m) | .version')"
 [ -n "$name" ] && [ -n "$version" ] || refuse "cargo metadata names no package at $directory/Cargo.toml"
+refusal="$(crate_version_refusal "$version")"
+[ -z "$refusal" ] || refuse "$refusal"
 
-if ! crate_listing "$index" "$name" "$version" "$scratch/listed"; then
+crate_listing "$index" "$name" "$version" "$scratch/listed"
+if ! $crate_listed; then
     if [ "$mode" = check ]; then
         echo "$name $version is not published on $index"
         exit 0
@@ -90,9 +95,8 @@ fetch_listed_crate "$index" "$scratch/listed" "$scratch/published.crate"
     --manifest-path "$manifest" --target-dir "$scratch/target") \
     || refuse "cargo could not package $directory as $commit has it"
 
-mkdir "$scratch/compared"
 differences="$(crate_differences "$scratch/published.crate" "$scratch/target/package/$name-$version.crate" \
-    "$name-$version" "$scratch/compared")"
+    "$name-$version")"
 if [ -n "$differences" ]; then
     {
         echo "$name $version is published on $index, and $directory as $commit has it is not what was published at that version."

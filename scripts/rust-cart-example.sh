@@ -20,13 +20,17 @@ export SOUTHER="${SOUTHER:-$root/scripts/souther}"
 . "$root/scripts/asking.sh"
 . "$root/scripts/rust-runtime.sh"
 
-version="$(sed -nE 's/^version = "(.*)"$/\1/p' "$runtime/Cargo.toml" | head -1)"
+# The version the runtime says it is, read by Cargo, as scripts/publish-rust-runtime.sh reads it.
+version="$(cargo metadata --no-deps --format-version 1 --manifest-path "$runtime/Cargo.toml" \
+    | jq -r --arg m "$runtime/Cargo.toml" '.packages[] | select(.manifest_path == $m) | .version')"
+[ -n "$version" ] || { echo "cargo metadata names no package at $runtime/Cargo.toml" >&2; exit 1; }
 
 # Whether crates.io lists the version, read as scripts/publish-rust-runtime.sh reads it (crate_listing).
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 published=0
-if crate_listing https://index.crates.io souther-binding-runtime "$version" "$work/listed"; then
+crate_listing https://index.crates.io souther-binding-runtime "$version" "$work/listed"
+if $crate_listed; then
     published=1
 fi
 

@@ -1,14 +1,15 @@
 # Sourced by the scripts that ask what the Rust runtime is, of a commit and of a registry, after
 # asking.sh: what the runtime is packaged out of, what a sparse index says of a crate, the crate it
-# lists, and what one crate has that another has not.
+# lists, and what one crate has that another has not, which scripts/crates.py reads out of the
+# archives.
 #
 # What is read out of an answer is read by a function of its own, of a file, and the function that
 # asks only fetches the file and hands it over, so what is held of an answer is held without asking
 # anybody (scripts/verify-rust-runtime-release.sh).
 #
 # Each ends the script with `exit` where it could not do what it says, as asking.sh's do: call one
-# where the script itself runs, as the condition of an `if`, a command of its own, or an assignment of
-# its own (`url="$(download_url ...)"`, which set -e ends the script with).
+# where the script itself runs, as a command of its own or an assignment of its own
+# (`url="$(download_url ...)"`, which set -e ends the script with). None answers by how it ends.
 
 # Checks <commit> out into <dir>, a repository of its own that reads this one's objects and has none
 # of its refs, its configuration or its working tree. Cargo packages a crate out of a repository by
@@ -48,9 +49,13 @@ index_prefix() {
     esac
 }
 
-# Answers whether the sparse index at <index> lists <name> at <version>, and writes the line it lists
-# it with to <into>: true where it does, false where it answers that it has no such crate (404) or
-# lists the crate without that version (listing_of).
+# Sets `crate_listed` to whether the sparse index at <index> lists <name> at <version>, and writes the line
+# it lists it with to <into>: true where it does, false where it answers that it has no such crate
+# (404) or lists the crate without that version (listing_of). It answers in `crate_listed` and not by how
+# it ends, and is run as a command of its own, never as a condition: in a condition set -e ends
+# nothing, and whatever failed on the way would be read as an index without the version, which is the
+# answer that lets a publication through.
+# shellcheck disable=SC2034
 crate_listing() {
     local index="${1%/}"
     local name="$2"
@@ -59,15 +64,22 @@ crate_listing() {
     local lower url
     lower="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
     url="$index/$(index_prefix "$lower")/$lower"
-    registry_lists "$url" "$into" || return 1
-    listing_of "$into" "$name" "$version" "$into" "$url"
+    if registry_lists "$url" "$into"; then
+        listing_of "$into" "$name" "$version" "$into" "$url"
+    else
+        crate_listed=false
+    fi
 }
 
-# Answers whether <file>, what <source> answered for <name>, lists <version>, and writes the line
-# that lists it to <into>. It is read as an answer only where every line is a version of <name> as a
-# sparse index writes one, with a name, a version, a checksum and whether it is yanked; anything
+# Sets `crate_listed` to whether <file>, what <source> answered for <name>, lists <version>, and writes the
+# line that lists it to <into>. It is read as an answer only where every line is a version of <name>
+# as a sparse index writes one, with a name, a version, a checksum and whether it is yanked; anything
 # else, an empty answer among them, has said nothing of the version, and ends the script, and so does
-# the version listed twice. A yanked version is listed: it is still published.
+# the version listed twice. A yanked version is listed: it is still published. Two versions that
+# differ in their build metadata alone are one to a registry, which publishes only one of them, so
+# they are one here. One jq reads it all, and says which of the three it is on its first line.
+# crate_listed is what this answers to whoever runs it.
+# shellcheck disable=SC2034
 listing_of() {
     local file="$1"
     local name="$2"
@@ -75,26 +87,49 @@ listing_of() {
     local into="$4"
     local source="$5"
     local answer
-    if ! answer="$(jq -c -s --arg n "$name" --arg v "$version" '
-        if length == 0 then "no line"
+    if ! answer="$(jq -r -s --arg n "$name" --arg v "$version" '
+        def release: split("+")[0];
+        if length == 0 then "refused\nno line"
         elif all(.[]; type == "object" and .name == $n
                 and (.vers | type) == "string" and (.vers | length) > 0
                 and (.cksum | type) == "string" and (.cksum | test("^[0-9a-f]{64}$"))
                 and (.yanked | type) == "boolean")
-            then [.[] | select(.vers == $v)] | if length > 1 then "\($v) \(length) times" else . end
-        else "a line that is not a version of \($n)" end' "$file" 2>&1)"; then
+            then [.[] | select((.vers | release) == ($v | release))]
+                | if length == 0 then "unlisted"
+                  elif length == 1 then "listed\n\(.[0] | tojson)"
+                  else "refused\n\($v) \(length) times" end
+        else "refused\na line that is not a version of \($n)" end' "$file" 2>&1)"; then
         echo "$source answered what is not JSON:" >&2
         printf '%s\n' "$answer" >&2
         exit 1
     fi
     case "$answer" in
-        '"'*)
-            echo "$source answered $(printf '%s' "$answer" | jq -r .), and that is not a sparse index's listing of $name" >&2
+        unlisted) crate_listed=false ;;
+        listed$'\n'*)
+            if ! printf '%s\n' "${answer#listed$'\n'}" > "$into"; then
+                echo "could not keep what $source lists of $name $version in $into" >&2
+                exit 1
+            fi
+            crate_listed=true
+            ;;
+        refused$'\n'*)
+            echo "$source answered ${answer#refused$'\n'}, and that is not a sparse index's listing of $name" >&2
             exit 1
             ;;
-        '[]') return 1 ;;
+        *)
+            echo "what $source answered was read as '$answer', which is none of what a listing is read as" >&2
+            exit 1
+            ;;
     esac
-    printf '%s\n' "${answer:1:${#answer}-2}" > "$into"
+}
+
+# Prints why <version> is not one the runtime is published at, and nothing where it is: a version
+# with build metadata is one a registry takes for the version without it, so it would be held to
+# what is published under that one and say otherwise, and the runtime's says nothing of the kind.
+crate_version_refusal() {
+    case "$1" in
+        *+*) echo "the runtime's version $1 has build metadata, which a registry does not tell apart from ${1%%+*}: give it a version without it" ;;
+    esac
 }
 
 # Prints where the registry whose config is <config>, at <index>, serves the crate the index line
@@ -129,31 +164,21 @@ download_url() {
 }
 
 # Holds <file>, what <url> served for the index line <listed>, to the checksum the line lists and to
-# what a crate is: a gzipped tar of files under <name>-<version>/, its Cargo.toml among them. Anything
-# else ends the script.
+# what a crate is (scripts/crates.py): a gzipped tar of regular files under <name>-<version>/, its
+# Cargo.toml among them. Anything else ends the script.
 held_crate() {
     local file="$1"
     local listed="$2"
     local url="$3"
-    local name version cksum fetched entries outside
+    local name version cksum fetched
     IFS=$'\t' read -r name version cksum < <(jq -r '[.name, .vers, .cksum] | @tsv' "$listed")
     fetched="$(shasum -a 256 "$file" | cut -d ' ' -f 1)"
     if [ "$fetched" != "$cksum" ]; then
         echo "$url is not the crate listed for $name $version: its checksum is $fetched, and $cksum is listed" >&2
         exit 1
     fi
-    if ! entries="$(tar -tzf "$file" 2>&1)"; then
-        echo "$url is not a crate, which is a gzipped tar: $entries" >&2
-        exit 1
-    fi
-    if ! printf '%s\n' "$entries" | grep -qx "$name-$version/Cargo.toml"; then
-        echo "$url holds no $name-$version/Cargo.toml, as a crate does" >&2
-        exit 1
-    fi
-    outside="$(printf '%s\n' "$entries" | grep -v "^$name-$version/" || true)"
-    if [ -n "$outside" ]; then
-        echo "$url holds what is not under $name-$version/, as a crate's files are:" >&2
-        printf '%s\n' "$outside" >&2
+    if ! said_if_it_fails python3 -I "$(dirname "${BASH_SOURCE[0]}")/crates.py" check "$file" "$name-$version"; then
+        echo "$url is not $name $version as a crate holds it" >&2
         exit 1
     fi
 }
@@ -179,35 +204,15 @@ fetch_listed_crate() {
 
 # Prints what the crate <now> has changed, added and does not have of the crate <published>, both
 # holding their files under <root>/, under a heading for each, in that order and each by path; and
-# nothing where they hold the same. Every file is compared but .cargo_vcs_info.json, which names the
-# commit packaged and not anything packaged; the two are unpacked under <work>, and when or in which
-# order a file was packed is not compared. One shasum is run for each crate, and not a process for
-# each file.
+# nothing where they hold the same. A file is its path, whether it is executable and what it holds,
+# read out of each archive by scripts/crates.py, and every file is compared but
+# .cargo_vcs_info.json, which names the commit packaged and not anything packaged; when or in which
+# order a file was packed is not. Either that is not a crate ends the script.
 crate_differences() {
-    local published="$1"
-    local now="$2"
-    local root="$3"
-    local work="$4"
-    mkdir "$work/published" "$work/now"
-    tar -xzf "$published" -C "$work/published"
-    tar -xzf "$now" -C "$work/now"
-    hashes() {
-        (cd "$1" && find . -type f ! -path ./.cargo_vcs_info.json -print0 | xargs -0 shasum -a 256 \
-            | sed -E 's#^([0-9a-f]{64})  \./#\1 #')
-    }
-    hashes "$work/published/$root" > "$work/published.hashes"
-    hashes "$work/now/$root" > "$work/now.hashes"
-    awk '
-        { hash = substr($0, 1, 64); path = substr($0, 66) }
-        FNR == NR { published[path] = hash; next }
-        { now[path] = hash }
-        END {
-            for (path in now) {
-                if (!(path in published)) print "2 " path
-                else if (published[path] != now[path]) print "1 " path
-            }
-            for (path in published) if (!(path in now)) print "3 " path
-        }' "$work/published.hashes" "$work/now.hashes" | LC_ALL=C sort | awk '
-        $1 != section { section = $1; print (section == 1 ? "Changed:" : section == 2 ? "Added:" : "Removed:") }
-        { print "  " substr($0, 3) }'
+    local said
+    if ! said="$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/crates.py" compare "$1" "$2" "$3")"; then
+        echo "$1 and $2 could not be compared as crates under $3/" >&2
+        exit 1
+    fi
+    [ -z "$said" ] || printf '%s\n' "$said"
 }

@@ -52,6 +52,11 @@ before="$(clone)"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
+# Git runs here with no configuration but the clone's own, and is told not to guess who makes a
+# commit: what is committed here says who makes it, and does not pass on one machine and fail on
+# another for what that machine's Git is set up with.
+printf '[user]\n\tuseConfigOnly = true\n' > "$work/gitconfig"
+export GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_NOSYSTEM=1
 
 directory="bindings/go/runtime"
 repository="https://github.com/souther-lang/souther-native-compiler"
