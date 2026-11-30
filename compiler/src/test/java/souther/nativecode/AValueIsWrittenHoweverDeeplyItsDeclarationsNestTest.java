@@ -9,11 +9,13 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * A value whose declarations nest a million deep, written at a boundary and by a type's own
- * encoder, on the stack a process's main thread starts with.
+ * A value whose declarations nest ten thousand deep, written at a boundary and by a type's own
+ * encoder, by a process whose stack is held to 64 KiB.
  *
  * <p>What is asked is whether writing a value takes a native frame for each level it nests. One
- * that did would end this run by overflowing the stack, a long way short of a million. The two
+ * that did would end this run by overflowing the stack: ten thousand levels in 64 KiB leave six
+ * bytes a level, and no frame is that small, as a return address alone is eight. So the stack is
+ * made small rather than the value large, and the run asks no more than its point needs. The two
  * values go down through every kind of declaration a writer walks into: a type built from fields,
  * an optional field, a newtype, and a sum whose case is chosen by its token.
  *
@@ -43,9 +45,11 @@ class AValueIsWrittenHoweverDeeplyItsDeclarationsNestTest {
             """;
 
     @Test
-    void aValueAMillionLevelsDeepIsWrittenWhole() throws Exception {
+    void aValueNestedPastWhatItsStackHoldsAFrameAtEachLevelOfIsWrittenWhole() throws Exception {
         Path run = NativeArtifacts.executable(Checked.of(List.of(DEEP)), List.of(), harness());
-        Process process = new ProcessBuilder(run.toString()).redirectErrorStream(true).start();
+        // The stack a process's main thread starts with is the limit it is executed under.
+        Process process = new ProcessBuilder("/bin/sh", "-c", "ulimit -s 64 && exec \"$0\"",
+                run.toString()).redirectErrorStream(true).start();
         String said = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertThat(process.waitFor()).as(said).isZero();
 
@@ -107,7 +111,7 @@ class AValueIsWrittenHoweverDeeplyItsDeclarationsNestTest {
                     built(heldReading(inner, &reading), &reading, into);
                 }
 
-                enum { DEPTH = 1000000 };
+                enum { DEPTH = 10000 };
 
                 /* What a value is written as, spelt out here one level at a time. */
                 typedef struct {
