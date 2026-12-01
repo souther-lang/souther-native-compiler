@@ -1,9 +1,9 @@
 //! A document as the tree its events build, for a reader that asks for a member by its key.
 //!
 //! What the document says and nothing more: a number is the digits it was written with, a string
-//! the text its escapes spell, an object its members in the order they were written with a key
-//! written twice kept twice. What is a document at all is `souther-json-syntax`'s to say, and what a
-//! place in one is read as is the generated reader's; this only holds the one for the other.
+//! the text its escapes spell, an object its members in the order they were written. What is a
+//! document at all is `souther-json-syntax`'s to say — one that names a member twice is none — and
+//! what a place in one is read as is the generated reader's; this only holds the one for the other.
 //!
 //! On the heap and not in the arena. A tree is held for the length of one decode and dropped when
 //! it ends, and a node of it is never what a Souther value is made of: a string read from one is
@@ -112,12 +112,9 @@ impl Node {
         }
     }
 
-    /// The member of an object written under `key`, the first where the key was written more than
-    /// once; none where there is no such member, or where this is not an object.
-    ///
-    /// The first, which is what the wasm runtime answers. A key written twice is a document saying
-    /// two things about one field, and which of them it meant is not in it; what is decided here is
-    /// only that both runtimes pick the same one.
+    /// The member of an object written under `key`; none where there is no such member, or where
+    /// this is not an object. There is at most one: a document that names a member twice is
+    /// refused before it is a tree.
     pub(crate) fn member(&self, key: &[u8]) -> Option<&Node> {
         match self {
             Node::Object(members) | Node::Keyed(members) => members
@@ -128,8 +125,7 @@ impl Node {
         }
     }
 
-    /// Every member of an object, in the order they were written, a key written twice kept twice;
-    /// none where this is not an object.
+    /// Every member of an object, in the order they were written; none where this is not an object.
     pub(crate) fn members(&self) -> &[(Key, Node)] {
         match self {
             Node::Object(members) | Node::Keyed(members) => members,
@@ -232,14 +228,11 @@ mod tests {
         );
     }
 
+    /// A member named twice is no document, and is refused where it is named the second time
+    /// rather than read as either of its values: which of the two the writer meant is not in it.
     #[test]
-    fn a_key_written_twice_is_read_as_the_first() {
-        let read = parsed(br#"{"a":1,"a":2}"#).unwrap();
-        assert_eq!(
-            read.member(b"a"),
-            Some(&Node::Number(b"1".as_slice().into()))
-        );
-        assert_eq!(read.member(b"b"), None);
+    fn a_member_named_twice_is_no_document() {
+        assert_eq!(parsed(br#"{"a":1,"a":2}"#).unwrap_err().at, 7);
     }
 
     #[test]
