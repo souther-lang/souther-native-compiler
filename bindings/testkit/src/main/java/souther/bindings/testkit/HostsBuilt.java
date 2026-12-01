@@ -27,40 +27,51 @@ import java.util.Set;
  */
 public final class HostsBuilt implements TestExecutionListener {
 
-    private final Map<TestPlan, Set<HostSuite>> used =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private final Set<TestPlan> started = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @Override
     public void testPlanExecutionStarted(TestPlan plan) {
         Map<HostSuite, Map<HostSuite.Scenario, String>> suites = new LinkedHashMap<>();
         for (Class<?> type : classes(plan)) {
-            for (Field field : type.getDeclaredFields()) {
-                if (field.getType() != HostSuite.Scenario.class
-                        || !Modifier.isStatic(field.getModifiers())) {
-                    continue;
-                }
-                field.setAccessible(true);
-                HostSuite.Scenario scenario;
-                try {
-                    scenario = (HostSuite.Scenario) field.get(null);
-                } catch (IllegalAccessException e) {
-                    throw new IllegalStateException(e);
-                }
-                String name = (type.getSimpleName().replaceFirst("Test$", "") + "_"
-                        + field.getName()).toLowerCase(Locale.ROOT);
-                suites.computeIfAbsent(scenario.suite(), it -> new LinkedHashMap<>())
-                        .put(scenario, name);
+            try {
+                declaredBy(type, suites);
+            } catch (VirtualMachineError failed) {
+                throw failed;
+            } catch (Throwable failed) {
+                // A class whose static initializer fails, whatever it throws, has no host built,
+                // and is told why when JUnit loads it to run its tests; the others are built.
             }
         }
-        suites.forEach(HostSuite::build);
-        used.put(plan, suites.keySet());
+        HostSuite.started(suites);
+        started.add(plan);
+    }
+
+    /** The scenarios {@code type}'s static fields hold, put among {@code suites}' by name. */
+    private static void declaredBy(Class<?> type,
+                                   Map<HostSuite, Map<HostSuite.Scenario, String>> suites) {
+        for (Field field : type.getDeclaredFields()) {
+            if (field.getType() != HostSuite.Scenario.class
+                    || !Modifier.isStatic(field.getModifiers())) {
+                continue;
+            }
+            field.setAccessible(true);
+            HostSuite.Scenario scenario;
+            try {
+                scenario = (HostSuite.Scenario) field.get(null);
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException(e);
+            }
+            String name = (type.getSimpleName().replaceFirst("Test$", "") + "_"
+                    + field.getName()).toLowerCase(Locale.ROOT);
+            suites.computeIfAbsent(scenario.suite(), it -> new LinkedHashMap<>())
+                    .put(scenario, name);
+        }
     }
 
     @Override
     public void testPlanExecutionFinished(TestPlan plan) {
-        Set<HostSuite> suites = used.remove(plan);
-        if (suites != null) {
-            suites.forEach(HostSuite::ended);
+        if (started.remove(plan)) {
+            HostSuite.ended();
         }
     }
 

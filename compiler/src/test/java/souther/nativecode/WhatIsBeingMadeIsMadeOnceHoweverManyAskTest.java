@@ -43,14 +43,25 @@ class WhatIsBeingMadeIsMadeOnceHoweverManyAskTest {
             kept.of(key, it -> it);
         }
         CompletableFuture<String> again = new CompletableFuture<>();
-        Thread asking = Thread.ofPlatform().start(() -> again.complete(made("held", kept, held)));
-        // Blocked before the one being made is let go: waiting on it, or, were it being made a
-        // second time, waiting to be let go as the first is, which the count below then says.
-        while (asking.getState() != Thread.State.WAITING
-                && asking.getState() != Thread.State.TIMED_WAITING && !again.isDone()) {
-            Thread.onSpinWait();
+        Thread asking = Thread.ofPlatform().start(() -> {
+            try {
+                again.complete(made("held", kept, held));
+            } catch (Throwable failed) {
+                again.completeExceptionally(failed);
+            }
+        });
+        try {
+            // Blocked before the one being made is let go: waiting on it, or, were it being made
+            // a second time, waiting to be let go as the first is, which the count below says.
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (asking.getState() != Thread.State.WAITING
+                    && asking.getState() != Thread.State.TIMED_WAITING && !again.isDone()) {
+                assertThat(until - System.nanoTime()).as("the second asking blocked").isPositive();
+                Thread.onSpinWait();
+            }
+        } finally {
+            let.countDown();
         }
-        let.countDown();
 
         assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo("held");
         assertThat(again.get(10, TimeUnit.SECONDS)).isEqualTo("held");

@@ -33,6 +33,9 @@ import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass
 @Isolated
 class AFixtureIsBuiltBeforeTheTestsAndOnlyReadByThemTest {
 
+    /** Declared by this class, so built by the plan this class runs in. */
+    static final Fixture<String> OUTER = Fixture.of(() -> "outer");
+
     @Test
     void aFixtureIsBuiltOnceAndAfterWhatItIsMadeOf() throws Exception {
         AtomicInteger made = new AtomicInteger();
@@ -136,13 +139,42 @@ class AFixtureIsBuiltBeforeTheTestsAndOnlyReadByThemTest {
     }
 
     @Test
-    void aClassThatCannotBeLoadedLeavesTheOthersBuiltFor() {
+    void aClassThatCannotBeLoadedLeavesTheOthersBuiltForWhateverItThrows() {
         Declaring.MADE.set(0);
 
-        TestExecutionSummary ran = launched(Broken.class, Declaring.class);
+        TestExecutionSummary ran = launched(Broken.class, BrokenByAnError.class, Declaring.class);
 
         assertThat(Declaring.MADE).hasValue(1);
         assertThat(ran.getTestsSucceededCount()).as("the class that loads").isEqualTo(1);
+    }
+
+    @Test
+    void aPlanDeclaringNothingAnswersNothingThePlanItWasStartedInBuilt() {
+        TestExecutionSummary ran = launched(NotDeclaring.class);
+
+        assertThat(ran.getTestsSucceededCount()).as(ran.getFailures().toString()).isEqualTo(1);
+    }
+
+    @Test
+    void aFixturesMakingIsRefusedAnotherByGet() throws Exception {
+        Fixture<String> asking = Fixture.of(OUTER::get);
+
+        try (Fixture.Plan plan = Fixture.Plan.built(List.of(asking), 1)) {
+            assertThatThrownBy(() -> plan.valueOf(asking)).isInstanceOf(AssertionError.class)
+                    .hasMessageContaining("with map, combine or all");
+        }
+    }
+
+    @Test
+    void aPlanClosedTwiceClosesWhatItMadeOnce() throws Exception {
+        AtomicInteger closes = new AtomicInteger();
+        Fixture<AutoCloseable> open = Fixture.of(() -> closes::incrementAndGet);
+        Fixture.Plan plan = Fixture.Plan.built(List.of(open), 1);
+
+        plan.close();
+        plan.close();
+
+        assertThat(closes).hasValue(1);
     }
 
     @Test
@@ -230,6 +262,32 @@ class AFixtureIsBuiltBeforeTheTestsAndOnlyReadByThemTest {
         @Test
         void asks() throws Exception {
             assertThat(ALIAS.get()).isSameAs(OPEN.get());
+        }
+    }
+
+    /** A class whose static initializer throws an error, which the JVM hands on as it is. */
+    static final class BrokenByAnError {
+        static final Fixture<String> NEVER = Fixture.of(() -> "never");
+
+        static {
+            if (NEVER != null) {
+                throw new AssertionError("a class whose initializer fails an assertion");
+            }
+        }
+
+        @Test
+        void asks() throws Exception {
+            NEVER.get();
+        }
+    }
+
+    /** A class declaring nothing, asking for what the class this one is run from declares. */
+    static final class NotDeclaring {
+
+        @Test
+        void asks() {
+            assertThatThrownBy(OUTER::get).isInstanceOf(AssertionError.class)
+                    .hasMessageContaining("the plan running does not declare");
         }
     }
 

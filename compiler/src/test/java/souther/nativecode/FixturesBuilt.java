@@ -42,15 +42,18 @@ public final class FixturesBuilt implements TestExecutionListener {
         for (Class<?> type : classes(plan)) {
             try {
                 declared.addAll(declaredBy(type));
-            } catch (LinkageError failed) {
-                // A class whose static initializer fails has nothing built for it, and is told why
-                // when JUnit loads it to run its tests; every other class is built for as ever.
+            } catch (VirtualMachineError failed) {
+                throw failed;
+            } catch (Throwable failed) {
+                // A class whose static initializer fails, whatever it throws, has nothing built
+                // for it, and is told why when JUnit loads it to run its tests; every other class
+                // is built for as ever. The JVM failing is the JVM's, and not a class's.
             }
         }
-        if (!declared.isEmpty()) {
-            plans.put(plan, Fixture.Plan.built(declared,
-                    Runtime.getRuntime().availableProcessors()).run());
-        }
+        // Every plan is asked while it runs, one that declares nothing among them: what it was not
+        // handed is refused, and not answered by the plan it was started in.
+        plans.put(plan, Fixture.Plan.built(declared,
+                Runtime.getRuntime().availableProcessors()).run());
     }
 
     /** The fixtures {@code type}'s static fields hold, which reading initializes it. */

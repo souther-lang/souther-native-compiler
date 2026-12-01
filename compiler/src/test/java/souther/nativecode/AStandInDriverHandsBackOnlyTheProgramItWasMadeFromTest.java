@@ -32,8 +32,13 @@ class AStandInDriverHandsBackOnlyTheProgramItWasMadeFromTest {
                 into.resolve("out").toString());
 
         assertThat(ran.ended()).as(ran.said()).isZero();
-        assertThat(ran.printed().lines().toList()).hasSize(5)
-                .allSatisfy(it -> assertThat(Path.of(it)).isRegularFile().startsWith(into));
+        assertThat(ran.printed().lines().toList()).hasSize(5).allSatisfy(it -> {
+            Path written = Path.of(it);
+            assertThat(written).startsWith(into);
+            // What the real driver wrote, byte for byte, and not a file of the same name.
+            assertThat(Files.mismatch(driver.resolveSibling("library")
+                    .resolve(written.getFileName()), written)).isEqualTo(-1L);
+        });
     }
 
     @Test

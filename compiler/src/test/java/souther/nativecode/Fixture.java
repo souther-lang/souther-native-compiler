@@ -98,10 +98,15 @@ public final class Fixture<T> {
 
     /**
      * What the plan running built, or what kept it from being built, thrown as it was thrown.
-     * Neither builds nor waits.
+     * Neither builds nor waits; and is refused to a fixture's making, which is handed what it is
+     * made of, so that one made of another says so and is built after it.
      */
     @SuppressWarnings("unchecked")
     public T get() throws Exception {
+        if (Plan.BUILDING.get() != null) {
+            throw new AssertionError("a fixture's making asked for another by get(): make it"
+                    + " of that one with map, combine or all instead");
+        }
         return (T) Plan.running().valueOf(this);
     }
 
@@ -247,6 +252,7 @@ public final class Fixture<T> {
         private final Map<Fixture<?>, CompletableFuture<Object>> built = new IdentityHashMap<>();
         private final List<Fixture<?>> order = new ArrayList<>();
         private final AtomicInteger directories = new AtomicInteger();
+        private boolean closed;
         private volatile Path directory;
 
         private Plan() {}
@@ -258,6 +264,9 @@ public final class Fixture<T> {
          */
         static Plan built(Collection<Fixture<?>> declared, int parallelism) {
             Plan plan = new Plan();
+            if (declared.isEmpty()) {
+                return plan;
+            }
             ExecutorService pool = Executors.newFixedThreadPool(parallelism, work -> {
                 Thread thread = new Thread(() -> {
                     BUILDING.set(plan);
@@ -374,6 +383,10 @@ public final class Fixture<T> {
         public void close() throws IOException {
             synchronized (RUNNING) {
                 RUNNING.remove(this);
+                if (closed) {
+                    return;
+                }
+                closed = true;
             }
             List<Throwable> unclosed = new ArrayList<>();
             Set<AutoCloseable> closed =
