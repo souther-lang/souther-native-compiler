@@ -30,6 +30,7 @@ use crate::temporal::{
     parse_instant, parse_time, time_of,
 };
 use crate::{Bool, Count, STRING_HOLDS, Text, Value, handed_bytes, souther_alloc, string_of, text};
+use souther_json_syntax::NotAnInt;
 use souther_native_abi::{
     DECODED_ISSUES, DECODED_MALFORMED, DECODED_VALUE, META_TYPES, case_names_read,
 };
@@ -96,18 +97,12 @@ unsafe fn pointer(path: *const Path) -> String {
         steps.push(unsafe { text(&step.step) }.as_str());
         at = step.above;
     }
-    let mut written = String::new();
+    let mut written = Vec::new();
     for step in steps.iter().rev() {
-        written.push('/');
-        for character in step.chars() {
-            match character {
-                '~' => written.push_str("~0"),
-                '/' => written.push_str("~1"),
-                other => written.push(other),
-            }
-        }
+        written.push(b'/');
+        written.extend(souther_json_syntax::reference_token(step.as_bytes()));
     }
-    written
+    String::from_utf8(written).expect("a step escaped is the text it was, with ASCII for ASCII")
 }
 
 /// A string of the runtime's layout holding this text, as an issue holds one.
@@ -526,7 +521,7 @@ pub unsafe extern "C" fn souther_read_member(node: *const Node, key: *const Text
     }
 }
 
-/// How many members the object `node` holds, a key written twice counted twice.
+/// How many members the object `node` holds.
 ///
 /// # Safety
 /// `node` is a place in a document being read, which [`souther_read_object`] said is an object.
@@ -641,39 +636,27 @@ unsafe fn int(node: &Node, path: *const Path, decoding: *mut Decoding) -> Option
         unsafe { mismatched(decoding, path, node, wanted::INT) };
         return None;
     };
-    let (negative, digits) = match written.split_first() {
-        Some((b'-', rest)) => (true, rest),
-        _ => (false, &written[..]),
-    };
-    // A point or an exponent means the document wrote an amount and not a whole number, whatever
-    // amount it is.
-    if !digits.iter().all(u8::is_ascii_digit) {
-        unsafe { mismatched(decoding, path, node, wanted::INT) };
-        return None;
-    }
-    let mut magnitude: i128 = 0;
-    for &digit in digits {
-        magnitude = magnitude * 10 + i128::from(digit - b'0');
-        if magnitude > 1 << 63 {
-            break;
+    match souther_json_syntax::integer(written) {
+        Ok(read) => Some(read),
+        Err(NotAnInt::WrittenAsAnAmount) => {
+            unsafe { mismatched(decoding, path, node, wanted::INT) };
+            None
+        }
+        Err(NotAnInt::OutOfRange) => {
+            // A whole number past what an Int holds is no number of the kind wanted, as Raoh's
+            // decoder of a long says it, under a message key of its own.
+            unsafe {
+                found(
+                    decoding,
+                    "type_mismatch",
+                    Some("type_mismatch.numeric_range"),
+                    path,
+                    vec![("expected", words(wanted::INT))],
+                )
+            };
+            None
         }
     }
-    let value = if negative { -magnitude } else { magnitude };
-    let read = i64::try_from(value).ok();
-    if read.is_none() {
-        // A whole number past what an Int holds is no number of the kind wanted, as Raoh's decoder
-        // of a long says it, under a message key of its own.
-        unsafe {
-            found(
-                decoding,
-                "type_mismatch",
-                Some("type_mismatch.numeric_range"),
-                path,
-                vec![("expected", words(wanted::INT))],
-            )
-        };
-    }
-    read
 }
 
 /// A `Bool`, written through `out` as nought or one, where `node` writes one; nought where it does

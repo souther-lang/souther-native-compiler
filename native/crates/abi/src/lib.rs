@@ -2084,9 +2084,9 @@ pub const READ_ELEMENT: &str = "souther_read_element";
 pub const READ_MEMBER: &str = "souther_read_member";
 /// `(path, reading)`: a field every value has was not written.
 pub const READ_MISSING: &str = "souther_read_missing";
-/// `(node) -> i64`: how many members an object holds, asked of one `READ_OBJECT` said is one. A
-/// key written twice is two members: a map read from them says so where the two are one key
-/// (`READ_DUPLICATE_KEY`).
+/// `(node) -> i64`: how many members an object holds, asked of one `READ_OBJECT` said is one. No
+/// two are named with the same text, which the document would not be one if they were; two whose
+/// texts differ may still read as one key of a map, which says so (`READ_DUPLICATE_KEY`).
 pub const READ_MEMBERS: &str = "souther_read_members";
 /// `(node, i64) -> node`: the key of an object's member at an index below its count, as a place
 /// of the document holding the text it was written as: what a map's key is read from, as the key's

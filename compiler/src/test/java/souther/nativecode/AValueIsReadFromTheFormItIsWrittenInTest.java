@@ -91,6 +91,7 @@ class AValueIsReadFromTheFormItIsWrittenInTest {
             .row("money below", "Money", "-5")
             .row("money amount", "Money", "5.0")
             .row("money past", "Money", "9223372036854775808")
+            .row("money past amount", "Money", "9223372036854775809.0")
             .row("ratio", "Ratio", "{\"top\":2,\"bottom\":3}")
             .row("ratio past", "Ratio", "{\"top\":4611686018427387904,\"bottom\":4}")
             .row("tag", "Tag", "\"x\\\"y\"");
@@ -115,7 +116,7 @@ class AValueIsReadFromTheFormItIsWrittenInTest {
                 line nfc: value {"price":1,"quantity":1,"note":"が"}
                 line cut: malformed at 11
                 line and more: malformed at 24
-                line twice: value {"price":3,"quantity":1}
+                line twice: malformed at 11
                 line more: value {"price":3,"quantity":1}
                 chain: value {"n":1,"next":{"n":2}}
                 chain deep: issues [@/next/next/n type_mismatch {"actual":{"string":"string"},"expected":{"string":"long"}}]
@@ -137,6 +138,7 @@ class AValueIsReadFromTheFormItIsWrittenInTest {
                 money below: issues [@ out_of_range key=out_of_range.non_negative {"actual":{"int":-5},"min":{"int":0}}]
                 money amount: issues [@ type_mismatch {"actual":{"string":"number"},"expected":{"string":"long"}}]
                 money past: issues [@ type_mismatch key=type_mismatch.numeric_range {"expected":{"string":"long"}}]
+                money past amount: issues [@ type_mismatch {"actual":{"string":"number"},"expected":{"string":"long"}}]
                 ratio: value {"top":2,"bottom":3}
                 ratio past: status %d
                 tag: value "x\\"y"

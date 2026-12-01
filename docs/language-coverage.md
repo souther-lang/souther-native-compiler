@@ -43,8 +43,8 @@ instructions `+`, `-` and `*` are; `Int.compare` and `Int.floorMod` are emitted 
 quotient only on the smallest `Int` over -1.
 
 Everything that walks text is a call into the runtime, which hands the text to `souther-text`: that
-crate is what the language says text means, over bytes alone, and where the wasm runtime is to read
-it from as well (#17). A string is a sequence of Unicode scalar values kept as UTF-8, so two are
+crate is what the language says text means, over bytes alone, and the wasm runtime reads it too,
+from [souther-runtime-rs](https://github.com/souther-lang/souther-runtime-rs) (#17). A string is a sequence of Unicode scalar values kept as UTF-8, so two are
 ordered by comparing their bytes, which are in scalar-value order; its length and every index count
 code points. What builds a string — `++`, `append`, `join`, `replace`, `reverse`, `repeat`, the pads
 and the case mappings — puts it in NFC. What Unicode says of text — NFC, case, `White_Space` — and
@@ -268,8 +268,9 @@ and the clause where it has one. A value of a type another build declares is rea
 object, under `souther<n>.<module>$read$<Name>`, whatever kind of type it is: how a declaration is
 read is the declaring build's, and for a type built from fields that build is also the only one that
 can say which clause did not hold. Text read is canonicalized to NFC. What JSON is, is
-`souther-json-syntax`, a crate that knows no Souther type, no arena and no runtime, written to be
-what both runtimes read once #17 moves it.
+`souther-json-syntax`, a crate that knows no Souther type, no arena and no runtime, which both
+runtimes read from souther-runtime-rs (#17). An object that names a member twice is no document,
+as it is none to Raoh's reader; a number with a point or an exponent is no `Int`, however large.
 
 ## Lists, sets and maps
 
