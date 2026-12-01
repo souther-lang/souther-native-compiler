@@ -273,11 +273,7 @@ pub unsafe extern "C" fn souther_string_join(
     out: *mut *mut Text,
 ) -> Bool {
     let pieces = unsafe { texts(&xs) };
-    let joined = souther_text::join(
-        unsafe { text(&separator) },
-        pieces.iter().copied(),
-        STRING_HOLDS,
-    );
+    let joined = souther_text::join(unsafe { text(&separator) }, &pieces, STRING_HOLDS);
     unsafe { answered(joined.as_deref().map(string_of), out) }
 }
 
@@ -289,7 +285,7 @@ pub unsafe extern "C" fn souther_string_join(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn souther_string_concat_all(xs: *const List, out: *mut *mut Text) -> Bool {
     let pieces = unsafe { texts(&xs) };
-    let joined = souther_text::join(Held::held(""), pieces.iter().copied(), STRING_HOLDS);
+    let joined = souther_text::join(Held::held(""), &pieces, STRING_HOLDS);
     unsafe { answered(joined.as_deref().map(string_of), out) }
 }
 

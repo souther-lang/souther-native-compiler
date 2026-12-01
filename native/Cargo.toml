@@ -39,9 +39,9 @@ sha2 = "0.10"
 # backend depending on the other. Exact arithmetic and what a `Decimal` is; what a `String` is and
 # what the language says of text; which bytes are one JSON document. One commit for all three,
 # until they are released, named for the reason notation199x is named exactly.
-souther-exact = { git = "https://github.com/souther-lang/souther-runtime-rs", rev = "966ea673607c3d0be7b8e7f45de035cfb311e193" }
-souther-text = { git = "https://github.com/souther-lang/souther-runtime-rs", rev = "966ea673607c3d0be7b8e7f45de035cfb311e193" }
-souther-json-syntax = { git = "https://github.com/souther-lang/souther-runtime-rs", rev = "966ea673607c3d0be7b8e7f45de035cfb311e193" }
+souther-exact = { git = "https://github.com/souther-lang/souther-runtime-rs", rev = "941a236d39c34a88437be97e99abf90d18fe750b" }
+souther-text = { git = "https://github.com/souther-lang/souther-runtime-rs", rev = "941a236d39c34a88437be97e99abf90d18fe750b" }
+souther-json-syntax = { git = "https://github.com/souther-lang/souther-runtime-rs", rev = "941a236d39c34a88437be97e99abf90d18fe750b" }
 
 # What the workspace depends on is built optimized even where the workspace is not: Cranelift is
 # what the driver spends its time in and souther-exact what the runtime's numbers do, neither is
