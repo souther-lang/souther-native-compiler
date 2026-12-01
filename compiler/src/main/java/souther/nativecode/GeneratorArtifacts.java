@@ -16,15 +16,16 @@ import java.nio.file.StandardCopyOption;
  *
  * <p>A jar fetched from a repository is held to the SHA-256 it was named with, and to nothing the
  * repository says of it: a checksum served beside a jar is served by whoever serves the jar. What
- * matches is kept under its coordinate and its digest, so that other bytes under the same coordinate
- * are another artifact, and a kept jar is read and hashed again each time it is used; one that no
- * longer matches is dropped and fetched again, or refused offline. A jar on this machine is read and
- * hashed the same way, with no digest to hold it to.
+ * matches is kept under its coordinate and its digest, so that other bytes under the same
+ * coordinate are another artifact, and a kept jar is read and hashed again each time it is used;
+ * one that no longer matches is dropped and fetched again, or refused offline. A jar on this
+ * machine is read and hashed the same way, with no digest to hold it to.
  *
- * <p>Neither the kept jar nor the jar on this machine is what is loaded. A class loader reads its jar
- * when it needs a class, which can be long after the jar was hashed, and by then another process can
- * have replaced the file. What is loaded is always the private copy written from the bytes that were
- * hashed ({@link VerifiedJar}), so remote and local jars are run, and let go of, the one way.
+ * <p>Neither the kept jar nor the jar on this machine is what is loaded. A class loader reads its
+ * jar when it needs a class, which can be long after the jar was hashed, and by then another
+ * process can have replaced the file. What is loaded is always the private copy written from the
+ * bytes that were hashed ({@link VerifiedJar}), so remote and local jars are run, and let go of,
+ * the one way.
  */
 final class GeneratorArtifacts {
 
@@ -32,8 +33,8 @@ final class GeneratorArtifacts {
     }
 
     /**
-     * The jar {@code maven} names, kept, and fetched first where it is not kept or no longer matches:
-     * what {@code --fetch} prepares, which is the cache and nothing that runs.
+     * The jar {@code maven} names, kept, and fetched first where it is not kept or no longer
+     * matches: what {@code --fetch} prepares, which is the cache and nothing that runs.
      */
     static Path kept(Fetching fetching, GeneratorRef.Maven maven) throws NotFetched {
         fetched(fetching, maven);
@@ -41,17 +42,18 @@ final class GeneratorArtifacts {
     }
 
     /**
-     * The jar {@code ref} points at, verified, as a copy of this command's own, which {@code held}
-     * owns and deletes when it lets go. There is no copy without an owner.
+     * The jar {@code ref} points at, verified, as a copy of this command's own in {@code
+     * temporary}, which {@code held} owns and deletes when it lets go. There is no copy without an
+     * owner.
      */
-    static VerifiedJar materialize(Holding held, Fetching fetching, GeneratorRef ref)
-            throws NotFetched {
+    static VerifiedJar materialize(Holding held, Fetching fetching, GeneratorRef ref,
+                                   Path temporary) throws NotFetched {
         byte[] bytes = switch (ref) {
             case GeneratorRef.Maven maven -> fetched(fetching, maven);
             case GeneratorRef.Local local -> read(local);
         };
         try {
-            Path directory = Files.createTempDirectory("souther-generator-");
+            Path directory = Files.createTempDirectory(temporary, "souther-generator-");
             VerifiedJar jar = new VerifiedJar(directory.resolve("generator.jar"), ref,
                     Fetching.sha256(bytes));
             held.hold(jar, jar::discard);

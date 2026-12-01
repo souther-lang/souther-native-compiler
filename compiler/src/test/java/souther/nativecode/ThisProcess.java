@@ -31,13 +31,31 @@ final class ThisProcess {
         return writing(out, err, Map.of());
     }
 
-    /** The same, with {@code properties} among its properties over what this process says. */
+    /**
+     * The same, with {@code properties} among its properties over what this process says, and a
+     * property mapped to null not among them at all: a run is handed its properties, and a test
+     * changing what a run reads changes what it hands, and not the process every class reads.
+     */
     static Environment writing(PrintStream out, PrintStream err, Map<String, String> properties) {
         Environment process = Environment.ofThisProcess();
         Map<String, String> given = new HashMap<>(process.properties());
-        given.putAll(properties);
+        properties.forEach((name, value) -> {
+            if (value == null) {
+                given.remove(name);
+            } else {
+                given.put(name, value);
+            }
+        });
         return new Environment(process.variables(), given,
                 process.workingDirectory(), process.in(), out, err, false, process.today());
+    }
+
+    /** The same, run in {@code directory}, as a command started there is. */
+    static Environment writing(PrintStream out, PrintStream err, Map<String, String> properties,
+                               Path directory) {
+        Environment handed = writing(out, err, properties);
+        return new Environment(handed.variables(), handed.properties(), directory, handed.in(),
+                out, err, false, handed.today());
     }
 
     /** What a build from a clone fetches, which is nothing, keeping what it has in {@code cache}. */

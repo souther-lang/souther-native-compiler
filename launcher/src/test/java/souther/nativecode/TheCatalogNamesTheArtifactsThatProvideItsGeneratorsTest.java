@@ -54,7 +54,8 @@ class TheCatalogNamesTheArtifactsThatProvideItsGeneratorsTest {
             Environment process = Environment.ofThisProcess();
             Fetching fetching = Fetching.of(process);
             try (Bindings.Generator generator = Bindings.load(fetching,
-                    GeneratorSpec.standard(kind, fetching, process))) {
+                    GeneratorSpec.standard(kind, fetching, process),
+                    NativeCompiler.temporary(process))) {
                 assertThat(Files.readAllLines(services)).as("what %s provides", kind.artifact())
                         .containsExactly(generator.implementation());
             }

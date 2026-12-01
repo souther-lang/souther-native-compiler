@@ -156,7 +156,7 @@ class AFixtureIsBuiltBeforeTheTestsAndOnlyReadByThemTest {
     @Test
     @BuildsInTheTest("that a test saying so may build")
     void aTestSayingSoMayBuild() {
-        Fixture.building("a checked program");
+        assertThat(Checked.of(List.of("module said")).modules()).hasSize(1);
     }
 
     @Test

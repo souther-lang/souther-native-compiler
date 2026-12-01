@@ -33,8 +33,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * resolves against its loader. And the bytes loaded are a copy only this command wrote, which it
  * deletes once it is done.
  *
- * <p>Alone, since that the copy is gone is read from the temporary directory, where any other class
- * loading a generator's jar puts copies of its own.
+ * <p>Alone, since a generator here says what it was asked in a system property, the one place a
+ * class of its own loader and a test can both reach, and a class beside this one would see it.
  */
 @Isolated
 class AGeneratorJarIsCheckedBeforeAnyOfItsCodeRunsTest {
@@ -139,7 +139,7 @@ class AGeneratorJarIsCheckedBeforeAnyOfItsCodeRunsTest {
         GeneratorSpec spec = new GeneratorSpec(new GeneratorRef.Maven(coordinate, "0".repeat(64)),
                 new IdRule.External(), "the generator");
 
-        assertThatThrownBy(() -> Bindings.load(fetching, spec)).isInstanceOf(NotFetched.class)
+        assertThatThrownBy(() -> Bindings.load(fetching, spec, into)).isInstanceOf(NotFetched.class)
                 .hasMessageContaining("does not match the SHA-256");
         assertThat(into.resolve("cache/generators")).doesNotExist();
         assertThat(asked()).isEmpty();
@@ -221,8 +221,6 @@ class AGeneratorJarIsCheckedBeforeAnyOfItsCodeRunsTest {
      */
     @Test
     void aJarRefusedAtAnyStepLeavesNoCopy(@TempDir Path into) throws Exception {
-        Path temporary = Path.of(System.getProperty("java.io.tmpdir"));
-        List<Path> before = copies(temporary);
         List<Path> refused = List.of(
                 watched().saying(BindingApi.API, "99").writtenTo(into.resolve("major.jar")),
                 watched().saying(BindingApi.ID, "swift").writtenTo(into.resolve("id.jar")),
@@ -234,7 +232,7 @@ class AGeneratorJarIsCheckedBeforeAnyOfItsCodeRunsTest {
             assertThatThrownBy(() -> load(into, jar)).as(jar.toString())
                     .isInstanceOfAny(NotAGenerator.class, GeneratorFailed.class);
         }
-        assertThat(copies(temporary)).isEqualTo(before);
+        assertThat(copies(into)).isEmpty();
     }
 
     private static GeneratorJar watched() {
@@ -244,7 +242,7 @@ class AGeneratorJarIsCheckedBeforeAnyOfItsCodeRunsTest {
     private static Bindings.Generator load(Path into, Path jar) throws Exception {
         return Bindings.load(ThisProcess.unreleased(
                 into.resolve("cache")), new GeneratorSpec(new GeneratorRef.Local(jar),
-                new IdRule.External(), "the generator " + jar));
+                new IdRule.External(), "the generator " + jar), into);
     }
 
     private static List<String> asked() {

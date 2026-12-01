@@ -42,12 +42,12 @@ final class Bindings {
      * The generator {@code spec} names, verified, checked and constructed, or why not. What the load
      * makes on the way, the copy of the jar and the loader, is the load's until the generator is
      * made, and is let go of on every way out that does not make it; only a generator made is handed
-     * them ({@link Holding}).
+     * them ({@link Holding}). The copy is made in {@code temporary}, the run's.
      */
-    static Generator load(Fetching fetching, GeneratorSpec spec)
+    static Generator load(Fetching fetching, GeneratorSpec spec, Path temporary)
             throws IOException, GeneratorFailed {
         try (Holding held = new Holding()) {
-            VerifiedJar jar = GeneratorArtifacts.materialize(held, fetching, spec.ref());
+            VerifiedJar jar = GeneratorArtifacts.materialize(held, fetching, spec.ref(), temporary);
             GeneratorDescriptor descriptor = GeneratorDescriptor.read(jar);
             descriptor.check(spec.rule(), jar);
             String named = spec.rule() instanceof IdRule.Exactly ? spec.display()

@@ -208,8 +208,8 @@ final class NativeArtifacts {
     /**
      * Each object, under the document it was compiled from; each executable, under what it was
      * linked of beside the toolchain. Each is kept for as long as the JVM runs and handed to
-     * whichever plan asks: it never changes, and nothing a plan starts is kept with it. One being made is made once however many ask
-     * ({@link Kept}).
+     * whichever plan asks: it never changes, and nothing a plan starts is kept with it. One being
+     * made is made once however many ask ({@link Kept}).
      */
     private static final Kept<String, Built> OBJECTS = Kept.every();
     private static final Kept<Linked, Path> EXECUTABLES = Kept.every();

@@ -42,13 +42,14 @@ class AnEntryIsChosenWhenTheRunStartsTest {
 
     private static final Fixture<Running> FIRST = CHOSEN.map(Running::built);
 
-    private static final Fixture<Running> SECOND = Checked.fixture(SOURCE).map(Running::built);
+    private static final Fixture<Running> SECOND = CHOSEN.map(Running::built);
 
     /** A program compiled before the tests, so that what the test asks for is what was kept. */
     private static final Fixture<CheckedProgram> KEPT_APART = Checked.fixture(SOURCE.replace(
             "entriesChosenLate", "entriesKeptApart"));
 
-    private static final Fixture<byte[]> KEPT_APART_OBJECT = KEPT_APART.map(NativeArtifacts::object);
+    private static final Fixture<byte[]> KEPT_APART_OBJECT =
+            KEPT_APART.map(NativeArtifacts::object);
 
     @Test
     void anyNumberOfEntriesOfOneProgramIsOneCompileAndOneLink() throws Exception {
@@ -65,9 +66,9 @@ class AnEntryIsChosenWhenTheRunStartsTest {
         assertThat(first.rowAnswering(module, behavior(module, "first"), 1, List.of()))
                 .isEqualTo(new ObservedValue.Integer(3));
 
-        // Another Running of the same program, so that what is kept is not kept by the first.
-        // and of a program checked again from the same source, so that what is kept is kept by
-        // what the program says and not by which object happens to hold it.
+        // Another Running of the same program, built by a fixture of its own, so that what is
+        // kept is not kept by the first: an object and an executable are kept under the document
+        // the program is written as, and so found by whichever Running asks.
         Running second = SECOND.get();
         CheckedProgram again = second.program();
         CheckedModule moduleAgain = again.modules().stream()

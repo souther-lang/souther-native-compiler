@@ -57,7 +57,8 @@ class AStandInDriverHandsBackOnlyTheProgramItWasMadeFromTest {
         Path said = Files.createTempFile("stand-in", ".said");
         Process process = new ProcessBuilder(command).redirectInput(document.toFile())
                 .redirectError(said.toFile()).start();
-        String printed = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        String printed =
+                new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         int ended = process.waitFor();
         String saying = Files.readString(said, StandardCharsets.UTF_8);
         Files.delete(said);

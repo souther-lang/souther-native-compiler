@@ -60,7 +60,8 @@ class TheLauncherWritesTheBindingsItFindsTest {
         Fetching fetching = Fetching.of(process);
         for (KnownBindings.Kind kind : KnownBindings.all()) {
             try (Bindings.Generator generator = Bindings.load(fetching,
-                    GeneratorSpec.standard(kind, fetching, process))) {
+                    GeneratorSpec.standard(kind, fetching, process),
+                    NativeCompiler.temporary(process))) {
                 assertThat(generator.id()).isEqualTo(kind.id());
                 assertThat(generator.implementation()).isNotBlank();
                 assertThatThrownBy(() -> Class.forName(Main.class.getName(), false,

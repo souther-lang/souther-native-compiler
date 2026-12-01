@@ -28,9 +28,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  * about to run, and everything those are built from, before the first of them starts.
  *
  * <p>What one is built from is said when it is declared and not found out while it builds: {@link
- * #map}, {@link #combine} and {@link #all} make one of others, and what making it is handed is their
- * values. A fixture is never made of one it could only reach by asking for it, so nothing waits on
- * another while it is being built, and none can be built of itself.
+ * #map}, {@link #combine} and {@link #all} make one of others, and what making it is handed is
+ * their values. A fixture is never made of one it could only reach by asking for it, so nothing
+ * waits on another while it is being built, and none can be built of itself.
  *
  * <p>{@link #get} builds nothing and waits for nothing: it is what the plan running built, or what
  * kept it from being built, thrown to the test asking, or a refusal where the plan running does
@@ -231,10 +231,10 @@ public final class Fixture<T> {
      * inside it is its own to close, and a list of them is not closed for them.
      *
      * <p>One plan is asked at a time: the one started last of those running. A plan started inside
-     * a test, as a test of what JUnit does with fixtures starts one, is asked until it ends, and the
-     * one it was started in again after; so a test that starts one runs alone, which
-     * {@link ATestThatChangesWhatTheWholeJvmSeesRunsAloneTest} holds it to, and no other test asks
-     * while it does.
+     * a test, as a test of what JUnit does with fixtures starts one, is asked until it ends, and
+     * the one it was started in again after; so a test that starts one runs alone, which {@link
+     * ATestThatChangesWhatTheWholeJvmSeesRunsAloneTest} holds it to, and no other test asks while
+     * it does.
      */
     static final class Plan implements AutoCloseable {
 
@@ -367,8 +367,8 @@ public final class Fixture<T> {
 
         /**
          * Asked by no test from here on: each value a making answered that holds something open
-         * is closed once, the last made first, and its directory removed. What failed to close is said, after
-         * everything else has been closed.
+         * is closed once, the last made first, and its directory removed. What failed to close is
+         * said, after everything else has been closed.
          */
         @Override
         public void close() throws IOException {

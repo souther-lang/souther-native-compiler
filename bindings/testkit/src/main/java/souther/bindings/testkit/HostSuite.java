@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -88,8 +87,13 @@ public abstract class HostSuite {
                 library.declarations()), binding)), List.of(library.library().toString()));
     }
 
-    /** Each scenario built, and the program it was built into, or what kept that from building. */
-    private final Map<Scenario, Ready> ready = new ConcurrentHashMap<>();
+    /**
+     * For each plan using this suite, the plan started last on top: each scenario it built and the
+     * program it was built into, or what kept that from building. A test asks the one on top, as a
+     * fixture's test asks the plan started last; one suite builds into one directory, so a plan
+     * started while another uses it builds nothing, and each of its scenarios is refused.
+     */
+    private final java.util.Deque<Map<Scenario, Ready>> plans = new java.util.ArrayDeque<>();
 
     /** A host of this suite over {@code preparation}, whose main is {@code main}. */
     public final Scenario scenario(String main, Preparation preparation) {
@@ -123,7 +127,7 @@ public abstract class HostSuite {
 
     /** What {@code scenario}'s host printed, where it ended well and said nothing else. */
     public static String ran(Scenario scenario) throws IOException, InterruptedException {
-        Ready host = scenario.suite().ready.get(scenario);
+        Ready host = scenario.suite().asked(scenario);
         if (host == null) {
             throw new AssertionError("a scenario no static field of a class about to run declares");
         }
@@ -176,9 +180,19 @@ public abstract class HostSuite {
      * building is kept and thrown to each test that runs one of them, rather than here, where no
      * test would be told.
      */
-    final void build(Map<Scenario, String> scenarios) {
+    final synchronized void build(Map<Scenario, String> scenarios) {
         Map<Scenario, Prepared> prepared = new LinkedHashMap<>();
         Program program;
+        if (!plans.isEmpty()) {
+            Program refusal = new Program(null, new AssertionError("this suite is used by a plan"
+                    + " still running in this JVM, and builds into one directory for one plan at a"
+                    + " time"));
+            Map<Scenario, Ready> refused = new LinkedHashMap<>();
+            scenarios.forEach((scenario, name) ->
+                    refused.put(scenario, new Ready(name, List.of(), refusal)));
+            plans.push(refused);
+            return;
+        }
         try {
             Path into = emptied(target().resolve("hosts"));
             prepared = prepared(scenarios, into);
@@ -203,28 +217,24 @@ public abstract class HostSuite {
         } catch (Throwable failed) {
             program = new Program(null, failed);
         }
+        Map<Scenario, Ready> built = new LinkedHashMap<>();
         for (Map.Entry<Scenario, String> each : scenarios.entrySet()) {
             Prepared made = prepared.get(each.getKey());
-            ready.put(each.getKey(), new Ready(each.getValue(),
+            built.put(each.getKey(), new Ready(each.getValue(),
                     made == null ? List.of() : made.arguments(), program));
         }
+        plans.push(built);
     }
 
-    /** Lets go of what was built for {@code scenarios}, whose plan has finished. */
-    final void forget(java.util.Set<Scenario> scenarios) {
-        scenarios.forEach(ready::remove);
+    /** Lets go of what the plan started last built, which has finished. */
+    final synchronized void ended() {
+        plans.pop();
     }
 
-    /**
-     * Builds nothing for {@code scenarios}, and tells each test that runs one the plan using this
-     * suite has not built why: a suite builds into one directory for one plan at a time, and a
-     * second plan beside the first would empty it under the first's hosts. One the first built is
-     * left as it is, and run on what it built.
-     */
-    final void refuse(Map<Scenario, String> scenarios, String why) {
-        Program refused = new Program(null, new AssertionError(why));
-        scenarios.forEach((scenario, name) ->
-                ready.putIfAbsent(scenario, new Ready(name, List.of(), refused)));
+    /** What the plan started last built for {@code scenario}, or null where it declared none. */
+    private synchronized Ready asked(Scenario scenario) {
+        Map<Scenario, Ready> running = plans.peek();
+        return running == null ? null : running.get(scenario);
     }
 
     /**

@@ -530,7 +530,8 @@ class ARowHoldsWhereverItIsRunTest {
             Running.fixture(DEPENDING),
             Running.fixture(COUNTING, ONE, TWO));
 
-    private static final Fixture<List<Running>> EVERY_KIND_BUILT = Fixture.all(EVERY_KIND, it -> it);
+    private static final Fixture<List<Running>> EVERY_KIND_BUILT =
+            Fixture.all(EVERY_KIND, it -> it);
 
     @Test
     void everyRowOfEveryBehaviorHoldsWhenTheNativeObjectAnswersIt() throws Exception {
