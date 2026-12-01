@@ -577,7 +577,7 @@ checksum = "ba467056f1b547ed52077911161fc86985becbc60e8e1857c8a144dab0def891"
 [[package]]
 name = "souther-exact"
 version = "0.1.0"
-source = "git+https://github.com/souther-lang/souther-runtime-rs?rev=b23aa0535087adae7bcd51f24fdcd569361647ed#b23aa0535087adae7bcd51f24fdcd569361647ed"
+source = "git+https://github.com/souther-lang/souther-runtime-rs?rev=966ea673607c3d0be7b8e7f45de035cfb311e193#966ea673607c3d0be7b8e7f45de035cfb311e193"
 dependencies = [
  "num-bigint",
  "num-integer",
@@ -587,7 +587,7 @@ dependencies = [
 [[package]]
 name = "souther-json-syntax"
 version = "0.1.0"
-source = "git+https://github.com/souther-lang/souther-runtime-rs?rev=b23aa0535087adae7bcd51f24fdcd569361647ed#b23aa0535087adae7bcd51f24fdcd569361647ed"
+source = "git+https://github.com/souther-lang/souther-runtime-rs?rev=966ea673607c3d0be7b8e7f45de035cfb311e193#966ea673607c3d0be7b8e7f45de035cfb311e193"
 
 [[package]]
 name = "souther-native-abi"
@@ -623,7 +623,7 @@ dependencies = [
 [[package]]
 name = "souther-text"
 version = "0.1.0"
-source = "git+https://github.com/souther-lang/souther-runtime-rs?rev=b23aa0535087adae7bcd51f24fdcd569361647ed#b23aa0535087adae7bcd51f24fdcd569361647ed"
+source = "git+https://github.com/souther-lang/souther-runtime-rs?rev=966ea673607c3d0be7b8e7f45de035cfb311e193#966ea673607c3d0be7b8e7f45de035cfb311e193"
 dependencies = [
  "notation199x",
 ]
