@@ -2,7 +2,6 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 import souther.compiler.Compiler;
-import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.program.CheckedBehavior;
@@ -11,7 +10,6 @@ import souther.compiler.program.CheckedProgram;
 import souther.nativecode.transport.ProgramWriter;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -49,13 +47,23 @@ class AnAttemptOfATypeAnotherBuildDeclaresIsDecidedThereTest {
             }
             """;
 
+    /** {@code ATTEMPTING_IT} checked against the build before, read off the path. */
+    private static final Fixture<CheckedProgram> ATTEMPTING_IT_BUILT =
+            Fixture.of(() -> ModulePath.of(Compiler.compile(BUILT_BEFORE)))
+                    .map(path -> Checked.of(List.of(ATTEMPTING_IT), path));
+
+    /** {@code ATTEMPTING_IT} linked with the object the build before emitted beside it. */
+    private static final Fixture<Running> ATTEMPTING_IT_RUNNING = Fixture.combine(
+            ATTEMPTING_IT_BUILT, Checked.fixture(BUILT_BEFORE).map(NativeArtifacts::object),
+            (program, before) -> Running.built(program, List.of(before)));
+
     /**
      * What each clause is answered under crosses, in the order the declaring object runs them, and
      * what they say does not.
      */
     @Test
-    void theNamesOfTheClausesCrossAndTheClausesDoNot() {
-        String written = ProgramWriter.written(compiled());
+    void theNamesOfTheClausesCrossAndTheClausesDoNot() throws Exception {
+        String written = ProgramWriter.written(ATTEMPTING_IT_BUILT.get());
 
         int span = written.indexOf("\"name\":\"Span\"");
         String declaration = written.substring(span, written.indexOf("{\"module\":", span));
@@ -75,20 +83,15 @@ class AnAttemptOfATypeAnotherBuildDeclaresIsDecidedThereTest {
     }
 
     private static RunOutcome ran(long lo, long hi) throws Exception {
-        CheckedProgram program = compiled();
-        byte[] before = NativeArtifacts.object(Checked.of(List.of(BUILT_BEFORE)));
+        Running running = ATTEMPTING_IT_RUNNING.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior measured = module.behaviors().getFirst();
-        return Running.of(program, List.of(before)).answeredOrEnded(module, measured,
+        return running.answeredOrEnded(module, measured,
                 List.of(new ObservedValue.Integer(lo), new ObservedValue.Integer(hi)));
     }
 
     private static RunOutcome answered(long value) {
         return new RunOutcome.Answered(new ObservedValue.Integer(value));
-    }
-
-    private static CheckedProgram compiled() {
-        Map<String, ClassFileImage> published = Compiler.compile(BUILT_BEFORE);
-        return Checked.of(List.of(ATTEMPTING_IT), ModulePath.of(published));
     }
 }

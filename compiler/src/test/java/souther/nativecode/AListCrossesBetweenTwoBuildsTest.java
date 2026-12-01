@@ -9,6 +9,7 @@ import souther.compiler.program.CheckedBehavior;
 import souther.compiler.program.CheckedModule;
 import souther.compiler.program.CheckedProgram;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -81,9 +82,21 @@ class AListCrossesBetweenTwoBuildsTest {
                 == [OrderLine { sku = "a", quantity = 2 }, OrderLine { sku = "b", quantity = 3 }]
             """;
 
+    private static final Fixture<byte[]> BUILT_BEFORE_OBJECT =
+            Checked.fixture(BUILT_BEFORE).map(NativeArtifacts::object);
+
+    /** {@link #READING_IT}, checked against what {@link #BUILT_BEFORE} publishes. */
+    private static final Fixture<CheckedProgram> READING_IT_CHECKED = Fixture.of(() -> {
+        Map<String, ClassFileImage> published = Compiler.compile(BUILT_BEFORE);
+        return Checked.of(List.of(READING_IT), ModulePath.of(published));
+    });
+
+    private static final Fixture<Running> READING_IT_BUILT = Fixture.combine(READING_IT_CHECKED,
+            BUILT_BEFORE_OBJECT, (program, object) -> Running.built(program, List.of(object)));
+
     @Test
     void aListBuiltThereIsReadHere() throws Exception {
-        Running running = running();
+        Running running = READING_IT_BUILT.get();
 
         assertThat(run(running, "counted", 2, 3)).isEqualTo(answered(new ObservedValue.Integer(2)));
         assertThat(run(running, "second", 2, 3)).isEqualTo(answered(new ObservedValue.Integer(3)));
@@ -96,7 +109,7 @@ class AListCrossesBetweenTwoBuildsTest {
      */
     @Test
     void aListThatIsWhatAnotherBuildPublishesIsReadHere() throws Exception {
-        Running running = running();
+        Running running = READING_IT_BUILT.get();
 
         assertThat(run(running, "sized", 2, 1)).isEqualTo(answered(new ObservedValue.Integer(31)));
         assertThat(run(running, "sized", 3, 1)).isEqualTo(answered(new ObservedValue.Integer(-1)));
@@ -110,7 +123,7 @@ class AListCrossesBetweenTwoBuildsTest {
      */
     @Test
     void aSetBuiltThereIsAskedHereByWhatItHolds() throws Exception {
-        Running running = running();
+        Running running = READING_IT_BUILT.get();
 
         assertThat(run(running, "holding", 2, 3)).isEqualTo(answered(new ObservedValue.Bool(true)));
         assertThat(run(running, "holding", 4, 3)).isEqualTo(answered(new ObservedValue.Bool(false)));
@@ -119,35 +132,32 @@ class AListCrossesBetweenTwoBuildsTest {
 
     @Test
     void aListBuiltThereIsEqualToOneBuiltHereByWhatItHolds() throws Exception {
-        Running running = running();
+        Running running = READING_IT_BUILT.get();
 
         assertThat(run(running, "same", 2, 3)).isEqualTo(answered(new ObservedValue.Bool(true)));
         assertThat(run(running, "same", 2, 4)).isEqualTo(answered(new ObservedValue.Bool(false)));
     }
 
+    private static final Fixture<Path> BASKET_READ = Fixture.combine(READING_IT_CHECKED,
+            BUILT_BEFORE_OBJECT, (program, object) -> NativeArtifacts.executable(program,
+                    List.of(new NativeArtifacts.Bytes(object)), new Decoding().type("app.reads", "Basket")
+                            .row("basket", "Basket", "{\"lines\":[{\"sku\":\"a\",\"quantity\":1}]}")
+                            .row("basket broken line", "Basket",
+                                    "{\"lines\":[{\"sku\":\"a\",\"quantity\":1},{\"sku\":\"b\",\"quantity\":0}]}")
+                            .harness()));
+
     /** Each element is read by the reader of the build that declares its type, clause and all. */
     @Test
     void aListOfTheOtherBuildsTypeIsReadHereByThatBuildsReader() throws Exception {
-        String harness = new Decoding().type("app.reads", "Basket")
-                .row("basket", "Basket", "{\"lines\":[{\"sku\":\"a\",\"quantity\":1}]}")
-                .row("basket broken line", "Basket",
-                        "{\"lines\":[{\"sku\":\"a\",\"quantity\":1},{\"sku\":\"b\",\"quantity\":0}]}")
-                .harness();
-
-        assertThat(AValueIsReadFromTheFormItIsWrittenInTest.run(compiled(),
-                List.of(new NativeArtifacts.Bytes(NativeArtifacts.object(builtBefore()))), harness))
+        assertThat(AValueIsReadFromTheFormItIsWrittenInTest.ran(BASKET_READ.get()))
                 .isEqualTo("""
                         basket: value {"lines":[{"sku":"a","quantity":1}]}
                         basket broken line: issues [@/lines/1 invariant_violation {"clause":{"string":"positive"},"module":{"string":"lib.orders"},"type":{"string":"OrderLine"}}]
                         """);
     }
 
-    private static Running running() throws Exception {
-        return Running.of(compiled(), List.of(NativeArtifacts.object(builtBefore())));
-    }
-
     private static RunOutcome run(Running running, String name, long a, long b) throws Exception {
-        CheckedModule module = compiled().modules().getFirst();
+        CheckedModule module = running.program().modules().getFirst();
         CheckedBehavior behavior = module.behaviors().stream()
                 .filter(it -> it.name().name().equals(name))
                 .findFirst()
@@ -158,14 +168,5 @@ class AListCrossesBetweenTwoBuildsTest {
 
     private static RunOutcome answered(ObservedValue value) {
         return new RunOutcome.Answered(value);
-    }
-
-    private static CheckedProgram compiled() {
-        Map<String, ClassFileImage> published = Compiler.compile(BUILT_BEFORE);
-        return Checked.of(List.of(READING_IT), ModulePath.of(published));
-    }
-
-    private static CheckedProgram builtBefore() {
-        return Checked.of(List.of(BUILT_BEFORE));
     }
 }

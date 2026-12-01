@@ -51,6 +51,7 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
     }
 
     @Test
+    @BuildsInTheTest("what the command does as it is run")
     void aLibraryIsWrittenWithoutABindingWhereNoneIsAskedFor(@TempDir Path into) throws Exception {
         Path model = sources(into, Map.of("money.sou", MONEY, "lines.sou", LINES));
 
@@ -66,6 +67,7 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
      * link leads, and the file its text would name with the {@code ..} dropped is left as it was.
      */
     @Test
+    @BuildsInTheTest("what the command does as it is run")
     void anObjectIsWrittenWhereTheSystemTakesItsPath(@TempDir Path into) throws Exception {
         Path model = sources(into, Map.of("money.sou", MONEY));
         Path work = Files.createDirectories(into.resolve("work"));
@@ -85,6 +87,7 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
     }
 
     @Test
+    @BuildsInTheTest("what the command does as it is run")
     void helpWritesTheUsageAndNothingElse(@TempDir Path into) {
         String out = into.resolve("out").toString();
         // Asked for on its own, or among what would be a command: what it asks is how the command is
@@ -107,6 +110,7 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
     }
 
     @Test
+    @BuildsInTheTest("what the command does as it is run")
     void aCommandSaysWhatItLacks() {
         refused("nothing at all");
         refused("no source", "--library", "out");
@@ -117,6 +121,7 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
     }
 
     @Test
+    @BuildsInTheTest("what the command does as it is run")
     void aCommandIsOneOutput() {
         refused("options for two outputs", "-o", "a.o", "--library", "out", "m.sou");
         refused("--with without a library", "-o", "a.o", "--with", "b.o", "m.sou");
@@ -189,6 +194,7 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
      * otherwise; and a binding of the catalog is asked for once.
      */
     @Test
+    @BuildsInTheTest("what the command does as it is run")
     void aBindingOfTheCatalogIsRefusedWhatItDoesNotTake() {
         refused("an option the PHP binding does not take", "--library", "out", "--binding", "php",
                 "php", "--binding-option", "crate=c", "m.sou");
@@ -213,6 +219,7 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
      * the command written wrong for each thing a command writes, said where the command is read.
      */
     @Test
+    @BuildsInTheTest("what the command does as it is run")
     void whatIsWrittenToIsANameInADirectory() {
         String root = Path.of("").toAbsolutePath().getRoot().toString();
 
@@ -226,6 +233,7 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
 
     /** What asks for a binding is {@code --binding} and nothing else, whichever binding it is. */
     @Test
+    @BuildsInTheTest("what the command does as it is run")
     void aBindingIsAskedForByNoOptionOfItsOwn() {
         for (String option : List.of("--php", "--rust", "--go", "--namespace", "--crate",
                 "--package")) {
@@ -260,6 +268,7 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
     }
 
     @Test
+    @BuildsInTheTest("what the command does as it is run")
     void aBindingIsRefusedWhatItCannotMean() {
         String digest = "ab".repeat(32);
         refused("a coordinate with no digest", "--library", "out", "--binding",

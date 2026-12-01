@@ -1,12 +1,13 @@
 package souther.nativecode.transport;
 
 import org.junit.jupiter.api.Test;
+import souther.compiler.program.CheckedProgram;
+import souther.nativecode.Fixture;
 import souther.compiler.Compiler;
 import souther.compiler.meta.ModulePath;
 import souther.nativecode.Checked;
 import souther.nativecode.Repository;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,6 +48,8 @@ class ARowStandingInForABodyCrossesSayingWhoHoldsItsAnswerTest {
                 | "nought, which is not above five" : (5) -> 0
             """;
 
+    private static final Fixture<CheckedProgram> DECLARING_BUILT = Checked.fixture(DECLARING);
+
     private static final String STANDING_IN_FROM_ANOTHER_BUILD = """
             module app.uses exposing ( used )
             import lib.held ( shrink )
@@ -68,24 +71,27 @@ class ARowStandingInForABodyCrossesSayingWhoHoldsItsAnswerTest {
     private static final Path ELSEWHERE = Repository.file("native", "crates", "compiler", "tests",
             "standing_in_elsewhere.transport.json");
 
-    private static String declaring() {
-        return ProgramWriter.written(Checked.of(List.of(DECLARING)));
+    private static String declaring() throws Exception {
+        return ProgramWriter.written(DECLARING_BUILT.get());
     }
 
-    private static String standingInFromAnotherBuild() {
-        return ProgramWriter.written(Checked.of(List.of(STANDING_IN_FROM_ANOTHER_BUILD),
-                ModulePath.of(Compiler.compile(DECLARING))));
+    private static final Fixture<CheckedProgram> STANDING_IN_FROM_ANOTHER_BUILD_BUILT =
+            Fixture.of(() -> ModulePath.of(Compiler.compile(DECLARING))).map(path ->
+                    Checked.of(List.of(STANDING_IN_FROM_ANOTHER_BUILD), path));
+
+    private static String standingInFromAnotherBuild() throws Exception {
+        return ProgramWriter.written(STANDING_IN_FROM_ANOTHER_BUILD_BUILT.get());
     }
 
     @Test
-    void theDependencyOfTheRowsOwnBuildIsHeldWhereItAnswers() throws IOException {
+    void theDependencyOfTheRowsOwnBuildIsHeldWhereItAnswers() throws Exception {
         assertThat(declaring()).contains("\"name\":\"shrink\",\"is\":\"body\"")
                 .contains("\"ensures\":{\"at\":\"callee\",\"contract\":");
         assertThat(Files.readString(HERE, StandardCharsets.UTF_8).strip()).isEqualTo(declaring());
     }
 
     @Test
-    void theDependencyOfAnotherBuildIsHeldWhereThatBuildAnswersIt() throws IOException {
+    void theDependencyOfAnotherBuildIsHeldWhereThatBuildAnswersIt() throws Exception {
         assertThat(standingInFromAnotherBuild())
                 .contains("\"module\":\"lib.held\",\"name\":\"shrink\",\"is\":\"elsewhere\"")
                 .contains("\"ensures\":{\"at\":\"callee-elsewhere\"}");

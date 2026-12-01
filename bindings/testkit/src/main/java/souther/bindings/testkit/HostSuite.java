@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -88,8 +87,15 @@ public abstract class HostSuite {
                 library.declarations()), binding)), List.of(library.library().toString()));
     }
 
-    /** Each scenario built, and the program it was built into, or what kept that from building. */
-    private final Map<Scenario, Ready> ready = new ConcurrentHashMap<>();
+    /**
+     * What each plan running built, the plan started last on top, one that declares no host among
+     * them: each scenario it declares and the program it was built into, or what kept that from
+     * building. A test asks the one on top, as a fixture's test asks the plan started last. A
+     * suite builds into one directory, so a plan started while another runs builds nothing, and
+     * each scenario it declares is refused; what the plan it was started in built is not touched.
+     */
+    private static final java.util.Deque<Map<Scenario, Ready>> PLANS =
+            new java.util.ArrayDeque<>();
 
     /** A host of this suite over {@code preparation}, whose main is {@code main}. */
     public final Scenario scenario(String main, Preparation preparation) {
@@ -123,7 +129,11 @@ public abstract class HostSuite {
 
     /** What {@code scenario}'s host printed, where it ended well and said nothing else. */
     public static String ran(Scenario scenario) throws IOException, InterruptedException {
-        Ready host = scenario.suite().ready.get(scenario);
+        Ready host;
+        synchronized (HostSuite.class) {
+            Map<Scenario, Ready> running = PLANS.peek();
+            host = running == null ? null : running.get(scenario);
+        }
         if (host == null) {
             throw new AssertionError("a scenario no static field of a class about to run declares");
         }
@@ -176,7 +186,7 @@ public abstract class HostSuite {
      * building is kept and thrown to each test that runs one of them, rather than here, where no
      * test would be told.
      */
-    final void build(Map<Scenario, String> scenarios) {
+    private Map<Scenario, Ready> build(Map<Scenario, String> scenarios) {
         Map<Scenario, Prepared> prepared = new LinkedHashMap<>();
         Program program;
         try {
@@ -203,11 +213,35 @@ public abstract class HostSuite {
         } catch (Throwable failed) {
             program = new Program(null, failed);
         }
+        Map<Scenario, Ready> built = new LinkedHashMap<>();
         for (Map.Entry<Scenario, String> each : scenarios.entrySet()) {
             Prepared made = prepared.get(each.getKey());
-            ready.put(each.getKey(), new Ready(each.getValue(),
+            built.put(each.getKey(), new Ready(each.getValue(),
                     made == null ? List.of() : made.arguments(), program));
         }
+        return built;
+    }
+
+    /**
+     * A plan starting, which declares {@code suites}' scenarios, each by its name: built where no
+     * other plan runs, and every one refused where one does.
+     */
+    static synchronized void started(Map<HostSuite, Map<Scenario, String>> suites) {
+        Map<Scenario, Ready> ready = new LinkedHashMap<>();
+        if (PLANS.isEmpty()) {
+            suites.forEach((suite, scenarios) -> ready.putAll(suite.build(scenarios)));
+        } else {
+            Program refused = new Program(null, new AssertionError("a plan started while another"
+                    + " runs in this JVM builds no host: each suite builds into one directory"));
+            suites.values().forEach(scenarios -> scenarios.forEach((scenario, name) ->
+                    ready.put(scenario, new Ready(name, List.of(), refused))));
+        }
+        PLANS.push(ready);
+    }
+
+    /** The plan started last ending: what it built, or refused, is let go of. */
+    static synchronized void ended() {
+        PLANS.pop();
     }
 
     /**

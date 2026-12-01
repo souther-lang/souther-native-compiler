@@ -47,6 +47,10 @@
              with -DskipTests (scripts/souther-native's) runs no tests, Rust's and Go's no more than
              Java's. A runner bound to the test phase without it ran on every command a clone ran. -->
         <skipTests>false</skipTests>
+        <!-- What else the test JVM is started with, and nothing unless a run says: a JFR recording
+             (-Dsouther.measure=-XX:StartFlightRecording=filename=...) of where the compiler module's
+             tests spend their time, which its test sources write as events. -->
+        <souther.measure></souther.measure>
         <java.version>25</java.version>
         <maven.compiler.release>${java.version}</maven.compiler.release>
         <souther.version>0.5.1-SNAPSHOT</souther.version>
@@ -186,7 +190,7 @@
                              machine's is shared with whatever else runs on it, and reading one of a
                              million entries took a class that runs alone twenty seconds. Fixed
                              when the JVM starts, so it is an argument and not a property set after. -->
-                        <argLine>-Djava.io.tmpdir=${project.build.directory}</argLine>
+                        <argLine>-Djava.io.tmpdir=${project.build.directory} ${souther.measure}</argLine>
                         <systemPropertyVariables>
                             <souther.repository>${maven.multiModuleProjectDirectory}</souther.repository>
                             <souther.native.driver>${maven.multiModuleProjectDirectory}/native/target/debug/souther-native-driver</souther.native.driver>

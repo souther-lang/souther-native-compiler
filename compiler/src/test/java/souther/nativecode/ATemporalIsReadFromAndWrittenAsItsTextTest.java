@@ -2,6 +2,7 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -94,10 +95,12 @@ class ATemporalIsReadFromAndWrittenAsItsTextTest {
             .row("every one wrong", "Booking", booking("1", "true", "null", "[]"))
             .row("every one absent", "Booking", "{}");
 
+    private static final Fixture<Path> ROWS_BUILT = Checked.fixture(WIRE)
+            .map(program -> NativeArtifacts.executable(program, List.of(), ROWS.harness()));
+
     @Test
     void aBoundaryReadsTheTextEachTypeIsWrittenAsAndWritesItBackAsTheLanguageWritesIt() throws Exception {
-        String said = AValueIsReadFromTheFormItIsWrittenInTest.run(
-                Checked.of(List.of(WIRE)), ROWS.harness());
+        String said = AValueIsReadFromTheFormItIsWrittenInTest.ran(ROWS_BUILT.get());
 
         assertThat(said).isEqualTo("""
                 plain: value {"day":"2026-07-25","start":"09:30","at":"2026-07-25T09:30","seen":"2026-07-25T00:00:00Z"}

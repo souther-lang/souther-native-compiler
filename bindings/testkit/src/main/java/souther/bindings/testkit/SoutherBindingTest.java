@@ -13,9 +13,12 @@ import souther.nativecode.Refusal;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 
 /**
  * Souther sources built into a library, for a test of a binding generator: the input the command
@@ -37,6 +40,18 @@ import java.util.Map;
  * }</pre>
  */
 public final class SoutherBindingTest {
+
+    /**
+     * The programs being checked, each held until its check is done, so that one asked for while
+     * it is being checked is waited for and not checked a second time: host scenarios are prepared
+     * at once, and two may be built of one program.
+     *
+     * <p>Kept apart from {@link #CHECKED}, whose rule for keeping would otherwise drop one still
+     * being checked. The compiler's tests keep their programs the same way, through a class of
+     * theirs this published testkit cannot depend on.
+     */
+    private static final Map<List<String>, FutureTask<CheckedProgram>>
+            CHECKING = new HashMap<>();
 
     /**
      * The programs checked most recently, since checking one runs every row it states and a test
@@ -79,13 +94,54 @@ public final class SoutherBindingTest {
                 built.declarations()), built.library(), built.header());
     }
 
+    /**
+     * {@code sources} checked: the program kept, the one being checked, waited for, or one checked
+     * now. What was checked is kept by the check itself, as it ends, and by nothing else, so it is
+     * never put there after a later check of the same sources has begun.
+     */
     private static CheckedProgram checked(List<String> sources) {
+        FutureTask<CheckedProgram> task;
         synchronized (CHECKED) {
             CheckedProgram kept = CHECKED.get(sources);
             if (kept != null) {
                 return kept;
             }
+            task = CHECKING.computeIfAbsent(sources,
+                    it -> new FutureTask<>(() -> checkedAndKept(it)));
         }
+        task.run();
+        try {
+            return task.get();
+        } catch (ExecutionException failed) {
+            switch (failed.getCause()) {
+                case RuntimeException it -> throw it;
+                case Error it -> throw it;
+                default -> throw new IllegalStateException(failed.getCause());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static CheckedProgram checkedAndKept(List<String> sources) {
+        CheckedProgram checked;
+        try {
+            checked = checkedNow(sources);
+        } catch (RuntimeException | Error failed) {
+            synchronized (CHECKED) {
+                CHECKING.remove(sources);
+            }
+            throw failed;
+        }
+        synchronized (CHECKED) {
+            CHECKED.put(sources, checked);
+            CHECKING.remove(sources);
+        }
+        return checked;
+    }
+
+    private static CheckedProgram checkedNow(List<String> sources) {
         // A source handed over here has no file, so it is named by its position among the sources,
         // which is how the test that wrote it can find it in a report.
         List<SourceFile> files = new ArrayList<>(sources.size());
@@ -99,9 +155,6 @@ public final class SoutherBindingTest {
         } catch (CompileException e) {
             throw new IllegalArgumentException("the sources are not a program the language takes:\n"
                     + String.join("\n", Refusal.lines(e, read)), e);
-        }
-        synchronized (CHECKED) {
-            CHECKED.put(sources, checked);
         }
         return checked;
     }

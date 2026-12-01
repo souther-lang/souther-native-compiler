@@ -247,9 +247,11 @@ class ADecimalAnswersWhatTheJvmAnswersTest {
                 | "two modes" : (3, 4) -> false
             """;
 
+    private static final Fixture<Running> DECIMALS_BUILT = Running.fixture(DECIMALS);
+
     @Test
     void everyDecimalRowHolds() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(DECIMALS);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(DECIMALS_BUILT);
     }
 
     /**
@@ -258,7 +260,7 @@ class ADecimalAnswersWhatTheJvmAnswersTest {
      */
     @Test
     void aDecimalHandedOverIsTheValueItWasMadeOf() throws Exception {
-        Asked decimals = new Asked(DECIMALS);
+        Asked decimals = new Asked(DECIMALS_BUILT.get());
         assertThat(decimals.outcome("sum", decimal("1.50"), decimal("-0.25")))
                 .isEqualTo(answered(new ObservedValue.Text("1.25")));
         assertThat(decimals.outcome("negated", decimal("12E+2")))
@@ -273,7 +275,7 @@ class ADecimalAnswersWhatTheJvmAnswersTest {
      */
     @Test
     void aNarrowingToAnIntEndsTheRunWhereNoIntHoldsTheValue() throws Exception {
-        Asked decimals = new Asked(DECIMALS);
+        Asked decimals = new Asked(DECIMALS_BUILT.get());
         assertThat(decimals.outcome("whole", integer(4), decimal("9223372036854775808")))
                 .isEqualTo(new RunOutcome.Aborted(AbortKind.REQUIRED_FORM_HAS_NO_PLACE));
     }
@@ -286,7 +288,7 @@ class ADecimalAnswersWhatTheJvmAnswersTest {
      */
     @Test
     void anAnswerTheRuntimeHasNoPlaceToWriteIsTheRunWithNoRoom() throws Exception {
-        Asked decimals = new Asked(DECIMALS);
+        Asked decimals = new Asked(DECIMALS_BUILT.get());
         ObservedValue tiny = decimal("1E-2147483647");
         RunOutcome ranOut = new RunOutcome.RanOutOfRoom();
         Running.ScopeAnswered answered = decimals.inOneScope(
@@ -313,7 +315,7 @@ class ADecimalAnswersWhatTheJvmAnswersTest {
      */
     @Test
     void theTextOfAValueNearEitherEndOfTheScaleRangeEndsTheRun() throws Exception {
-        Asked decimals = new Asked(DECIMALS);
+        Asked decimals = new Asked(DECIMALS_BUILT.get());
         RunOutcome noPlace = new RunOutcome.Aborted(AbortKind.REQUIRED_FORM_HAS_NO_PLACE);
         assertThat(decimals.outcome("negated", decimal("1E+1500000000"))).isEqualTo(noPlace);
         assertThat(decimals.outcome("negated", decimal("1E-1500000000"))).isEqualTo(noPlace);
@@ -331,15 +333,15 @@ class ADecimalAnswersWhatTheJvmAnswersTest {
         return new RunOutcome.Answered(value);
     }
 
-    /** A program checked once and asked as many questions as a test has. */
+    /** A program the class declared, asked as many questions as a test has. */
     private static final class Asked {
 
         private final CheckedProgram program;
         private final Running running;
 
-        Asked(String source) {
-            this.program = Checked.of(List.of(source));
-            this.running = Running.of(program);
+        Asked(Running running) {
+            this.program = running.program();
+            this.running = running;
         }
 
         RunOutcome outcome(String behavior, ObservedValue... handed) throws Exception {

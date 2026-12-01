@@ -2,6 +2,7 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 import souther.compiler.program.CheckedData;
+import souther.compiler.program.CheckedProgram;
 import souther.compiler.types.TypeSymbol;
 
 import java.nio.charset.StandardCharsets;
@@ -30,9 +31,11 @@ class EveryUnitTheLanguageDeclaresHasARuntimeTokenTest {
 
     private static final Path UNITS = Repository.file("native", "crates", "abi", "language-units.txt");
 
+    private static final Fixture<CheckedProgram> EMPTY = Checked.fixture("module m");
+
     @Test
     void theUnitsTheRuntimeDefinesAreTheOnesTheLanguageDeclares() throws Exception {
-        List<CheckedData> declared = Checked.of(List.of("module m")).languageDeclarations();
+        List<CheckedData> declared = EMPTY.get().languageDeclarations();
         Set<String> units = new TreeSet<>();
         Set<String> leaves = new TreeSet<>();
         for (CheckedData data : declared) {

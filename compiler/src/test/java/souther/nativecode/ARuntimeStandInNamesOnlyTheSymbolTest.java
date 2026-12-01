@@ -19,8 +19,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class ARuntimeStandInNamesOnlyTheSymbolTest {
 
-    @Test
-    void theSymbolIsRenamedAndTheTextSpellingItIsNot(@TempDir Path into) throws Exception {
+    /** The object the C compiler makes of a call and a string spelling the same name. */
+    private static final Fixture<byte[]> CALLS = Fixture.of(() -> {
+        Path into = Fixture.directory("calls");
         Path source = into.resolve("calls.c");
         Files.writeString(source, """
                 extern unsigned char souther_rational_compare(void);
@@ -29,11 +30,15 @@ class ARuntimeStandInNamesOnlyTheSymbolTest {
                 """);
         Path object = into.resolve("calls.o");
         run(List.of("cc", "-c", "-o", object.toString(), source.toString()));
+        return Files.readAllBytes(object);
+    });
 
+    @Test
+    void theSymbolIsRenamedAndTheTextSpellingItIsNot(@TempDir Path into) throws Exception {
         NativeArtifacts.RuntimeStandIn standIn = new NativeArtifacts.RuntimeStandIn(
                 "souther_rational_compare", "void", "unsigned char", "return 2;");
-        byte[] renamed = standIn.pointedAway(Files.readAllBytes(object));
-        Files.write(object, renamed);
+        byte[] renamed = standIn.pointedAway(CALLS.get().clone());
+        Path object = Files.write(into.resolve("calls.o"), renamed);
 
         String undefined = run(List.of("nm", "-u", object.toString()));
         assertThat(undefined).contains("standin_rational_compare")

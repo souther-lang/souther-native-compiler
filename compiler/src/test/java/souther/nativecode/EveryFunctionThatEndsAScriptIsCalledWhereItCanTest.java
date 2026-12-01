@@ -58,12 +58,13 @@ class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
             }
         }
         List<String> misplaced = new ArrayList<>();
-        for (Scripts.Command command : commands) {
-            for (String name : ending) {
-                Matcher substituted = Pattern.compile(
-                        "\\$\\(\\s*\\(?\\s*(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*" + Pattern.quote(name) + "(?:\\s|\\))")
-                        .matcher(command.text());
-                if (substituted.find() && !wholeOfAnAssignment(command.text(), name)) {
+        // Each name's pattern compiled once, and not once for every command it is looked for in.
+        for (String name : ending) {
+            Pattern substitution = Pattern.compile(
+                    "\\$\\(\\s*\\(?\\s*(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*" + Pattern.quote(name) + "(?:\\s|\\))");
+            for (Scripts.Command command : commands) {
+                if (substitution.matcher(command.text()).find()
+                        && !wholeOfAnAssignment(command.text(), name)) {
                     misplaced.add(command.where());
                 }
             }

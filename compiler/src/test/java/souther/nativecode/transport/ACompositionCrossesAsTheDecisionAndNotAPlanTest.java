@@ -1,13 +1,13 @@
 package souther.nativecode.transport;
 
+import souther.compiler.program.CheckedProgram;
+import souther.nativecode.Fixture;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,6 +52,8 @@ class ACompositionCrossesAsTheDecisionAndNotAPlanTest {
             behavior pipeline = f >-> g >-> h
             """;
 
+    private static final Fixture<CheckedProgram> ROUTED_BUILT = Checked.fixture(ROUTED);
+
     /**
      * The document the Rust driver is tested against. Written to a file rather than described
      * there again, for the reason the addition fixture is.
@@ -60,8 +62,8 @@ class ACompositionCrossesAsTheDecisionAndNotAPlanTest {
             Repository.file("native", "crates", "compiler", "tests", "composing.transport.json");
 
     @Test
-    void aStageIsCalledAndItsRoutingTestsWhatTheCheckerResolved() {
-        String written = ProgramWriter.written(Checked.of(List.of(ROUTED)));
+    void aStageIsCalledAndItsRoutingTestsWhatTheCheckerResolved() throws Exception {
+        String written = ProgramWriter.written(ROUTED_BUILT.get());
 
         assertThat(written).contains("\"is\":\"composed\",\"declared\":\"routing.pipeline\"");
         assertThat(written).contains("\"stages\":[");
@@ -84,8 +86,8 @@ class ACompositionCrossesAsTheDecisionAndNotAPlanTest {
 
     /** What the driver compiles is what this writer wrote, and not a second thing like it. */
     @Test
-    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws IOException {
+    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws Exception {
         assertThat(Files.readString(FIXTURE, StandardCharsets.UTF_8).strip())
-                .isEqualTo(ProgramWriter.written(Checked.of(List.of(ROUTED))));
+                .isEqualTo(ProgramWriter.written(ROUTED_BUILT.get()));
     }
 }

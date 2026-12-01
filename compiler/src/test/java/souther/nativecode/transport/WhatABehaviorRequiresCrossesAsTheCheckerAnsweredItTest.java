@@ -1,5 +1,7 @@
 package souther.nativecode.transport;
 
+import souther.compiler.program.CheckedProgram;
+import souther.nativecode.Fixture;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
 import souther.compiler.Compiler;
@@ -39,8 +41,10 @@ class WhatABehaviorRequiresCrossesAsTheCheckerAnsweredItTest {
             behavior priced = priceOf >-> doubled
             """;
 
-    private static String written() {
-        return ProgramWriter.written(Checked.of(List.of(SHOP)));
+    private static final Fixture<CheckedProgram> SHOP_BUILT = Checked.fixture(SHOP);
+
+    private static String written() throws Exception {
+        return ProgramWriter.written(SHOP_BUILT.get());
     }
 
     /** The target of {@code name} in {@code module}, from its name to the end of its object. */
@@ -57,7 +61,7 @@ class WhatABehaviorRequiresCrossesAsTheCheckerAnsweredItTest {
     }
 
     @Test
-    void aBodyRequiresWhatItDependsOnInTheOrderItNamesThem() {
+    void aBodyRequiresWhatItDependsOnInTheOrderItNamesThem() throws Exception {
         assertThat(requirementsOf(written(), "shop", "quote")).isEqualTo("\"requirements\":["
                 + "{\"module\":\"shop\",\"name\":\"discountFor\"},"
                 + "{\"module\":\"shop\",\"name\":\"priceOf\"}]");
@@ -65,14 +69,14 @@ class WhatABehaviorRequiresCrossesAsTheCheckerAnsweredItTest {
 
     /** One it depends on that is constructed in turn is what it requires, and not what that requires. */
     @Test
-    void aBodyRequiresABehaviorConstructedInTurnAndNotWhatThatRequires() {
+    void aBodyRequiresABehaviorConstructedInTurnAndNotWhatThatRequires() throws Exception {
         assertThat(requirementsOf(written(), "shop", "total"))
                 .isEqualTo("\"requirements\":[{\"module\":\"shop\",\"name\":\"quote\"}]");
     }
 
     /** A composition calls nothing, and requires what its stages require. */
     @Test
-    void aCompositionRequiresWhatItsStagesRequire() {
+    void aCompositionRequiresWhatItsStagesRequire() throws Exception {
         String written = written();
         assertThat(requirementsOf(written, "shop", "priced"))
                 .isEqualTo("\"requirements\":[{\"module\":\"shop\",\"name\":\"priceOf\"}]");
@@ -84,7 +88,7 @@ class WhatABehaviorRequiresCrossesAsTheCheckerAnsweredItTest {
      * one, and is told apart from one that requires nothing by how it answers.
      */
     @Test
-    void aBehaviorAHostImplementsRequiresNothing() {
+    void aBehaviorAHostImplementsRequiresNothing() throws Exception {
         String written = written();
         assertThat(target(written, "shop", "priceOf")).contains("\"is\":\"injected\"");
         assertThat(requirementsOf(written, "shop", "priceOf")).isEqualTo("\"requirements\":[]");
@@ -92,7 +96,7 @@ class WhatABehaviorRequiresCrossesAsTheCheckerAnsweredItTest {
 
     /** Written once, on the target, and not a second time beside the definition. */
     @Test
-    void aDefinitionDoesNotSayItASecondTime() {
+    void aDefinitionDoesNotSayItASecondTime() throws Exception {
         assertThat(written()).contains("\"declared\":\"shop.quote\",\"parameters\":[\"sku\",\"count\"],"
                 + "\"publication\":\"published\",\"body\":");
     }
@@ -118,14 +122,17 @@ class WhatABehaviorRequiresCrossesAsTheCheckerAnsweredItTest {
             behavior piped = looked >-> doubled
             """;
 
+    private static final Fixture<CheckedProgram> PIPED_BUILT =
+            Fixture.of(() -> ModulePath.of(Compiler.compile(PORT)))
+                    .map(path -> Checked.of(List.of(PIPED), path));
+
     /**
      * A behavior another build implements requires what that build published, so a composition
      * here hands the stage what it requires whichever build implements it.
      */
     @Test
-    void aBehaviorAnotherBuildImplementsRequiresWhatThatBuildPublished() {
-        String written = ProgramWriter.written(Checked.of(List.of(PIPED),
-                ModulePath.of(Compiler.compile(PORT))));
+    void aBehaviorAnotherBuildImplementsRequiresWhatThatBuildPublished() throws Exception {
+        String written = ProgramWriter.written(PIPED_BUILT.get());
 
         assertThat(target(written, "lib.port", "looked")).contains("\"is\":\"elsewhere\"");
         assertThat(requirementsOf(written, "lib.port", "looked"))

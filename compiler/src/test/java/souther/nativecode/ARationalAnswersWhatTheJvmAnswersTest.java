@@ -7,6 +7,7 @@ import souther.compiler.program.CheckedBehavior;
 import souther.compiler.program.CheckedModule;
 import souther.compiler.program.CheckedProgram;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -382,15 +383,18 @@ class ARationalAnswersWhatTheJvmAnswersTest {
                 | "a Rational with no decimal" : (5, 1, 3) -> "repeating"
             """;
 
+    private static final Fixture<CheckedProgram> RATIONALS_CHECKED = Checked.fixture(RATIONALS);
+    private static final Fixture<Running> RATIONALS_BUILT = RATIONALS_CHECKED.map(Running::built);
+
     @Test
     void everyRationalRowHolds() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(RATIONALS);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(RATIONALS_BUILT);
     }
 
     /** A zero divisor ends the run for the reason a zero divisor is, whatever it divides. */
     @Test
     void aZeroDivisorEndsTheRun() throws Exception {
-        Asked rationals = new Asked(RATIONALS);
+        Asked rationals = new Asked(RATIONALS_BUILT.get());
         RunOutcome byNought = new RunOutcome.Aborted(AbortKind.DIVISION_BY_ZERO);
         assertThat(rationals.outcome("quotient", integer(1), integer(0))).isEqualTo(byNought);
         assertThat(rationals.outcome("mixedQuotient", integer(1), integer(0), integer(5)))
@@ -408,7 +412,7 @@ class ARationalAnswersWhatTheJvmAnswersTest {
      */
     @Test
     void aWholeNumberNoIntHoldsEndsTheRun() throws Exception {
-        Asked rationals = new Asked(RATIONALS);
+        Asked rationals = new Asked(RATIONALS_BUILT.get());
         RunOutcome noPlace = new RunOutcome.Aborted(AbortKind.REQUIRED_FORM_HAS_NO_PLACE);
         assertThat(rationals.outcome("wholePlusOne", integer(Long.MAX_VALUE))).isEqualTo(noPlace);
         assertThat(rationals.outcome("wholeDecimal", decimal("1E+100"))).isEqualTo(noPlace);
@@ -426,7 +430,7 @@ class ARationalAnswersWhatTheJvmAnswersTest {
      */
     @Test
     void anAnswerTheRuntimeHasNoPlaceToWriteIsTheRunWithNoRoom() throws Exception {
-        Asked rationals = new Asked(RATIONALS);
+        Asked rationals = new Asked(RATIONALS_BUILT.get());
         RunOutcome ranOut = new RunOutcome.RanOutOfRoom();
         Running.ScopeAnswered answered = rationals.inOneScope(
                 new Running.Question("plusOne", List.of(decimal("0.5"))),
@@ -448,7 +452,7 @@ class ARationalAnswersWhatTheJvmAnswersTest {
      */
     @Test
     void aDecimalAtEitherEndOfItsScaleIsOrderedByItsExponent() throws Exception {
-        Asked rationals = new Asked(RATIONALS);
+        Asked rationals = new Asked(RATIONALS_BUILT.get());
         RunOutcome yes = answered(new ObservedValue.Bool(true));
         RunOutcome no = answered(new ObservedValue.Bool(false));
         assertThat(rationals.outcome("lesser", decimal("1E-2147483647"), decimal("1")))
@@ -482,7 +486,23 @@ class ARationalAnswersWhatTheJvmAnswersTest {
         return new RunOutcome.Answered(value);
     }
 
-    /** A program checked once and asked as many questions as a test has. */
+    private static final Fixture<Running> RATIONALS_WITH_NO_ROOM =
+            RATIONALS_CHECKED.map(ARationalAnswersWhatTheJvmAnswersTest::withNoRoom);
+
+    /** The program, its calls of the order and of the roundings answered by C functions. */
+    private static Running withNoRoom(CheckedProgram program)
+            throws IOException, InterruptedException {
+        String ordering = "const void *a, const void *b, int64_t *c";
+        String toDecimal = "int64_t a, const void *b, const void *c, void **d";
+        String noRoom = "return 2;";
+        return Running.built(program, List.of(), List.of(
+                Running.runtimeStandIn("souther_rational_compare", ordering, "uint8_t", noRoom),
+                Running.runtimeStandIn("souther_rational_to_int", ordering, "uint8_t", noRoom),
+                Running.runtimeStandIn("souther_rational_to_decimal", toDecimal, "uint8_t", noRoom),
+                Running.runtimeStandIn("souther_rational_to_whole", "const void *a, int64_t *b",
+                        "uint8_t", "return 3;")), List.of(List.of()));
+    }
+
     /**
      * A run that had no room to work an answer out answers {@code RUN_NO_ROOM} from wherever
      * generated code asked for it, and the scope it was asked in, and what was made there, are as
@@ -506,14 +526,7 @@ class ARationalAnswersWhatTheJvmAnswersTest {
      */
     @Test
     void whatHadNoRoomAnswersThatAndTheScopeGoesOn() throws Exception {
-        String ordering = "const void *a, const void *b, int64_t *c";
-        String toDecimal = "int64_t a, const void *b, const void *c, void **d";
-        String noRoom = "return 2;";
-        Asked rationals = new Asked(RATIONALS)
-                .standingIn("souther_rational_compare", ordering, noRoom)
-                .standingIn("souther_rational_to_int", ordering, noRoom)
-                .standingIn("souther_rational_to_decimal", toDecimal, noRoom)
-                .standingIn("souther_rational_to_whole", "const void *a, int64_t *b", "return 3;");
+        Asked rationals = new Asked(RATIONALS_WITH_NO_ROOM.get());
         RunOutcome ranOut = new RunOutcome.RanOutOfRoom();
 
         Running.ScopeAnswered answered = rationals.inOneScope(
@@ -558,30 +571,20 @@ class ARationalAnswersWhatTheJvmAnswersTest {
                 .toList());
     }
 
+    /** A program the class declared, asked as many questions as a test has. */
     private static final class Asked {
 
         private final CheckedProgram program;
         private final Running running;
 
-        Asked(String source) {
-            this.program = Checked.of(List.of(source));
-            this.running = Running.of(program);
-        }
-
-        private Asked(CheckedProgram program, Running running) {
-            this.program = program;
+        Asked(Running running) {
+            this.program = running.program();
             this.running = running;
         }
 
         /** Each question asked in one scope ({@link Running#inOneScope}). */
         Running.ScopeAnswered inOneScope(Running.Question... questions) throws Exception {
             return running.inOneScope(program.modules().getFirst(), List.of(questions));
-        }
-
-        /** The same program, its calls of the runtime's {@code symbol} answered by {@code body}. */
-        Asked standingIn(String symbol, String parameters, String body) {
-            return new Asked(program,
-                    running.withRuntimeStandIn(symbol, parameters, "uint8_t", body));
         }
 
         RunOutcome outcome(String behavior, ObservedValue... handed) throws Exception {

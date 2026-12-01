@@ -10,8 +10,8 @@ import net.unit8.raoh.Result;
 import net.unit8.raoh.decode.Decoder;
 import net.unit8.raoh.encode.Encoder;
 import souther.compiler.program.CheckedData;
+import souther.compiler.program.CheckedProgram;
 import tools.jackson.core.JsonParser;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import souther.compiler.Compiler;
 import souther.compiler.generated.MemoryClassLoader;
@@ -19,6 +19,7 @@ import souther.compiler.generated.MemoryClassLoader;
 import java.math.BigDecimal;
 import java.lang.reflect.RecordComponent;
 import java.math.BigInteger;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
@@ -248,36 +249,43 @@ class ABrokenClauseIsReportedAsTheJvmReportsItTest {
             .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
             .build();
 
-    private static ClassLoader jvm;
+    /** The module compiled to classes, whose decoders are the oracle. */
+    private static final Fixture<ClassLoader> JVM = Fixture.of(() -> new MemoryClassLoader(
+            Compiler.compile(MODULE), ABrokenClauseIsReportedAsTheJvmReportsItTest.class.getClassLoader()));
 
-    @BeforeAll
-    static void compile() {
-        jvm = new MemoryClassLoader(Compiler.compile(MODULE),
-                ABrokenClauseIsReportedAsTheJvmReportsItTest.class.getClassLoader());
-    }
+    private static final Fixture<CheckedProgram> MODULE_CHECKED = Checked.fixture(MODULE);
+
+    /** The module linked with a harness reading every one of {@link #ROWS} by its decoder. */
+    private static final Fixture<Path> ROWS_BUILT = MODULE_CHECKED
+            .map(program -> NativeArtifacts.executable(program, List.of(), harness()));
 
     @Test
     void everyAnswerIsTheOneTheJvmsDecoderGives() throws Exception {
+        StringBuilder expected = new StringBuilder();
+        for (Decoding.Row row : ROWS) {
+            expected.append(row.label()).append(": ").append(jvmRead(row)).append('\n');
+        }
+
+        String answered = AValueIsReadFromTheFormItIsWrittenInTest.ran(ROWS_BUILT.get());
+
+        assertThat(read(answered)).isEqualTo(expected.toString());
+    }
+
+    private static String harness() {
         Decoding decoding = new Decoding();
         for (Decoding.Row row : ROWS) {
             decoding.type("held", row.type());
         }
-        StringBuilder expected = new StringBuilder();
         for (Decoding.Row row : ROWS) {
             decoding.row(row.label(), row.type(), row.document());
-            expected.append(row.label()).append(": ").append(jvmRead(row)).append('\n');
         }
-
-        String answered = AValueIsReadFromTheFormItIsWrittenInTest.run(
-                Checked.of(List.of(MODULE)), decoding.harness());
-
-        assertThat(read(answered)).isEqualTo(expected.toString());
+        return decoding.harness();
     }
 
     /** What the JVM's decoder says of the document, in the one written form both sides are read
      *  into ({@link #written}). */
     private static String jvmRead(Decoding.Row row) throws Exception {
-        Class<?> type = jvm.loadClass("held." + row.type());
+        Class<?> type = JVM.get().loadClass("held." + row.type());
         @SuppressWarnings("unchecked")
         Decoder<JsonNode, ?> decoder = (Decoder<JsonNode, ?>) type.getMethod("jsonDecoder")
                 .invoke(null);
@@ -466,7 +474,13 @@ class ABrokenClauseIsReportedAsTheJvmReportsItTest {
     /** A value of a type the module declares, written as the checker says it crosses. */
     private static String modelValue(Record value, java.util.function.Function<Object, String> written) {
         String name = value.getClass().getSimpleName();
-        CheckedData data = Checked.of(List.of(MODULE)).modules().getFirst().data().stream()
+        CheckedProgram program;
+        try {
+            program = MODULE_CHECKED.get();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        CheckedData data = program.modules().getFirst().data().stream()
                 .filter(it -> it.name().name().equals(name))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException(name + " is no type of held"));

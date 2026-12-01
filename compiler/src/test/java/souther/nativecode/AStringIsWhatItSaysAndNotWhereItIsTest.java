@@ -76,6 +76,8 @@ class AStringIsWhatItSaysAndNotWhereItIsTest {
                 | "a join against another text" : ("ab", "cd", "abce") -> false
             """;
 
+    private static final Fixture<Running> TEXT_BUILT = Running.fixture(TEXT);
+
     /**
      * Every row, run through the entry the object carries for it.
      *
@@ -87,7 +89,7 @@ class AStringIsWhatItSaysAndNotWhereItIsTest {
      */
     @Test
     void everyRowOverTextHoldsWhenTheNativeObjectAnswersIt() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(TEXT);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(TEXT_BUILT);
     }
 
     /**
@@ -99,9 +101,8 @@ class AStringIsWhatItSaysAndNotWhereItIsTest {
      */
     @Test
     void twoStringsMadeApartOutOfOneTextAreEqual() throws Exception {
-        CheckedProgram program = Checked.of(List.of(TEXT));
-
-        Running running = Running.of(program);
+        Running running = TEXT_BUILT.get();
+        CheckedProgram program = running.program();
         assertThat(answering(running, program, "same", text("abc"), text("abc")))
                 .isEqualTo(new ObservedValue.Bool(true));
         assertThat(answering(running, program, "same", text(""), text("")))
@@ -120,9 +121,8 @@ class AStringIsWhatItSaysAndNotWhereItIsTest {
      */
     @Test
     void textCrossesBothWaysWhateverBytesItHolds() throws Exception {
-        CheckedProgram program = Checked.of(List.of(TEXT));
-
-        Running running = Running.of(program);
+        Running running = TEXT_BUILT.get();
+        CheckedProgram program = running.program();
         assertThat(answering(running, program, "joined", text("ab"), text("cd")))
                 .isEqualTo(new ObservedValue.Text("abcd"));
         assertThat(answering(running, program, "joined", text(""), text("")))

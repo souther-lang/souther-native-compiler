@@ -1,13 +1,13 @@
 package souther.nativecode.transport;
 
+import souther.compiler.program.CheckedProgram;
+import souther.nativecode.Fixture;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -96,6 +96,8 @@ class AFunctionValueCrossesWholeWithNoCaptureListTest {
             }
             """;
 
+    private static final Fixture<CheckedProgram> MODULE_BUILT = Checked.fixture(MODULE);
+
     /**
      * The document the driver's own closure tests are held to. Written to a file the Rust half
      * reads as a fixture rather than described there again, so the two halves meet at something
@@ -106,22 +108,22 @@ class AFunctionValueCrossesWholeWithNoCaptureListTest {
             Repository.file("native", "crates", "compiler", "tests", "closures.transport.json");
 
     @Test
-    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws IOException {
+    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws Exception {
         assertThat(Files.readString(FIXTURE, StandardCharsets.UTF_8).strip())
-                .isEqualTo(ProgramWriter.written(Checked.of(List.of(MODULE))));
+                .isEqualTo(ProgramWriter.written(MODULE_BUILT.get()));
     }
 
     @Test
-    void aFunctionTypeCrossesAsTakesAndAnswersNestedUnderFn() {
-        String written = ProgramWriter.written(Checked.of(List.of(MODULE)));
+    void aFunctionTypeCrossesAsTakesAndAnswersNestedUnderFn() throws Exception {
+        String written = ProgramWriter.written(MODULE_BUILT.get());
 
         assertThat(written).contains(
                 "\"type\":{\"fn\":{\"takes\":[{\"prim\":\"INT\"}],\"answers\":{\"prim\":\"INT\"}}}");
     }
 
     @Test
-    void aBlockCarriesASiteAndItsOwnParametersAndNothingAboutWhatItReaches() {
-        String written = ProgramWriter.written(Checked.of(List.of(MODULE)));
+    void aBlockCarriesASiteAndItsOwnParametersAndNothingAboutWhatItReaches() throws Exception {
+        String written = ProgramWriter.written(MODULE_BUILT.get());
 
         assertThat(written).contains("\"core\":\"block\",\"site\":0,\"parameters\":[{\"binding\":");
         // Never a capture list: closure conversion is this backend's own question, not written
@@ -131,20 +133,13 @@ class AFunctionValueCrossesWholeWithNoCaptureListTest {
     }
 
     @Test
-    void anApplyNamesItsFunctionTheSameWayAnyOtherOperandIsNamed() {
-        String written = ProgramWriter.written(Checked.of(List.of(MODULE)));
+    void anApplyNamesItsFunctionTheSameWayAnyOtherOperandIsNamed() throws Exception {
+        String written = ProgramWriter.written(MODULE_BUILT.get());
 
         assertThat(written).contains("\"core\":\"apply\",\"function\":{\"core\":\"read\",\"binding\":");
     }
 
-    /**
-     * A lambda bound and applied where nothing else could have been meant is not a function value
-     * at all by the time it reaches this writer — the checker already resolved it into the code it
-     * names, and there is nothing here to write a block for.
-     */
-    @Test
-    void aLambdaAppliedWhereNothingElseCouldBeMeantNeverBecomesABlock() {
-        String written = ProgramWriter.written(Checked.of(List.of("""
+    private static final Fixture<CheckedProgram> INLINED = Checked.fixture("""
                 module inlined
 
                 behavior straight : (a: Int) -> Int
@@ -153,7 +148,16 @@ class AFunctionValueCrossesWholeWithNoCaptureListTest {
                     let f = (x) -> x + a
                     f(10)
                 }
-                """)));
+                """);
+
+    /**
+     * A lambda bound and applied where nothing else could have been meant is not a function value
+     * at all by the time it reaches this writer — the checker already resolved it into the code it
+     * names, and there is nothing here to write a block for.
+     */
+    @Test
+    void aLambdaAppliedWhereNothingElseCouldBeMeantNeverBecomesABlock() throws Exception {
+        String written = ProgramWriter.written(INLINED.get());
 
         assertThat(written).doesNotContain("\"core\":\"block\"");
         assertThat(written).doesNotContain("\"core\":\"apply\"");

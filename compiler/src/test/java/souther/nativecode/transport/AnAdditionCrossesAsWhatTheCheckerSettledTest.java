@@ -1,10 +1,11 @@
 package souther.nativecode.transport;
 
+import souther.nativecode.BuildsInTheTest;
+import souther.nativecode.Fixture;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
 import souther.compiler.program.CheckedProgram;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +29,8 @@ class AnAdditionCrossesAsWhatTheCheckerSettledTest {
             let add (a, b) = a + b
             """;
 
+    private static final Fixture<CheckedProgram> ADDING_BUILT = Checked.fixture(ADDING);
+
     /**
      * The document the driver is tested against is this one. Written to a file the Rust half reads
      * as a fixture rather than described there again, so the two halves meet at something one of
@@ -37,8 +40,8 @@ class AnAdditionCrossesAsWhatTheCheckerSettledTest {
             Repository.file("native", "crates", "compiler", "tests", "adding.transport.json");
 
     @Test
-    void anAdditionOfTwoParametersCrossesAsABinaryOverTwoReads() {
-        String written = ProgramWriter.written(Checked.of(List.of(ADDING)));
+    void anAdditionOfTwoParametersCrossesAsABinaryOverTwoReads() throws Exception {
+        String written = ProgramWriter.written(ADDING_BUILT.get());
 
         assertThat(written).isEqualTo("""
                 {"transport":36,"declarations":[],\
@@ -56,20 +59,22 @@ class AnAdditionCrossesAsWhatTheCheckerSettledTest {
                 "copies":{"provides":[],"requires":[]}}]}""");
     }
 
+    private static final Fixture<CheckedProgram> RENAMED = Checked.fixture("""
+                module calculation exposing ( add )
+
+                behavior add : (augend: Int, addend: Int) -> Int
+
+                let add (a, b) = a + b
+                """);
+
     /**
      * A parameter crosses under the name the signature gives it, and not under the one the
      * {@code let} binds it to: the two correspond by place and may differ, and the signature's is
      * the one a host is told. The body still says its own.
      */
     @Test
-    void aParameterCrossesUnderTheNameItsSignatureGivesIt() {
-        String written = ProgramWriter.written(Checked.of(List.of("""
-                module calculation exposing ( add )
-
-                behavior add : (augend: Int, addend: Int) -> Int
-
-                let add (a, b) = a + b
-                """)));
+    void aParameterCrossesUnderTheNameItsSignatureGivesIt() throws Exception {
+        String written = ProgramWriter.written(RENAMED.get());
 
         assertThat(written).contains("""
                 "parameters":{"named":[{"name":"augend","input":{"is":"scalar","scalar":"INT"}},\
@@ -77,10 +82,7 @@ class AnAdditionCrossesAsWhatTheCheckerSettledTest {
         assertThat(written).contains("\"parameters\":[\"a\",\"b\"]");
     }
 
-    /** A composition declares no parameters, and takes what it takes in order and unnamed. */
-    @Test
-    void aCompositionCrossesWithItsInputsInOrderAndUnnamed() {
-        String written = ProgramWriter.written(Checked.of(List.of("""
+    private static final Fixture<CheckedProgram> COMPOSED = Checked.fixture("""
                 module calculation exposing ( add, doubledSum : Int )
 
                 behavior add : (a: Int, b: Int) -> Int
@@ -90,7 +92,12 @@ class AnAdditionCrossesAsWhatTheCheckerSettledTest {
                 let double (n) = n * 2
 
                 behavior doubledSum = add >-> double
-                """)));
+                """);
+
+    /** A composition declares no parameters, and takes what it takes in order and unnamed. */
+    @Test
+    void aCompositionCrossesWithItsInputsInOrderAndUnnamed() throws Exception {
+        String written = ProgramWriter.written(COMPOSED.get());
 
         assertThat(written).contains("""
                 "name":"doubledSum","is":"composed",\
@@ -99,10 +106,20 @@ class AnAdditionCrossesAsWhatTheCheckerSettledTest {
 
     /** What the driver compiles is what this writer wrote, and not a second thing like it. */
     @Test
-    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws IOException {
+    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws Exception {
         assertThat(Files.readString(FIXTURE, StandardCharsets.UTF_8).strip())
-                .isEqualTo(ProgramWriter.written(Checked.of(List.of(ADDING))));
+                .isEqualTo(ProgramWriter.written(ADDING_BUILT.get()));
     }
+
+    private static final Fixture<CheckedProgram> DEMO = Checked.fixture("""
+                module demo
+
+                data Inner = Int
+                data Token = { held: Inner }
+
+                behavior ignore : (token: Token) -> Int
+                let ignore (token) = 42
+                """);
 
     /**
      * A type nothing in a body names still has to be in the document.
@@ -112,16 +129,8 @@ class AnAdditionCrossesAsWhatTheCheckerSettledTest {
      * time. The document would then name a type it says nothing about.
      */
     @Test
-    void aTypeOnlyASignatureNamesIsStillDeclared() {
-        String written = ProgramWriter.written(Checked.of(List.of("""
-                module demo
-
-                data Inner = Int
-                data Token = { held: Inner }
-
-                behavior ignore : (token: Token) -> Int
-                let ignore (token) = 42
-                """)));
+    void aTypeOnlyASignatureNamesIsStillDeclared() throws Exception {
+        String written = ProgramWriter.written(DEMO.get());
 
         assertThat(written).contains("{\"name\":\"token\",\"input\":{\"is\":\"nominal\",\"named\":{\"is\":\"declared\",\"declared\":\"demo.Token\"}}}");
         assertThat(written).contains(
@@ -132,14 +141,7 @@ class AnAdditionCrossesAsWhatTheCheckerSettledTest {
                 "{\"module\":\"demo\",\"name\":\"Inner\",\"by\":\"amodule\",\"is\":\"newtype\"");
     }
 
-    /**
-     * A temporal literal crosses as the count the checker read it as, and not as the text it was
-     * written as: text handed over would be read again on the other side, and whether the two
-     * readings agree would be a question for every literal.
-     */
-    @Test
-    void aTemporalLiteralCrossesAsTheCountTheCheckerReadItAs() {
-        CheckedProgram program = Checked.of(List.of("""
+    private static final Fixture<CheckedProgram> TEMPORAL = Checked.fixture("""
                 module calculation
 
                 behavior opening : (a: Int) -> Date
@@ -157,7 +159,16 @@ class AnAdditionCrossesAsWhatTheCheckerSettledTest {
                 behavior meeting : (a: Int) -> DateTime
 
                 let meeting (a) = DateTime("2026-04-01T09:30")
-                """));
+                """);
+
+    /**
+     * A temporal literal crosses as the count the checker read it as, and not as the text it was
+     * written as: text handed over would be read again on the other side, and whether the two
+     * readings agree would be a question for every literal.
+     */
+    @Test
+    void aTemporalLiteralCrossesAsTheCountTheCheckerReadItAs() throws Exception {
+        CheckedProgram program = TEMPORAL.get();
 
         String written = ProgramWriter.written(program);
 
@@ -182,6 +193,7 @@ class AnAdditionCrossesAsWhatTheCheckerSettledTest {
      * (#116).
      */
     @Test
+    @BuildsInTheTest("programs the checker refuses")
     void aSpellingTheLanguageDoesNotAdmitIsRefusedInSource() {
         for (String definition : List.of(
                 "let a (n) = Date(\"+010000-01-01\")",

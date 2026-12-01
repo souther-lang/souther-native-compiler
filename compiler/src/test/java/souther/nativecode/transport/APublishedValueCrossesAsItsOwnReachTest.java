@@ -1,13 +1,13 @@
 package souther.nativecode.transport;
 
+import souther.compiler.program.CheckedProgram;
+import souther.nativecode.Fixture;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,12 +46,15 @@ class APublishedValueCrossesAsItsOwnReachTest {
             let g = ys
             """;
 
+    private static final Fixture<CheckedProgram> PUBLISHER_AND_READER_BUILT =
+            Checked.fixture(PUBLISHER, READER);
+
     private static final Path FIXTURE =
             Repository.file("native", "crates", "compiler", "tests", "published_value.transport.json");
 
     @Test
-    void aCallToAnotherModulesValueCrossesAsPublishedValueWithZeroArguments() {
-        String written = ProgramWriter.written(Checked.of(List.of(PUBLISHER, READER)));
+    void aCallToAnotherModulesValueCrossesAsPublishedValueWithZeroArguments() throws Exception {
+        String written = ProgramWriter.written(PUBLISHER_AND_READER_BUILT.get());
 
         // Both wire spellings appear in this document, and they must not be interchangeable: the
         // publisher's own entry reaches ys and ks as ordinary same-module values ("value"), while
@@ -66,8 +69,8 @@ class APublishedValueCrossesAsItsOwnReachTest {
     }
 
     @Test
-    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws IOException {
+    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws Exception {
         assertThat(Files.readString(FIXTURE, StandardCharsets.UTF_8).strip())
-                .isEqualTo(ProgramWriter.written(Checked.of(List.of(PUBLISHER, READER))));
+                .isEqualTo(ProgramWriter.written(PUBLISHER_AND_READER_BUILT.get()));
     }
 }

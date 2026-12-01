@@ -9,7 +9,6 @@ import org.junit.jupiter.api.parallel.Isolated;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,9 +27,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>The jars are written by the test from generators it compiled ({@link TestGenerators}), and
  * loaded as the command loads any.
  *
- * <p>Alone, since what a generator was asked is a system property, and so is the jar the command
- * finds for a binding: another class running beside this one would see them change.
+ * <p>Alone, since a generator here says what it was asked in a system property, the one place a
+ * class of its own loader and a test can both reach, and a class beside this one would see it.
  */
+@BuildsInTheTest("what the command does, which builds what it is run on")
 @Isolated
 class TheCommandFindsABindingThroughItsGeneratorTest {
 
@@ -40,6 +40,18 @@ class TheCommandFindsABindingThroughItsGeneratorTest {
             data Money = Int
                 invariant notNegative = value >= 0
             """;
+
+    /**
+     * The driver every command here runs: what a generator is asked and what it owns are the
+     * questions, and the library is the same one each time, linked once before the tests.
+     */
+    private static final Fixture<Path> DRIVER = StandInDriver.forLibraryOf("money.sou", MONEY);
+
+    private static Map<String, String> withTheDriver(Map<String, String> handed, Path driver) {
+        Map<String, String> with = new java.util.HashMap<>(handed);
+        with.put(NativeCompiler.DRIVER_PROPERTY, driver.toString());
+        return with;
+    }
 
     private record Ran(int ended, String printed, String said) {
     }
@@ -318,39 +330,31 @@ class TheCommandFindsABindingThroughItsGeneratorTest {
                 .writtenTo(into.resolve("jars/php.jar"));
         Path rust = GeneratorJar.of("rust", TestGenerators.Recording.class)
                 .writtenTo(into.resolve("jars/rust.jar"));
-        String before = System.getProperty(property);
-        try {
-            System.clearProperty(property);
-            Ran none = run("--library", into.resolve("native").toString(), "--binding", "php",
-                    into.resolve("out").toString(), "--binding-option", "namespace=Acme",
-                    model.toString());
-            assertThat(none.ended()).isEqualTo(2);
-            assertThat(none.said()).startsWith("--binding php needs the PHP generator")
-                    .contains("-D" + property);
-            assertThat(into.resolve("native")).doesNotExist();
+        Map<String, String> none = new java.util.HashMap<>();
+        none.put(property, null);
+        Ran absent = run(none, "--library", into.resolve("native").toString(), "--binding", "php",
+                into.resolve("out").toString(), "--binding-option", "namespace=Acme",
+                model.toString());
+        assertThat(absent.ended()).isEqualTo(2);
+        assertThat(absent.said()).startsWith("--binding php needs the PHP generator")
+                .contains("-D" + property);
+        assertThat(into.resolve("native")).doesNotExist();
 
-            System.setProperty(property, rust.toString());
-            Ran another = run("--library", into.resolve("native").toString(), "--binding", "php",
-                    into.resolve("out").toString(), "--binding-option", "namespace=Acme",
-                    model.toString());
-            assertThat(another.ended()).isEqualTo(2);
-            assertThat(another.said()).contains("says it is the generator \"rust\"")
-                    .contains("\"php\"");
+        Ran another = run(Map.of(property, rust.toString()), "--library",
+                into.resolve("native").toString(), "--binding", "php",
+                into.resolve("out").toString(), "--binding-option", "namespace=Acme",
+                model.toString());
+        assertThat(another.ended()).isEqualTo(2);
+        assertThat(another.said()).contains("says it is the generator \"rust\"")
+                .contains("\"php\"");
 
-            System.setProperty(property, php.toString());
-            Ran ran = run("--library", into.resolve("native").toString(), "--binding", "php",
-                    into.resolve("out").toString(), "--binding-option", "namespace=Acme",
-                    model.toString());
-            assertThat(ran.ended()).as(ran.said()).isZero();
-            assertThat(ran.printed()).contains("with the PHP generator");
-            assertThat(asked()).startsWith("preflight {namespace=Acme}");
-        } finally {
-            if (before == null) {
-                System.clearProperty(property);
-            } else {
-                System.setProperty(property, before);
-            }
-        }
+        Ran ran = run(Map.of(property, php.toString()), "--library",
+                into.resolve("native").toString(), "--binding", "php",
+                into.resolve("out").toString(), "--binding-option", "namespace=Acme",
+                model.toString());
+        assertThat(ran.ended()).as(ran.said()).isZero();
+        assertThat(ran.printed()).contains("with the PHP generator");
+        assertThat(asked()).startsWith("preflight {namespace=Acme}");
     }
 
     /**
@@ -404,26 +408,29 @@ class TheCommandFindsABindingThroughItsGeneratorTest {
         return model;
     }
 
-    /** As a build from a clone runs, with nothing to fetch. */
-    static Fetching unreleased(Path cache) {
-        return new Fetching(cache, false, URI.create("http://127.0.0.1:9/maven"),
-                URI.create("http://127.0.0.1:9/releases"), null, null, Map.of(), address -> {
-                    throw new IOException("a build that is not a release fetches nothing: " + address);
-                });
+    private static Ran run(String... args) {
+        return run(Map.of(), args);
     }
 
-    private static Ran run(String... args) {
+    /**
+     * The command, run with {@code handed} among its properties over this process's, a property
+     * mapped to null taken away, and with the driver that stands in for the real one.
+     */
+    private static Ran run(Map<String, String> handed, String... args) {
         ByteArrayOutputStream printed = new ByteArrayOutputStream();
         ByteArrayOutputStream said = new ByteArrayOutputStream();
         Path cache;
+        Path driver;
         try {
             cache = Files.createTempDirectory("souther-cache");
-        } catch (IOException e) {
-            throw new java.io.UncheckedIOException(e);
+            driver = DRIVER.get();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
         }
         int ended = Main.run(List.of(args), ThisProcess.writing(
                 new PrintStream(printed, true, StandardCharsets.UTF_8),
-                new PrintStream(said, true, StandardCharsets.UTF_8)), unreleased(cache));
+                new PrintStream(said, true, StandardCharsets.UTF_8),
+                withTheDriver(handed, driver)), ThisProcess.unreleased(cache));
         return new Ran(ended, printed.toString(StandardCharsets.UTF_8),
                 said.toString(StandardCharsets.UTF_8));
     }

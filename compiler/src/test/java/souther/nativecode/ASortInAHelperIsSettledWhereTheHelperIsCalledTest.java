@@ -1,6 +1,7 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
+import souther.compiler.program.CheckedProgram;
 import souther.nativecode.transport.ProgramWriter;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -72,11 +73,14 @@ class ASortInAHelperIsSettledWhereTheHelperIsCalledTest {
                 | "lost first, as Late lists it" : ([0, 1, 0]) -> [1, 0, 0]
             """;
 
+    private static final Fixture<CheckedProgram> SORTING_CHECKED = Checked.fixture(SORTING);
+    private static final Fixture<Running> SORTING_BUILT = SORTING_CHECKED.map(Running::built);
+
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Test
     void eachCallSortsOnTheOrderOfWhatItHands() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(SORTING);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(SORTING_BUILT);
     }
 
     /**
@@ -84,9 +88,8 @@ class ASortInAHelperIsSettledWhereTheHelperIsCalledTest {
      * with a variable or with no order: the four calls are four settled sorts.
      */
     @Test
-    void noSortCrossesWithItsOrderLeftOpen() {
-        JsonNode written = JSON.readTree(
-                ProgramWriter.written(Checked.of(List.of(SORTING))));
+    void noSortCrossesWithItsOrderLeftOpen() throws Exception {
+        JsonNode written = JSON.readTree(ProgramWriter.written(SORTING_CHECKED.get()));
         List<JsonNode> subjects = new ArrayList<>();
         collect(written, subjects);
 

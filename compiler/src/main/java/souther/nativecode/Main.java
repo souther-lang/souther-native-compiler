@@ -360,7 +360,8 @@ public final class Main implements TargetCommand {
                 // it, and is answered the same from each.
                 try {
                     Bindings.Generator generator = Bindings.load(fetching,
-                            GeneratorSpec.of(binding.asked(), fetching, environment));
+                            GeneratorSpec.of(binding.asked(), fetching, environment),
+                            NativeCompiler.temporary(environment));
                     held.hold(generator, () -> closed(generator, problems));
                     generators.add(generator);
                     generator.preflight(binding.options());

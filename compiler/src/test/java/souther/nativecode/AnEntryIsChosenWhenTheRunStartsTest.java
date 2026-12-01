@@ -5,7 +5,6 @@ import souther.compiler.observe.ObservedValue;
 import souther.compiler.program.CheckedBehavior;
 import souther.compiler.program.CheckedModule;
 import souther.compiler.program.CheckedProgram;
-import souther.compiler.program.StandsIn;
 
 import java.util.List;
 
@@ -17,7 +16,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  *
  * <p>Held as a count of what was built and not as a time, so that a slow machine cannot make it
  * pass and a fast one cannot make a regression look harmless. The program is one no other test
- * builds, so the counts are its own.
+ * builds, so the counts are its own. Both Runnings were built before the tests, from fixtures of
+ * their own, so the count is read before the first question and after the last.
  */
 class AnEntryIsChosenWhenTheRunStartsTest {
 
@@ -38,13 +38,27 @@ class AnEntryIsChosenWhenTheRunStartsTest {
                 | "six" : (2, 3) -> 6
             """;
 
+    private static final Fixture<CheckedProgram> CHOSEN = Checked.fixture(SOURCE);
+
+    private static final Fixture<Running> FIRST = CHOSEN.map(Running::built);
+
+    private static final Fixture<Running> SECOND = CHOSEN.map(Running::built);
+
+    /** A program compiled before the tests, so that what the test asks for is what was kept. */
+    private static final Fixture<CheckedProgram> KEPT_APART = Checked.fixture(SOURCE.replace(
+            "entriesChosenLate", "entriesKeptApart"));
+
+    private static final Fixture<byte[]> KEPT_APART_OBJECT =
+            KEPT_APART.map(NativeArtifacts::object);
+
     @Test
     void anyNumberOfEntriesOfOneProgramIsOneCompileAndOneLink() throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE));
+        Running first = FIRST.get();
+        CheckedProgram program = first.program();
         CheckedModule module = program.modules().stream()
                 .filter(it -> it.name().equals("entriesChosenLate")).findFirst().orElseThrow();
+        List<Integer> before = built(program);
 
-        Running first = Running.of(program);
         assertThat(first.answering(module, behavior(module, "first"),
                 List.of(new ObservedValue.Integer(1)))).isEqualTo(new ObservedValue.Integer(2));
         assertThat(first.rowAnswering(module, behavior(module, "first"), 0, List.of()))
@@ -52,41 +66,41 @@ class AnEntryIsChosenWhenTheRunStartsTest {
         assertThat(first.rowAnswering(module, behavior(module, "first"), 1, List.of()))
                 .isEqualTo(new ObservedValue.Integer(3));
 
-        // Another Running of the same program, so that what is kept is not kept by the first.
-        // and of a program checked again from the same source, so that what is kept is kept by
-        // what the program says and not by which object happens to hold it.
-        CheckedProgram again = Checked.of(List.of(SOURCE));
+        // Another Running of the same program, built by a fixture of its own, so that what is
+        // kept is not kept by the first: an object and an executable are kept under the document
+        // the program is written as, and so found by whichever Running asks.
+        Running second = SECOND.get();
+        CheckedProgram again = second.program();
         CheckedModule moduleAgain = again.modules().stream()
                 .filter(it -> it.name().equals("entriesChosenLate")).findFirst().orElseThrow();
         module = moduleAgain;
-        Running second = Running.of(again);
         assertThat(second.answering(module, behavior(module, "second"),
                 List.of(new ObservedValue.Integer(4), new ObservedValue.Integer(5))))
                 .isEqualTo(new ObservedValue.Integer(20));
         assertThat(second.rowAnswering(module, behavior(module, "second"), 0, List.of()))
                 .isEqualTo(new ObservedValue.Integer(6));
 
-        assertThat(NativeArtifacts.compilationsOf(program)).isEqualTo(1);
-        assertThat(NativeArtifacts.linksOf(program)).isEqualTo(1);
+        // Two Runnings of the program, one compile and one link in the JVM, and nothing more for
+        // any question either asks.
+        assertThat(before).as("compilations and links before the first question")
+                .containsExactly(1, 1);
+        assertThat(built(program)).as("compilations and links after the last").isEqualTo(before);
     }
 
     @Test
+    @BuildsInTheTest("what is kept of a build is not changed by an array handed out of it")
     void whatIsKeptIsNotChangedByAnArrayAnyoneStillHolds() throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE.replace(
-                "entriesChosenLate", "entriesKeptApart")));
+        CheckedProgram program = KEPT_APART.get();
 
-        byte[] handedOut = NativeArtifacts.object(program);
+        byte[] handedOut = KEPT_APART_OBJECT.get();
         byte[] before = handedOut.clone();
         java.util.Arrays.fill(handedOut, (byte) 0);
         assertThat(NativeArtifacts.object(program)).isEqualTo(before);
+    }
 
-        // An array given to Running is copied when it is given, so the key and the link are of
-        // the same bytes even if the caller writes to it afterwards.
-        byte[] beside = before.clone();
-        Running running = Running.of(program, List.of(beside));
-        java.util.Arrays.fill(beside, (byte) 0);
-        assertThat(running).isNotNull();
-        assertThat(NativeArtifacts.object(program)).isEqualTo(before);
+    private static List<Integer> built(CheckedProgram program) {
+        NativeArtifacts.Builds builds = NativeArtifacts.builds(program);
+        return List.of(builds.compilations(), builds.links());
     }
 
     private static CheckedBehavior behavior(CheckedModule module, String name) {

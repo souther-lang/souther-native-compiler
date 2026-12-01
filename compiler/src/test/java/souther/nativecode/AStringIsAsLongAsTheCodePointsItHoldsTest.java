@@ -44,6 +44,8 @@ class AStringIsAsLongAsTheCodePointsItHoldsTest {
             }
             """;
 
+    private static final Fixture<Running> SOURCE_BUILT = Running.fixture(SOURCE);
+
     /**
      * A character past the basic plane is one code point and four bytes, and a flag is the two
      * regional indicators it is made of.
@@ -85,10 +87,7 @@ class AStringIsAsLongAsTheCodePointsItHoldsTest {
                 .isEqualTo(new RunOutcome.Answered(new ObservedValue.Integer(-1)));
     }
 
-    /** The cart's identifiers, each stating a length, hold natively with non-ASCII text in them. */
-    @Test
-    void theIdentifiersRowsHold() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds("""
+    private static final Fixture<Running> IDS_BUILT = Running.fixture("""
                 module ids exposing ( identified )
 
                 data Email = String
@@ -104,6 +103,11 @@ class AStringIsAsLongAsTheCodePointsItHoldsTest {
                     | "an identifier of one character is one" : ("u", "a@b") -> 4
                     | "each character counts once whatever it takes to write" : ("利用者", "太郎@例") -> 7
                 """);
+
+    /** The cart's identifiers, each stating a length, hold natively with non-ASCII text in them. */
+    @Test
+    void theIdentifiersRowsHold() throws Exception {
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(IDS_BUILT);
     }
 
     private static void assertLength(String text, long counted) throws Exception {
@@ -113,8 +117,8 @@ class AStringIsAsLongAsTheCodePointsItHoldsTest {
     }
 
     private static RunOutcome outcome(String behavior, ObservedValue... handed) throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE));
-        Running running = Running.of(program);
+        Running running = SOURCE_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior reached = module.behaviors().stream()
                 .filter(it -> it.name().name().equals(behavior))

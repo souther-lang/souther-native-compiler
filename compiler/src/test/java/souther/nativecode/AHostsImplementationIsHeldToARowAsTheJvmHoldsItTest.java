@@ -1,7 +1,6 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.observe.Verdict;
 import souther.compiler.program.CheckedBehavior;
@@ -85,9 +84,33 @@ class AHostsImplementationIsHeldToARowAsTheJvmHoldsItTest {
         }
     }
 
+    private static final Fixture<CheckedProgram> HELD_CHECKED = Checked.fixture(HELD);
+
+    /** The library of {@link #HELD} and a C host of it running every one of {@link #answers}. */
+    private static final Fixture<Path> HOST =
+            HELD_CHECKED.map(program -> host(program, answers(program)));
+
     @Test
-    void theLibraryHoldsAnAnswerToARowAsTheJvmDoes(@TempDir Path into) throws Exception {
-        CheckedProgram program = Checked.of(List.of(HELD));
+    void theLibraryHoldsAnAnswerToARowAsTheJvmDoes() throws Exception {
+        CheckedProgram program = HELD_CHECKED.get();
+        CheckedModule module = program.modules().getFirst();
+        List<Answer> answers = answers(program);
+
+        StringBuilder expected = new StringBuilder();
+        for (Answer answer : answers) {
+            CheckedRow row = behaviorNamed(module, answer.behavior()).rows().get(answer.row());
+            Verdict verdict = ((CheckedRow.SelfContained) row.statement()).holds(answer.value());
+            expected.append(answer.label()).append(": ")
+                    .append(verdict instanceof Verdict.Held ? "kept" : "not kept").append('\n');
+        }
+        expected.append("counted.1 owed: answered 5\n");
+        expected.append("priced.0 handed nothing: unbound\n");
+
+        assertThat(ran(List.of(HOST.get().toString()))).isEqualTo(expected.toString());
+    }
+
+    /** What an implementation answers each row with, of the types {@code program} declares. */
+    private static List<Answer> answers(CheckedProgram program) {
         CheckedModule module = program.modules().getFirst();
         TypeSymbol price = declared(module, "Price");
         TypeSymbol tags = declared(module, "Tags");
@@ -129,23 +152,16 @@ class AHostsImplementationIsHeldToARowAsTheJvmHoldsItTest {
                 new Answer("numbered", 1, "2", new ObservedValue.Integer(2)),
                 new Answer("counted", 0, "3", new ObservedValue.Integer(3)),
                 new Answer("counted", 0, "4", new ObservedValue.Integer(4)));
-
-        StringBuilder expected = new StringBuilder();
-        for (Answer answer : answers) {
-            CheckedRow row = behaviorNamed(module, answer.behavior()).rows().get(answer.row());
-            Verdict verdict = ((CheckedRow.SelfContained) row.statement()).holds(answer.value());
-            expected.append(answer.label()).append(": ")
-                    .append(verdict instanceof Verdict.Held ? "kept" : "not kept").append('\n');
-        }
-        expected.append("counted.1 owed: answered 5\n");
-        expected.append("priced.0 handed nothing: unbound\n");
-
-        assertThat(said(program, answers, into)).isEqualTo(expected.toString());
+        return answers;
     }
 
-    /** What the library says of each answer, run through a C host that includes only the header. */
-    private static String said(CheckedProgram program, List<Answer> answers, Path into)
+    /**
+     * The library of {@code program} and a C host that includes only its header, saying what the
+     * library says of each answer when it is run.
+     */
+    private static Path host(CheckedProgram program, List<Answer> answers)
             throws IOException, InterruptedException {
+        Path into = Fixture.directory("held");
         NativeCompiler.Library library = NativeCompiler.library(program, into);
         StringJoiner runs = new StringJoiner("\n");
         for (Answer answer : answers) {
@@ -163,7 +179,7 @@ class AHostsImplementationIsHeldToARowAsTheJvmHoldsItTest {
         ran(List.of("cc", "-Wall", "-Werror", "-o", executable.toString(), source.toString(),
                 "-I", library.header().getParent().toString(), library.library().toString(),
                 "-Wl,-rpath," + library.library().getParent()));
-        return ran(List.of(executable.toString()));
+        return executable;
     }
 
     /**

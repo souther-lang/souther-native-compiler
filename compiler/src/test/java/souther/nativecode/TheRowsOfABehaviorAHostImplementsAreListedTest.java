@@ -1,10 +1,9 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import souther.bindings.Manifest;
 
-import java.nio.file.Path;
+import java.nio.file.Files;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -40,9 +39,12 @@ class TheRowsOfABehaviorAHostImplementsAreListedTest {
                 | "doubled" : (1) -> 2
             """;
 
+    private static final Fixture<NativeCompiler.Library> LISTED_BUILT = Checked.fixture(LISTED)
+            .map(program -> NativeCompiler.library(program, Fixture.directory("listed")));
+
     @Test
-    void eachRowIsListedAsWhatAHostDoesWithIt(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = NativeCompiler.library(Checked.of(List.of(LISTED)), into);
+    void eachRowIsListedAsWhatAHostDoesWithIt() throws Exception {
+        NativeCompiler.Library library = LISTED_BUILT.get();
         Manifest.Module module = ManifestReader.read(library.manifest()).modules().getFirst();
 
         assertThat(module.injections()).extracting(Manifest.Injection::name)

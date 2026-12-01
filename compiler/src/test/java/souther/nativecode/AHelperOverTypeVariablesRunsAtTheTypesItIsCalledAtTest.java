@@ -1,11 +1,9 @@
 package souther.nativecode;
 
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.program.CheckedBehavior;
 import souther.compiler.program.CheckedModule;
-import souther.compiler.program.CheckedProgram;
 
 import java.util.List;
 
@@ -42,17 +40,11 @@ class AHelperOverTypeVariablesRunsAtTheTypesItIsCalledAtTest {
                     + List.fold((acc, x) -> acc + x, 0, [a, a])
             """;
 
-    private static Running running;
-    private static CheckedModule module;
-
-    @BeforeAll
-    static void build() throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE));
-        running = Running.of(program);
-        module = program.modules().getFirst();
-    }
+    private static final Fixture<Running> SOURCE_BUILT = Running.fixture(SOURCE);
 
     private static RunOutcome run(String name, long argument) throws Exception {
+        Running running = SOURCE_BUILT.get();
+        CheckedModule module = running.program().modules().getFirst();
         CheckedBehavior behavior = module.behaviors().stream()
                 .filter(it -> it.name().name().equals(name))
                 .findFirst()

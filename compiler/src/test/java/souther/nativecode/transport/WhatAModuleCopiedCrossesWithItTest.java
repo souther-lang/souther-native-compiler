@@ -3,7 +3,9 @@ package souther.nativecode.transport;
 import org.junit.jupiter.api.Test;
 import souther.compiler.Compiler;
 import souther.compiler.meta.ModulePath;
+import souther.compiler.program.CheckedProgram;
 import souther.nativecode.Checked;
+import souther.nativecode.Fixture;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -43,10 +45,13 @@ class WhatAModuleCopiedCrossesWithItTest {
             let judged (n) = doubled(n) >= threshold
             """;
 
+    private static final Fixture<CheckedProgram> COPYING_BUILT =
+            Fixture.of(() -> ModulePath.of(Compiler.compile(RULES)))
+                    .map(path -> Checked.of(List.of(COPYING), path));
+
     @Test
-    void aConstantAHelperAndSpreadClausesCrossAsWhatTheModuleCopied() {
-        String written = ProgramWriter.written(
-                Checked.of(List.of(COPYING), ModulePath.of(Compiler.compile(RULES))));
+    void aConstantAHelperAndSpreadClausesCrossAsWhatTheModuleCopied() throws Exception {
+        String written = ProgramWriter.written(COPYING_BUILT.get());
 
         JsonNode requires = JsonMapper.builder().build().readTree(written)
                 .get("modules").get(0).get("copies").get("requires");

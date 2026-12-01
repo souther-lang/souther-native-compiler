@@ -195,7 +195,8 @@ public final class NativeCompiler {
         // What the objects are handed over in is this call's own and nothing of what it answers:
         // a directory that would not delete is said, and the library the driver wrote stands.
         try (Holding held = Holding.saying(environment.err())) {
-            Path handed = Files.createTempDirectory("souther-native-alongside");
+            Path handed = Files.createTempDirectory(temporary(environment),
+                    "souther-native-alongside");
             held.hold(handed, () -> NativeBundle.delete(handed));
             // The place the path reaches, so the driver is handed a name in a directory with no
             // link or `..` in it to be read otherwise.
@@ -230,6 +231,20 @@ public final class NativeCompiler {
     }
 
     /**
+     * The temporary directory {@code environment} names, where what a run makes for itself and
+     * deletes is made: the run's, as everything else it reads of a process is, and not the JVM's,
+     * which a run that was given another directory would otherwise be writing in.
+     */
+    static Path temporary(Environment environment) throws IOException {
+        String named = environment.property("java.io.tmpdir");
+        if (named == null) {
+            throw new IOException("no temporary directory is named: java.io.tmpdir is not among"
+                    + " the properties this is run with");
+        }
+        return environment.path(named);
+    }
+
+    /**
      * What the driver writes on stdout when handed the document with these arguments. It is a
      * process the run starts, so it is started where {@code environment} says the run is, with the
      * variables the run was given and no others: what it starts in turn, a linker among it, finds
@@ -250,7 +265,8 @@ public final class NativeCompiler {
         // The file is this call's own: one that would not delete is said, and changes neither the
         // object the driver wrote nor the reason it wrote none.
         try (Holding held = Holding.saying(environment.err())) {
-            Path said = Files.createTempFile("souther-native-", ".problems");
+            Path said = Files.createTempFile(temporary(environment), "souther-native-",
+                    ".problems");
             held.hold(said, () -> Files.deleteIfExists(said));
             ProcessBuilder builder = new ProcessBuilder(command)
                     .directory(environment.workingDirectory().toAbsolutePath().toFile())

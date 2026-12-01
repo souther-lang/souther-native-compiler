@@ -1,7 +1,6 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -56,6 +55,13 @@ class EveryDocumentNamesWhatIsThereTest {
             ROOT.resolve("bindings/api/src/main/java/souther/bindings"),
             ROOT.resolve("compiler/src/main/java/souther/nativecode"));
 
+    private static final Fixture<NativeCompiler.Library> LIBRARY = Checked.fixture("""
+                module m exposing ( one )
+
+                let one: Int = 1
+                """).map(program -> NativeCompiler.library(program,
+                    Fixture.directory("names").resolve("native")));
+
     @Test
     void everyRelativeLinkReachesAFile() throws IOException {
         List<String> broken = new ArrayList<>();
@@ -70,12 +76,8 @@ class EveryDocumentNamesWhatIsThereTest {
     }
 
     @Test
-    void everyCNameIsOneALibraryOfThisGenerationHas(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = NativeCompiler.library(Checked.of(List.of("""
-                module m exposing ( one )
-
-                let one: Int = 1
-                """)), into.resolve("native"));
+    void everyCNameIsOneALibraryOfThisGenerationHas() throws Exception {
+        NativeCompiler.Library library = LIBRARY.get();
         // The library is of the generation this command reads, which it refuses to read otherwise;
         // the record of that generation, and not whichever record is there, says what it has.
         ManifestReader.read(library.manifest());
