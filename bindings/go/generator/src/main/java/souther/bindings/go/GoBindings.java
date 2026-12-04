@@ -1041,9 +1041,13 @@ public final class GoBindings {
      * handed across to, and each published behavior a host can call that requires something or is
      * required, whose every requirement has a type too, since binding it hands one of each over.
      *
-     * <p>The names are this generator's, the behavior's with a suffix, so a name another of the
-     * package already is leaves the behavior with no type rather than refusing the binding; what
-     * requires it has none either. What the model itself names is refused where Go will not take it.
+     * <p>A behavior a host has no way to implement or call has no type, and what requires it has
+     * none either. The names are this generator's, the behavior's with a suffix, and a behavior
+     * written as a type is implemented, bound and called through that type alone: so a name another
+     * of the package already is refuses the binding, saying both, rather than writing it with the
+     * behavior out of a host's reach.
+     *
+     * @throws NotBindable where a name written for a behavior is another's in its package
      */
     private void behaviorTypes() {
         Map<String, BehaviorType> candidates = new LinkedHashMap<>();
@@ -1078,15 +1082,6 @@ public final class GoBindings {
                 }
             }
         }
-        // Each written name is claimed by one behavior only.
-        Map<String, Long> spelt = new LinkedHashMap<>();
-        for (BehaviorType it : candidates.values()) {
-            for (String name : generated(it)) {
-                spelt.merge(it.at().importPath + " " + name, 1L, Long::sum);
-            }
-        }
-        candidates.values().removeIf(it -> generated(it).stream().anyMatch(name ->
-                it.at().names.has(name) || spelt.get(it.at().importPath + " " + name) > 1));
         boolean dropped = true;
         while (dropped) {
             dropped = candidates.values().removeIf(it -> requires.get(it.key()).stream()

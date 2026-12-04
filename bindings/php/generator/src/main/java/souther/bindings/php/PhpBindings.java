@@ -33,6 +33,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -249,12 +250,20 @@ public final class PhpBindings {
      * generator's: the behavior's, made capital. So a name PHP will not take for it, or one that is
      * one class with another the module's binding writes, leaves the behavior with no class rather
      * than refusing the binding. The behavior is still a function on {@code Behaviors}, and what
-     * requires it has no class either. What the model itself names is refused where PHP will not
-     * take it, as before; this never is.
+     * requires it has no class either: a host implements a behavior through {@code Injections} and
+     * calls one through {@code Behaviors} with no class at all. What the model itself names is
+     * refused where PHP will not take it, as before.
+     *
+     * <p>The rows a behavior a host implements is held to are read through its class and nowhere
+     * else. So where such a behavior has rows and its class cannot be named, the binding is refused,
+     * saying the name and what else has it, rather than written with the rows out of a host's reach.
+     *
+     * @throws NotBindable where the class of a behavior with rows cannot be named
      */
     private void classes() {
         Map<String, BehaviorClass> candidates = new LinkedHashMap<>();
         Map<String, List<Manifest.Required>> requires = new LinkedHashMap<>();
+        Set<String> heldToRows = new HashSet<>();
         for (Manifest.Module module : manifest.modules()) {
             String namespace = PhpNames.moduleNamespace(root, module.name());
             for (Manifest.Injection injection : module.injections()) {
@@ -263,6 +272,9 @@ public final class PhpBindings {
                             PhpNames.capitalized(injection.name()), true);
                     candidates.put(it.key(), it);
                     requires.put(it.key(), List.of());
+                    if (!injection.examples().isEmpty()) {
+                        heldToRows.add(it.key());
+                    }
                 }
             }
             Crossings crossings = in(module.name());
@@ -282,16 +294,20 @@ public final class PhpBindings {
         }
 
         // One class to PHP or to a file system is one file, whichever two claim it.
-        Map<String, Set<String>> written = new LinkedHashMap<>();
-        for (Manifest.Module module : manifest.modules()) {
-            written.put(module.name(), coreClasses(module).stream()
-                    .map(it -> PhpNames.asAFile(it.getKey())).collect(Collectors.toSet()));
+        Map<String, String> unnameable = new LinkedHashMap<>();
+        for (BehaviorClass it : candidates.values()) {
+            String why = whyItsClassCannotBeNamed(it, candidates.values());
+            if (why != null) {
+                unnameable.put(it.key(), why);
+            }
         }
-        Map<String, Long> spelt = candidates.values().stream().collect(Collectors.groupingBy(
-                it -> it.module() + "\n" + PhpNames.asAFile(it.className()), Collectors.counting()));
-        candidates.values().removeIf(it -> !PhpNames.takesAsClass(it.className())
-                || written.get(it.module()).contains(PhpNames.asAFile(it.className()))
-                || spelt.get(it.module() + "\n" + PhpNames.asAFile(it.className())) > 1);
+        for (Map.Entry<String, String> it : unnameable.entrySet()) {
+            if (heldToRows.contains(it.getKey())) {
+                throw new NotBindable(it.getValue() + "; the rows behavior `" + it.getKey()
+                        + "` is held to are read through that class and nowhere else");
+            }
+        }
+        candidates.keySet().removeAll(unnameable.keySet());
 
         // A behavior requiring one with no class has none either, and so on up what requires it.
         boolean dropped = true;
@@ -300,6 +316,36 @@ public final class PhpBindings {
                     .anyMatch(required -> !candidates.containsKey(required.key())));
         }
         behaviorClasses.putAll(candidates);
+    }
+
+    /**
+     * Why the class of {@code it} cannot be written under its name, naming what else has the name,
+     * or null where it can: a name PHP takes for no class, or one that is one class, to PHP or to a
+     * file system that does not tell case apart, with another the module's binding writes or with
+     * another behavior's of {@code all}.
+     */
+    private @Nullable String whyItsClassCannotBeNamed(BehaviorClass it,
+                                                      Collection<BehaviorClass> all) {
+        String what = "the class of behavior `" + it.key() + "`";
+        if (!PhpNames.takesAsClass(it.className())) {
+            return what + " would be `" + it.className() + "`, which PHP takes for no class's name";
+        }
+        String file = PhpNames.asAFile(it.className());
+        for (Map.Entry<String, String> core : coreClasses(modules.get(it.module()))) {
+            if (PhpNames.asAFile(core.getKey()).equals(file)) {
+                return what + ", `" + it.className() + "`, and " + core.getValue()
+                        + " are one class in namespace " + it.namespace();
+            }
+        }
+        for (BehaviorClass other : all) {
+            if (!other.key().equals(it.key()) && other.module().equals(it.module())
+                    && PhpNames.asAFile(other.className()).equals(file)) {
+                return what + ", `" + it.className() + "`, and the class of behavior `"
+                        + other.key() + "`, `" + other.className() + "`, are one class in namespace "
+                        + it.namespace();
+            }
+        }
+        return null;
     }
 
     /**

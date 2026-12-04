@@ -1230,13 +1230,28 @@ public final class RustBindings {
      * type too, since binding it hands one of each over.
      *
      * <p>The type's name is this generator's, the behavior's made capital, as the PHP binding names
-     * a behavior's class. So a name Rust will not take, or one another type of the module already
-     * is, leaves the behavior with no type rather than refusing the binding; what requires it has
-     * none either. What the model itself names is refused where Rust will not take it, as before.
+     * a behavior's class. A behavior a host has no way to implement or call has no type, and what
+     * requires it has none either.
+     *
+     * <p>A behavior that requires nothing and that nothing requires is called as a function of its
+     * module, and its type adds nothing a host cannot do with that: where its type's name is one
+     * Rust will not take, or another type of the module already is, it has no type and the binding
+     * is written. Every other behavior is implemented, bound, handed over or called through its
+     * type alone, so there the binding is refused, saying the name and what else has it, rather
+     * than written with the behavior out of a host's reach.
+     *
+     * @throws NotBindable where the type of a behavior a host reaches only through it cannot be
+     *                     named
      */
     private void behaviorTypes() {
         Map<String, BehaviorType> candidates = new LinkedHashMap<>();
         Map<String, List<Manifest.Required>> requires = new LinkedHashMap<>();
+        Set<String> required = new LinkedHashSet<>();
+        for (Manifest.Module module : manifest.modules()) {
+            for (Manifest.Construction construction : module.constructions()) {
+                construction.requires().forEach(it -> required.add(it.key()));
+            }
+        }
         for (Manifest.Module module : manifest.modules()) {
             List<String> path = RustNames.modulePath(module.name());
             for (Manifest.Injection injection : module.injections()) {
@@ -1262,21 +1277,32 @@ public final class RustBindings {
                 spelt.merge(String.join("::", it.path()) + "::" + name, 1L, Long::sum);
             }
         }
-        candidates.values().removeIf(it -> names(it).stream().anyMatch(name ->
-                !RustNames.takes(name) || RustNames.identifier(name, name).startsWith("r#")
+        candidates.values().removeIf(it -> !it.injected() && requires.get(it.key()).isEmpty()
+                && !required.contains(it.key())
+                && names(it).stream().anyMatch(name -> !aTypeName(name)
                         || moduleAt(it.path()).types.has(name)
                         || spelt.get(String.join("::", it.path()) + "::" + name) > 1));
         boolean dropped = true;
         while (dropped) {
             dropped = candidates.values().removeIf(it -> requires.get(it.key()).stream()
-                    .anyMatch(required -> !candidates.containsKey(required.key())));
+                    .anyMatch(each -> !candidates.containsKey(each.key())));
         }
         for (BehaviorType it : candidates.values()) {
+            String what = "the type of behavior `" + it.key() + "`";
             for (String name : names(it)) {
-                moduleAt(it.path()).types.claim(name, "the type of behavior `" + it.key() + "`");
+                if (!aTypeName(name)) {
+                    throw new NotBindable(what + " would be `" + name
+                            + "`, which Rust takes for no type's name");
+                }
+                moduleAt(it.path()).types.claim(name, what);
             }
         }
         behaviorTypes.putAll(candidates);
+    }
+
+    /** Whether Rust takes {@code name} for a type as it is written, with nothing before it. */
+    private static boolean aTypeName(String name) {
+        return RustNames.takes(name) && !RustNames.identifier(name, name).startsWith("r#");
     }
 
     /** The names the type of {@code it} takes in its module. */

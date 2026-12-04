@@ -400,6 +400,31 @@ class APhpBindingIsWrittenFromTheManifestTest {
     }
 
     /**
+     * The rows a behavior a host implements is held to are read through its class and nowhere else:
+     * {@code Injections} takes an implementation and holds it to nothing. So a behavior with rows
+     * whose class cannot be named refuses the binding, where one with no rows only has no class.
+     */
+    @Test
+    void aBehaviorWithRowsWhoseClassCannotBeNamedIsRefused(@TempDir Path into) {
+        assertThatThrownBy(() -> generated(into, """
+                module m exposing ( charged )
+
+                behavior print : (n: Int) -> Int
+
+                example print
+                    | "as it was handed" : (1) -> 1
+
+                behavior charged : (n: Int) -> Int
+                    depends on print
+                let charged (n, print) = print(n)
+                """))
+                .isInstanceOf(NotBindable.class)
+                .hasMessageContaining("behavior `m.print`")
+                .hasMessageContaining("`Print`")
+                .hasMessageContaining("rows");
+    }
+
+    /**
      * What a class a host implements takes is named as the model names it where PHP takes that,
      * and by its place where it does not: nothing else publishes the names, and an override is not
      * held to them, so none of them is a reason to refuse the binding.
