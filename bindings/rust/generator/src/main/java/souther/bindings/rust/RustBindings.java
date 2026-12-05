@@ -135,6 +135,11 @@ public final class RustBindings {
     private static final class RustModule {
         final Set<String> children = new LinkedHashSet<>();
         final StringBuilder items = new StringBuilder();
+        /**
+         * The types this generator names itself, each written the first time something written
+         * holds a value of it: kept apart from the items, which may be halfway through one then.
+         */
+        final StringBuilder named = new StringBuilder();
         final Claimed types;
         final Claimed values;
 
@@ -405,7 +410,7 @@ public final class RustBindings {
                                 + "`, which Rust takes for no type's name");
                     }
                     at.types.claim(name, of);
-                    at.items.append("""
+                    at.named.append("""
 
                             /// A value of `%s`: one of its members.
                             #[derive(Clone)]
@@ -496,7 +501,7 @@ public final class RustBindings {
         // Where a value the library made is called, these are what is handed over and answered.
         List<Crossing> handedOver = takes;
         Crossing answered = answers;
-        int before = at.items.length();
+        int before = at.named.length();
 
         List<String> inputs = java.util.stream.IntStream.range(0, takes.size())
                 .mapToObj(it -> "input" + it).toList();
@@ -618,7 +623,7 @@ public final class RustBindings {
                     .append(what).append(" of a host's own function\"),\n");
         }
 
-        at.items.append("""
+        at.named.append("""
 
                 /// A function of the host's own that is %s.
                 pub type %s = %s;
@@ -687,8 +692,8 @@ public final class RustBindings {
                 parameters, answers.owned(), inputs.stream().map(it -> ", " + it)
                         .collect(Collectors.joining()), callArm, name, wordArm, entry));
         // The one name the private enum has, filled into everything written above.
-        at.items.replace(before, at.items.length(),
-                at.items.substring(before).replace("@KIND@", kind));
+        at.named.replace(before, at.named.length(),
+                at.named.substring(before).replace("@KIND@", kind));
     }
 
     /**
@@ -1770,7 +1775,7 @@ public final class RustBindings {
 
     /** Everything written in the crate's modules, which what the crate root holds is asked of. */
     private String modulesWritten() {
-        return tree.values().stream().map(it -> it.items.toString()).collect(Collectors.joining());
+        return tree.values().stream().map(it -> it.items.toString() + it.named).collect(Collectors.joining());
     }
 
     private void library() throws IOException {
@@ -1965,13 +1970,13 @@ public final class RustBindings {
         StringBuilder rust = new StringBuilder(header());
         rust.append("//! Module `").append(String.join(".", path.stream()
                 .map(RustNames::fileName).toList())).append("` of the model.\n\n");
-        if (module.items.indexOf("rt::") >= 0) {
+        if (module.items.indexOf("rt::") >= 0 || module.named.indexOf("rt::") >= 0) {
             rust.append("use souther_binding_runtime as rt;\n");
         }
         for (String child : module.children) {
             rust.append("pub mod ").append(child).append(";\n");
         }
-        rust.append(module.items);
+        rust.append(module.items).append(module.named);
         List<String> file = new ArrayList<>(List.of("src"));
         path.forEach(it -> file.add(RustNames.fileName(it)));
         file.add("mod.rs");

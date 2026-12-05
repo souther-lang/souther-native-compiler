@@ -116,6 +116,11 @@ public final class GoBindings {
         final Body.Imports imports;
         final Claimed names;
         final StringBuilder items = new StringBuilder();
+        /**
+         * The types this generator names itself, each written the first time something written
+         * holds a value of it: kept apart from the items, which may be halfway through one then.
+         */
+        final StringBuilder named = new StringBuilder();
         final Map<String, Function> shims = new LinkedHashMap<>();
         /** What a host implements that the library calls back: each an exported function and what it needs declared. */
         final List<Callback> callbacks = new ArrayList<>();
@@ -423,7 +428,7 @@ public final class GoBindings {
                     + " function of the host's: the\n// function, and the run it was handed over in.\n")
                     .append("type ").append(dispatch).append(" struct {\n\torigin *").append(lib)
                     .append(".Run\n\tfn     ").append(signed).append("\n}\n");
-            at.items.append(out);
+            at.named.append(out);
             hostCallback(at, GoNames.hostSymbol('f', importPath, module.name(), name),
                     "dispatch" + name,
                     dispatch, "fn", making.implementation(), making.implement(), true,
@@ -431,7 +436,7 @@ public final class GoBindings {
         } else {
             out.append("\tpanic(\"the library offers no way to make ").append(what)
                     .append(" of a host's own function\")\n}\n");
-            at.items.append(out);
+            at.named.append(out);
         }
     }
 
@@ -609,7 +614,7 @@ public final class GoBindings {
                     .append(" struct {\n\tValue ").append(member.whole().type(at.imports))
                     .append("\n}\n\n").append(noBody(variant, marker));
         }
-        at.items.append(out);
+        at.named.append(out);
     }
 
     private Crossing.@Nullable Whole handle(String module, String name) {
@@ -1554,7 +1559,7 @@ public final class GoBindings {
         if (!imports.isEmpty()) {
             go.append(imports);
         }
-        go.append(at.items);
+        go.append(at.items).append(at.named);
         List<String> file = new ArrayList<>(at.path);
         file.add("module.go");
         file(file, go.toString());

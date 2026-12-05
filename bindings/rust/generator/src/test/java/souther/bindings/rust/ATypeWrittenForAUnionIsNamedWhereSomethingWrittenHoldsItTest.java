@@ -70,6 +70,34 @@ class ATypeWrittenForAUnionIsNamedWhereSomethingWrittenHoldsItTest {
     }
 
     /**
+     * A union first held by what is written inside a block, the call of a behavior bound to what
+     * it requires, has its enum written as an item of the module all the same.
+     */
+    @Test
+    void theEnumIsAnItemOfTheModuleWhereverItsFirstHolderIsWritten(@TempDir Path into)
+            throws Exception {
+        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), """
+                module m exposing ( Owed, Settled, charge )
+
+                data Owed = Int
+                data Settled
+
+                behavior rate : (paid: Int) -> Int
+
+                behavior charge : (paid: Int) -> Owed | Settled
+                    depends on rate
+                let charge (paid, rate) = if rate(paid) > 0 then Settled else Owed(paid)
+                """);
+
+        String written = written(RustHost.generated(library, into.resolve("binding"), "m-binding"));
+
+        String before = written.substring(0, written.indexOf("pub enum OwedOrSettled"));
+        assertThat(before.chars().filter(it -> it == '{').count())
+                .as("the blocks open where the enum is written")
+                .isEqualTo(before.chars().filter(it -> it == '}').count());
+    }
+
+    /**
      * Which case a value of a sum is, is told through a variant for each case and nothing else: a
      * case whose variant is the one a case the model keeps is told as refuses the binding.
      */
