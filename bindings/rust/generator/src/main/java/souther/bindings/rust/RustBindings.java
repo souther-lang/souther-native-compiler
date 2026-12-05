@@ -1233,7 +1233,9 @@ public final class RustBindings {
      * a behavior's class. A behavior a host has no way to implement or call has no type, and what
      * requires it has none either.
      *
-     * <p>A behavior that requires nothing and that nothing requires is called as a function of its
+     * <p>What is required is asked of the behaviors that have a type so far, not of the manifest: a
+     * behavior out of a host's reach requires nothing a host has to hand over. A behavior that
+     * requires nothing and that none of those requires is called as a function of its
      * module, and its type adds nothing a host cannot do with that: where its type's name is one
      * Rust will not take, or another type of the module already is, it has no type and the binding
      * is written. Every other behavior is implemented, bound, handed over or called through its
@@ -1246,12 +1248,6 @@ public final class RustBindings {
     private void behaviorTypes() {
         Map<String, BehaviorType> candidates = new LinkedHashMap<>();
         Map<String, List<Manifest.Required>> requires = new LinkedHashMap<>();
-        Set<String> required = new LinkedHashSet<>();
-        for (Manifest.Module module : manifest.modules()) {
-            for (Manifest.Construction construction : module.constructions()) {
-                construction.requires().forEach(it -> required.add(it.key()));
-            }
-        }
         for (Manifest.Module module : manifest.modules()) {
             List<String> path = RustNames.modulePath(module.name());
             for (Manifest.Injection injection : module.injections()) {
@@ -1271,22 +1267,25 @@ public final class RustBindings {
                 }
             }
         }
-        Map<String, Long> spelt = new LinkedHashMap<>();
-        for (BehaviorType it : candidates.values()) {
-            for (String name : names(it)) {
-                spelt.merge(String.join("::", it.path()) + "::" + name, 1L, Long::sum);
-            }
-        }
-        candidates.values().removeIf(it -> !it.injected() && requires.get(it.key()).isEmpty()
-                && !required.contains(it.key())
-                && names(it).stream().anyMatch(name -> !aTypeName(name)
-                        || moduleAt(it.path()).types.has(name)
-                        || spelt.get(String.join("::", it.path()) + "::" + name) > 1));
         boolean dropped = true;
         while (dropped) {
             dropped = candidates.values().removeIf(it -> requires.get(it.key()).stream()
                     .anyMatch(each -> !candidates.containsKey(each.key())));
         }
+        Set<String> required = new LinkedHashSet<>();
+        Map<String, Long> spelt = new LinkedHashMap<>();
+        for (BehaviorType it : candidates.values()) {
+            requires.get(it.key()).forEach(each -> required.add(each.key()));
+            for (String name : names(it)) {
+                spelt.merge(String.join("::", it.path()) + "::" + name, 1L, Long::sum);
+            }
+        }
+        // Nothing requires what is left out here, so nothing else goes with it.
+        candidates.values().removeIf(it -> !it.injected() && requires.get(it.key()).isEmpty()
+                && !required.contains(it.key())
+                && names(it).stream().anyMatch(name -> !aTypeName(name)
+                        || moduleAt(it.path()).types.has(name)
+                        || spelt.get(String.join("::", it.path()) + "::" + name) > 1));
         for (BehaviorType it : candidates.values()) {
             String what = "the type of behavior `" + it.key() + "`";
             for (String name : names(it)) {

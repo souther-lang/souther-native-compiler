@@ -1042,22 +1042,18 @@ public final class GoBindings {
      * required, whose every requirement has a type too, since binding it hands one of each over.
      *
      * <p>A behavior a host has no way to implement or call has no type, and what requires it has
-     * none either. The names are this generator's, the behavior's with a suffix, and a behavior
-     * written as a type is implemented, bound and called through that type alone: so a name another
-     * of the package already is refuses the binding, saying both, rather than writing it with the
-     * behavior out of a host's reach.
+     * none either. What is required is asked of the behaviors left after that, so one that only a
+     * behavior out of a host's reach requires is called as a function and has no type to name. The
+     * names are this generator's, the behavior's with a suffix, and a behavior written as a type is
+     * implemented, bound and called through that type alone: so a name another of the package
+     * already is refuses the binding, saying both, rather than writing it with the behavior out of
+     * a host's reach.
      *
      * @throws NotBindable where a name written for a behavior is another's in its package
      */
     private void behaviorTypes() {
         Map<String, BehaviorType> candidates = new LinkedHashMap<>();
         Map<String, List<Manifest.Required>> requires = new LinkedHashMap<>();
-        java.util.Set<String> required = new java.util.HashSet<>();
-        for (Manifest.Module module : manifest.modules()) {
-            for (Manifest.Construction construction : module.constructions()) {
-                construction.requires().forEach(it -> required.add(it.key()));
-            }
-        }
         for (Manifest.Module module : manifest.modules()) {
             GoModule at = modules.get(module.name());
             for (Manifest.Injection injection : module.injections()) {
@@ -1072,8 +1068,7 @@ public final class GoBindings {
             }
             for (Manifest.Behavior behavior : module.behaviors()) {
                 String key = module.name() + "." + behavior.name();
-                if (callable(module, behavior)
-                        && (!requiresOf(key).isEmpty() || required.contains(key))) {
+                if (callable(module, behavior)) {
                     String name = GoNames.exported(behavior.name(), "behavior `" + key + "`");
                     BehaviorType it = new BehaviorType(module.name(), behavior.name(), at, name,
                             name + "Bound", false);
@@ -1087,6 +1082,12 @@ public final class GoBindings {
             dropped = candidates.values().removeIf(it -> requires.get(it.key()).stream()
                     .anyMatch(each -> !candidates.containsKey(each.key())));
         }
+        Set<String> required = new LinkedHashSet<>();
+        for (BehaviorType it : candidates.values()) {
+            requires.get(it.key()).forEach(each -> required.add(each.key()));
+        }
+        candidates.values().removeIf(it -> !it.injected() && requires.get(it.key()).isEmpty()
+                && !required.contains(it.key()));
         for (BehaviorType it : candidates.values()) {
             for (String name : generated(it)) {
                 it.at().names.claim(name, "what is written for behavior `" + it.key() + "`");
