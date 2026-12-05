@@ -92,8 +92,8 @@ class TheLauncherWritesTheBindingsItFindsTest {
 
         assertThat(ran.ended()).as(ran.said()).isZero();
         assertThat(into.resolve("native").resolve("souther.json")).exists();
-        assertThat(into.resolve("php").resolve("Shop").resolve("Lines").resolve("Behaviors.php"))
-                .exists();
+        assertThat(into.resolve("php").resolve("Shop").resolve("Lines").resolve("Behavior")
+                .resolve("Total.php")).exists();
         assertThat(ran.printed()).contains("from 2 sources").contains("with the PHP generator");
     }
 

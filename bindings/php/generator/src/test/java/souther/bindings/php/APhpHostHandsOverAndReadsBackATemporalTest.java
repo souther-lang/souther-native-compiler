@@ -63,10 +63,8 @@ class APhpHostHandsOverAndReadsBackATemporalTest {
             require $argv[2] . '/autoload.php';
 
             use Acme\\Calendar\\Binding;
-            use Acme\\Calendar\\Cal\\Behaviors;
-            use Acme\\Calendar\\Cal\\Booking;
-            use Acme\\Calendar\\Cal\\Due;
-            use Acme\\Calendar\\Cal\\Injections;
+            use Acme\\Calendar\\Cal\\Behavior;
+            use Acme\\Calendar\\Cal\\Data\\Declared;
             use Acme\\Calendar\\Cal\\Missing;
             use Souther\\Runtime\\Date;
             use Souther\\Runtime\\DateTime;
@@ -77,39 +75,39 @@ class APhpHostHandsOverAndReadsBackATemporalTest {
 
             $binding->run(function (): void {
                 $leap = new Date(2024, 2, 28);
-                echo "shifted: ", Behaviors::shifted($leap, 1), "\\n";
-                echo "shifted back: ", Behaviors::shifted(new Date(1, 1, 1), -1), "\\n";
+                echo "shifted: ", Behavior\\Shifted::call($leap, 1), "\\n";
+                echo "shifted back: ", Behavior\\Shifted::call(new Date(1, 1, 1), -1), "\\n";
                 foreach ([[2023, 2, 29], [2024, 2, 29]] as [$y, $m, $d]) {
-                    $parsed = Behaviors::parsed($y, $m, $d);
+                    $parsed = Behavior\\Parsed::call($y, $m, $d);
                     echo "parsed: ", $parsed instanceof Missing ? 'missing' : $parsed, "\\n";
                 }
                 $at = new DateTime($leap, new Time(9, 30, 15));
-                echo "clock: ", Behaviors::clockOf($at), "\\n";
+                echo "clock: ", Behavior\\ClockOf::call($at), "\\n";
                 $early = new Instant(-1, 500_000_000);
                 $late = new Instant(1_700_000_000, 123_000);
-                echo "later: ", var_export(Behaviors::later($early, $late), true), " ",
-                    var_export(Behaviors::later($late, $early), true), "\\n";
-                echo "seen: ", Behaviors::seen($late), "\\n";
-                $booking = Booking::of($leap, new Time(7, 5), $at, $early)->getOrThrow();
+                echo "later: ", var_export(Behavior\\Later::call($early, $late), true), " ",
+                    var_export(Behavior\\Later::call($late, $early), true), "\\n";
+                echo "seen: ", Behavior\\Seen::call($late), "\\n";
+                $booking = Declared\\Booking::new($leap, new Time(7, 5), $at, $early)->getOrThrow();
                 echo "booking: ", $booking->day(), " ", $booking->start(), " ", $booking->at(), " ",
                     $booking->seen()->nano, "\\n";
-                echo "encoded: ", $booking->encode(), "\\n";
-                echo "decoded: ", Booking::decode($booking->encode())->getOrThrow()->at(), "\\n";
-                echo "days: ", implode(' ', Behaviors::days(
+                echo "encoded: ", Declared\\Booking::encode($booking), "\\n";
+                echo "decoded: ", Declared\\Booking::decode(Declared\\Booking::encode($booking))->getOrThrow()->at(), "\\n";
+                echo "days: ", implode(' ', Behavior\\Days::call(
                     [$leap, new Date(-5, 1, 1), new Date(10000, 12, 31)])), "\\n";
-                $none = Due::of(null)->getOrThrow();
-                $some = Due::of($leap)->getOrThrow();
+                $none = Declared\\Due::new(null)->getOrThrow();
+                $some = Declared\\Due::new($leap)->getOrThrow();
                 echo "due: ", var_export($none->on(), true), " ", $some->on(), "\\n";
-                echo "years: ", Behaviors::shifted(new Date(-999_999_999, 1, 1), 0), " ",
-                    Behaviors::shifted(new Date(999_999_999, 12, 31), 0), "\\n";
-                echo "moments: ", Behaviors::seen(new Instant(-31_557_014_167_219_200)), " ",
-                    Behaviors::seen(new Instant(31_556_889_864_403_199, 999_999_999)), "\\n";
-                echo "fractions: ", Behaviors::seen(new Instant(0, 100_000_000)), " ",
-                    Behaviors::seen(new Instant(0, 1_000)), " ", Behaviors::seen(new Instant(0, 1)), "\\n";
+                echo "years: ", Behavior\\Shifted::call(new Date(-999_999_999, 1, 1), 0), " ",
+                    Behavior\\Shifted::call(new Date(999_999_999, 12, 31), 0), "\\n";
+                echo "moments: ", Behavior\\Seen::call(new Instant(-31_557_014_167_219_200)), " ",
+                    Behavior\\Seen::call(new Instant(31_556_889_864_403_199, 999_999_999)), "\\n";
+                echo "fractions: ", Behavior\\Seen::call(new Instant(0, 100_000_000)), " ",
+                    Behavior\\Seen::call(new Instant(0, 1_000)), " ", Behavior\\Seen::call(new Instant(0, 1)), "\\n";
             });
 
-            $deadlines = Injections::of(deadlineFor: fn (Date $day): Date => new Date($day->year, $day->month, 28));
-            echo "remind: ", $binding->run(fn (): Date => Behaviors::remind(new Date(2024, 2, 3)), $deadlines), "\\n";
+            $deadlines = Behavior\\DeadlineFor::implement(fn (Date $day): Date => new Date($day->year, $day->month, 28));
+            echo "remind: ", $binding->run(fn (): Date => Behavior\\Remind::call(new Date(2024, 2, 3)), $deadlines), "\\n";
 
             echo "of: ", Date::of(new \\DateTimeImmutable('2024-02-29 23:30', new \\DateTimeZone('Asia/Tokyo'))), " ",
                 Instant::of(new \\DateTimeImmutable('1970-01-01T00:00:01.5Z')), " ",

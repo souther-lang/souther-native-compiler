@@ -78,10 +78,8 @@ class APhpHostHandsOverAndReadsBackAListTest {
             require $argv[2] . '/autoload.php';
 
             use Acme\\Carts\\Binding;
-            use Acme\\Carts\\Cart\\Behaviors;
-            use Acme\\Carts\\Cart\\Grid;
-            use Acme\\Carts\\Cart\\Injections;
-            use Acme\\Carts\\Cart\\Notes;
+            use Acme\\Carts\\Cart\\Behavior;
+            use Acme\\Carts\\Cart\\Data\\Declared;
             use Acme\\Carts\\Cart\\Order;
             use Acme\\Carts\\Cart\\OrderLine;
             use Acme\\Carts\\Cart\\PricedCart;
@@ -107,73 +105,74 @@ class APhpHostHandsOverAndReadsBackAListTest {
             $binding = Binding::load($argv[3]);
 
             $binding->run(function (): void {
-                $apple = OrderLine::of('apple', 2, 150)->getOrThrow();
-                $pear = OrderLine::of('pear', 3, 90)->getOrThrow();
-                $order = Order::of([$apple, $pear])->getOrThrow();
+                $apple = Declared\\OrderLine::new('apple', 2, 150)->getOrThrow();
+                $pear = Declared\\OrderLine::new('pear', 3, 90)->getOrThrow();
+                $order = Declared\\Order::new([$apple, $pear])->getOrThrow();
                 $lines = $order->lines();
                 echo "lines: ", said($lines), ", a list ", var_export(array_is_list($lines), true), "\\n";
-                echo "total: ", Behaviors::totalOf($order), "\\n";
-                echo "echoed: ", said(Behaviors::echoed([$pear, $apple, $pear])), "\\n";
-                echo "written: ", $order->encode(), "\\n";
-                echo "read: ", said(Order::decode($order->encode())->getOrThrow()->lines()), "\\n";
+                echo "total: ", Behavior\\TotalOf::call($order), "\\n";
+                echo "echoed: ", said(Behavior\\Echoed::call([$pear, $apple, $pear])), "\\n";
+                echo "written: ", Declared\\Order::encode($order), "\\n";
+                echo "read: ", said(Declared\\Order::decode(Declared\\Order::encode($order))->getOrThrow()->lines()), "\\n";
 
-                $empty = Order::of([])->getOrThrow();
+                $empty = Declared\\Order::new([])->getOrThrow();
                 echo "empty: ", var_export($empty->lines(), true), ", total ",
-                    Behaviors::totalOf($empty), ", priced ", issues(PricedCart::of([], 0)),
+                    Behavior\\TotalOf::call($empty), ", priced ", issues(Declared\\PricedCart::new([], 0)),
                     "\\n";
 
-                $notes = Notes::of([null, 'gift wrap', null])->getOrThrow();
-                echo "notes: ", var_export($notes->said(), true), " ", $notes->encode(), "\\n";
-                $grid = Grid::of([[1, 2], [], [3]])->getOrThrow();
+                $notes = Declared\\Notes::new([null, 'gift wrap', null])->getOrThrow();
+                echo "notes: ", var_export($notes->said(), true), " ", Declared\\Notes::encode($notes), "\\n";
+                $grid = Declared\\Grid::new([[1, 2], [], [3]])->getOrThrow();
                 echo "grid: ", json_encode($grid->rows()), "\\n";
 
                 try {
-                    Order::of([$apple, 'pear']);
+                    Declared\\Order::new([$apple, 'pear']);
                 } catch (TypeError $refused) {
                     echo "not a line: ", $refused::class, "\\n";
                 }
                 try {
-                    Order::of([1 => $apple]);
+                    Declared\\Order::new([1 => $apple]);
                 } catch (InvalidArgumentException $refused) {
                     echo "not a list: ", $refused->getMessage(), "\\n";
                 }
             });
 
             // The host prices the cart, and the library reads the lines of what it answered.
-            $pricing = Injections::of(
-                priceCart: fn (Order $order): PricedCart => PricedCart::of(
-                    array_map(fn (OrderLine $it): OrderLine => OrderLine::of($it->sku(),
+            $pricing = Behavior\\PriceCart::implement(
+                fn (Order $order): PricedCart => Declared\\PricedCart::new(
+                    array_map(fn (OrderLine $it): OrderLine => Declared\\OrderLine::new($it->sku(),
                         $it->quantity() * 2, $it->unitPrice())->getOrThrow(), $order->lines()),
-                    7)->getOrThrow(),
-                countNotes: fn (array $lines): int => count($lines) * 10 + strlen(said($lines)));
-            echo "checkout: ", $binding->run(fn (): int => Behaviors::checkout(
-                Order::of([OrderLine::of('apple', 1, 150)->getOrThrow()])->getOrThrow()),
-                $pricing), "\\n";
-            echo "noted: ", $binding->run(fn (): int => Behaviors::noted(
-                Order::of([OrderLine::of('fig', 1, 1)->getOrThrow()])->getOrThrow()),
-                $pricing), "\\n";
+                    7)->getOrThrow());
+            $counting = Behavior\\CountNotes::implement(
+                fn (array $lines): int => count($lines) * 10 + strlen(said($lines)));
+            echo "checkout: ", $binding->run(fn (): int => Behavior\\Checkout::call(
+                Declared\\Order::new([Declared\\OrderLine::new('apple', 1, 150)->getOrThrow()])->getOrThrow()),
+                $pricing, $counting), "\\n";
+            echo "noted: ", $binding->run(fn (): int => Behavior\\Noted::call(
+                Declared\\Order::new([Declared\\OrderLine::new('fig', 1, 1)->getOrThrow()])->getOrThrow()),
+                $pricing, $counting), "\\n";
 
             // An empty cart priced by the host is not a priced cart, and the host is told so.
-            echo "unpriced: ", $binding->run(fn (): string => issues(PricedCart::of([], 0))), "\\n";
+            echo "unpriced: ", $binding->run(fn (): string => issues(Declared\\PricedCart::new([], 0))), "\\n";
 
             // A value of an outer run outlives a list of an inner one, and goes in it.
             echo "outer line: ", $binding->run(function () use ($binding): int {
-                $apple = OrderLine::of('apple', 1, 150)->getOrThrow();
+                $apple = Declared\\OrderLine::new('apple', 1, 150)->getOrThrow();
                 return $binding->run(fn (): int =>
-                    Behaviors::totalOf(Order::of([$apple, $apple])->getOrThrow()));
+                    Behavior\\TotalOf::call(Declared\\Order::new([$apple, $apple])->getOrThrow()));
             }), "\\n";
 
-            $kept = $binding->run(fn (): OrderLine => OrderLine::of('apple', 1, 150)->getOrThrow());
+            $kept = $binding->run(fn (): OrderLine => Declared\\OrderLine::new('apple', 1, 150)->getOrThrow());
             try {
-                $binding->run(fn () => Order::of([$kept]));
+                $binding->run(fn () => Declared\\Order::new([$kept]));
             } catch (Expired $expired) {
                 echo "expired line: ", $expired->getMessage(), "\\n";
             }
             $again = Binding::load($argv[4]);
             try {
                 $binding->run(function () use ($again) {
-                    $line = OrderLine::of('apple', 1, 150)->getOrThrow();
-                    return $again->run(fn () => Order::of([$line]));
+                    $line = Declared\\OrderLine::new('apple', 1, 150)->getOrThrow();
+                    return $again->run(fn () => Declared\\Order::new([$line]));
                 });
             } catch (ForeignHandle $foreign) {
                 echo "foreign line: ", $foreign->getMessage(), "\\n";
@@ -233,19 +232,23 @@ class APhpHostHandsOverAndReadsBackAListTest {
                 into.resolve("php"), "Acme\\Carts");
         Path cart = binding.root().resolve("Cart");
 
-        assertThat(Files.readString(cart.resolve("Order.php")))
+        Path declared = cart.resolve("Data").resolve("Declared");
+        Path behavior = cart.resolve("Behavior");
+
+        assertThat(Files.readString(declared.resolve("Order.php")))
                 .contains("@param list<\\Acme\\Carts\\Cart\\OrderLine> $lines")
-                .contains("public static function of(array $lines)")
+                .contains("public static function new(array $lines)");
+        assertThat(Files.readString(cart.resolve("Order.php")))
                 .contains("@return list<\\Acme\\Carts\\Cart\\OrderLine>")
                 .contains("public function lines(): array");
         assertThat(Files.readString(cart.resolve("Notes.php")))
                 .contains("@return list<?string>");
         assertThat(Files.readString(cart.resolve("Grid.php")))
                 .contains("@return list<list<int>>");
-        assertThat(Files.readString(cart.resolve("Behaviors.php")))
+        assertThat(Files.readString(behavior.resolve("Echoed.php")))
                 .contains("@param list<\\Acme\\Carts\\Cart\\OrderLine> $lines")
                 .contains("@return list<\\Acme\\Carts\\Cart\\OrderLine>");
-        assertThat(Files.readString(cart.resolve("Injections.php")))
+        assertThat(Files.readString(behavior.resolve("CountNotes.php")))
                 .contains("callable(list<\\Acme\\Carts\\Cart\\OrderLine>): int");
     }
 }

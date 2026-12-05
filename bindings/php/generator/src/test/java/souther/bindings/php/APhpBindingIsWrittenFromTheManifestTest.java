@@ -52,8 +52,20 @@ class APhpBindingIsWrittenFromTheManifestTest {
         return LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
     }
 
-    private static String behaviors(Generated generated) throws Exception {
-        return Files.readString(generated.root().resolve("M").resolve("Behaviors.php"));
+    /** The class of what is generated for the behavior of module {@code m} whose class is {@code name}. */
+    private static String behavior(Generated generated, String name) throws Exception {
+        return Files.readString(behaviorFile(generated.root(), name));
+    }
+
+    /** Where the class {@code name} of a behavior of module {@code m} is written under {@code root}. */
+    private static Path behaviorFile(Path root, String name) {
+        return root.resolve("M").resolve("Behavior").resolve(name + ".php");
+    }
+
+    private static void everyFileIsPhp(Generated generated) throws Exception {
+        assertThat(Php.compiles(generated.files().stream()
+                .filter(file -> file.toString().endsWith(".php")).toList()))
+                .allSatisfy((file, compiles) -> assertThat(compiles).as("%s", file).isTrue());
     }
 
     @Test
@@ -77,15 +89,16 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 let amount = Box(true)
                 """);
 
-        assertThat(Php.compiles(generated.files().stream()
-                .filter(file -> file.toString().endsWith(".php")).toList()))
-                .allSatisfy((file, compiles) -> assertThat(compiles).as("%s", file).isTrue());
+        everyFileIsPhp(generated);
         assertThat(generated.files()).extracting(it -> generated.root().relativize(it).toString())
                 .contains("Binding.php", "autoload.php", "souther.ffi.h", "M/Found.php",
-                        "M/Missing.php", "M/Lookup.php", "M/LookupCodec.php", "M/Box.php",
-                        "M/Behaviors.php", "M/Values.php", "M/Injections.php")
+                        "M/Missing.php", "M/Lookup.php", "M/Box.php",
+                        "M/Data/Declared/Found.php", "M/Data/Declared/Lookup.php",
+                        "M/Data/Declared/Box.php", "M/Data/Values.php",
+                        "M/Behavior/Find.php", "M/Behavior/Open.php", "M/Behavior/PriceOf.php",
+                        "M/Behavior/PriceOf/Behavior.php", "M/Behavior/PriceOf/Implementation.php")
                 // Every case of Lookup has a class, and the library says which a value is.
-                .doesNotContain("M/LookupValue.php");
+                .doesNotContain("M/Data/Declared/Lookup/Kept.php");
     }
 
     /**
@@ -107,7 +120,8 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 .get("type").get("of"))
                 .set(0, JSON.readTree("{\"kind\":\"primitive\",\"name\":\"Decimal\"}")));
 
-        assertThat(Files.readString(into.resolve("php").resolve("M").resolve("Values.php")))
+        assertThat(Files.readString(into.resolve("php").resolve("M").resolve("Data")
+                .resolve("Values.php")))
                 .contains("function other(").doesNotContain("function pair(");
     }
 
@@ -139,13 +153,14 @@ class APhpBindingIsWrittenFromTheManifestTest {
         LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
         Path written = into.resolve("php");
 
-        assertThat(written.resolve("M").resolve("Twice.php")).exists();
-        String behaviors = Files.readString(written.resolve("M").resolve("Behaviors.php"));
-        assertThat(behaviors).contains("function twice(",
-                "function shifted(\\Souther\\Runtime\\Date $day, int $n): \\Souther\\Runtime\\Date",
-                "function clockOf(\\Souther\\Runtime\\DateTime $at): \\Souther\\Runtime\\Time",
-                "function seen(\\Souther\\Runtime\\Instant $at): int");
-        assertThat(Files.readString(written.resolve("M").resolve("Values.php")))
+        assertThat(Files.readString(behaviorFile(written, "Twice"))).contains("function call(");
+        assertThat(Files.readString(behaviorFile(written, "Shifted"))).contains(
+                "function call(\\Souther\\Runtime\\Date $day, int $n): \\Souther\\Runtime\\Date");
+        assertThat(Files.readString(behaviorFile(written, "ClockOf"))).contains(
+                "function call(\\Souther\\Runtime\\DateTime $at): \\Souther\\Runtime\\Time");
+        assertThat(Files.readString(behaviorFile(written, "Seen"))).contains(
+                "function call(\\Souther\\Runtime\\Instant $at): int");
+        assertThat(Files.readString(written.resolve("M").resolve("Data").resolve("Values.php")))
                 .contains("function moment(): \\Souther\\Runtime\\Instant");
     }
 
@@ -178,19 +193,21 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 behavior kept : (n: Int) -> Int
                 let kept (n) = n + 1
                 """)), into.resolve("native"));
-        Path behaviors = into.resolve("php").resolve("M").resolve("Behaviors.php");
+        Path php = into.resolve("php");
 
         // A `Decimal` said to cross as an `INT`, which the function takes as it says.
         generatedAfter(into, library, "m", module -> ((ObjectNode) behaviorNamed(module, "twice")
                 .get("parameters").get("named").get(0))
                 .set("type", JSON.readTree("{\"kind\":\"primitive\",\"name\":\"Decimal\"}")));
-        assertThat(Files.readString(behaviors)).contains("function kept(").doesNotContain("function twice(");
+        assertThat(behaviorFile(php, "Kept")).exists();
+        assertThat(behaviorFile(php, "Twice")).doesNotExist();
 
         // A value of a declared type said to cross as an `INT`.
         generatedAfter(into, library, "m", module -> ((ObjectNode) behaviorNamed(module, "twice")
                 .get("parameters").get("named").get(0))
                 .set("type", JSON.readTree("{\"kind\":\"declared\",\"module\":\"m\",\"name\":\"Box\"}")));
-        assertThat(Files.readString(behaviors)).contains("function kept(").doesNotContain("function twice(");
+        assertThat(behaviorFile(php, "Kept")).exists();
+        assertThat(behaviorFile(php, "Twice")).doesNotExist();
 
         // A union a behavior answers said to cross as an `INT`, the function writing one.
         generatedAfter(into, library, "m", module -> {
@@ -199,7 +216,8 @@ class APhpBindingIsWrittenFromTheManifestTest {
             ArrayNode takes = (ArrayNode) call.get("function").get("takes");
             takes.set(takes.size() - 1, JSON.readTree("{\"room\":\"int\"}"));
         });
-        assertThat(Files.readString(behaviors)).contains("function kept(").doesNotContain("function find(");
+        assertThat(behaviorFile(php, "Kept")).exists();
+        assertThat(behaviorFile(php, "Find")).doesNotExist();
 
         // The `Int` a union carries said to be made and read as a `STRING`.
         generatedWholeAfter(into, library, manifest -> {
@@ -212,8 +230,9 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 }
             }
         });
-        assertThat(Files.readString(behaviors)).contains("function kept(", "function find(")
-                .doesNotContain("function quantityOf(");
+        assertThat(behaviorFile(php, "Kept")).exists();
+        assertThat(behaviorFile(php, "Find")).exists();
+        assertThat(behaviorFile(php, "QuantityOf")).doesNotExist();
     }
 
     /** The behavior named {@code name} of {@code module}. */
@@ -258,8 +277,8 @@ class APhpBindingIsWrittenFromTheManifestTest {
             }
         });
 
-        assertThat(Files.readString(into.resolve("php").resolve("M").resolve("Behaviors.php")))
-                .contains("function twice(").doesNotContain("half");
+        assertThat(behaviorFile(into.resolve("php"), "Twice")).exists();
+        assertThat(behaviorFile(into.resolve("php"), "Half")).doesNotExist();
     }
 
     /**
@@ -279,17 +298,19 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 behavior find : (id: Int) -> Found | Missing
                 let find (id) = if id > 0 then Found { id = id } else Missing
                 """);
-        String written = behaviors(generated);
+        String written = behavior(generated, "Find");
 
         assertThat(written).contains(
-                "find(int $id):"
+                "call(int $id):"
                         + " \\Acme\\Billing\\M\\Found|\\Acme\\Billing\\M\\Missing",
                 "$session->ffi()->souther" + ManifestReader.ABI + "_m_m_b_find_answer_case($answer)",
                 "0 => new \\Acme\\Billing\\M\\Found($session->held($answer))",
                 "1 => new \\Acme\\Billing\\M\\Missing($session->held($answer))");
         assertThat(generated.files()).extracting(it -> generated.root().relativize(it).toString())
                 .containsExactlyInAnyOrder("Binding.php", "autoload.php",
-                        "souther.ffi.h", "M/Found.php", "M/Missing.php", "M/Behaviors.php", "M/Find.php");
+                        "souther.ffi.h", "M/Found.php", "M/Missing.php",
+                        "M/Data/Declared/Found.php", "M/Data/Declared/Missing.php",
+                        "M/Behavior/Find.php");
     }
 
     /**
@@ -308,35 +329,23 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 behavior lookUp : (id: Int) -> Found | Missing
                 """);
 
-        assertThat(Files.readString(generated.root().resolve("M").resolve("Injections.php")))
-                .contains("@param (callable(int):"
-                        + " \\Acme\\Billing\\M\\Found|\\Acme\\Billing\\M\\Missing)|null $lookUp");
+        assertThat(behavior(generated, "LookUp"))
+                .contains("@param callable(int):"
+                        + " \\Acme\\Billing\\M\\Found|\\Acme\\Billing\\M\\Missing $implementation");
         assertThat(Files.readString(generated.root().resolve("Binding.php"))).contains(
                 "($answer instanceof \\Acme\\Billing\\M\\Found"
                         + " || $answer instanceof \\Acme\\Billing\\M\\Missing)",
-                "$answer->nativeHandle()->borrow($session)");
-    }
-
-    @Test
-    void aTypeNamedAsAClassTheBindingWritesIsRefused(@TempDir Path into) {
-        assertThatThrownBy(() -> generated(into, """
-                module m exposing ( Behaviors )
-
-                data Behaviors = Int
-                """))
-                .isInstanceOf(NotBindable.class)
-                .hasMessageContaining("type `m.Behaviors`");
+                "$answer->_nativeHandle()->borrow($session)");
     }
 
     /**
-     * A behavior's class is what this generator adds beside the model's surface, under a name of
-     * its own making: where PHP will not take that name, or it is one class with another the
-     * module's binding writes (to PHP, or to a file system that does not tell case apart), the
-     * behavior has no class and the binding is written all the same. What requires it has none
-     * either. The model's own surface is what it was.
+     * A behavior named as a word PHP reserves has its class after an underscore, which begins no
+     * name of a model's, and what requires it is bound to that class. A behavior named as the
+     * words this generator writes under is a class among the behaviors' like any other, and the
+     * type of that name is the model's own class.
      */
     @Test
-    void aBehaviorWhoseClassCannotBeNamedHasNoneAndTheBindingStands(@TempDir Path into)
+    void aBehaviorNamedAsAWordPhpReservesHasItsClassAfterAnUnderscore(@TempDir Path into)
             throws Exception {
         Generated generated = generated(into, """
                 module m exposing ( Found, Missing, Lookup, clone, behaviors, lookupCodec, charged,
@@ -357,6 +366,9 @@ class APhpBindingIsWrittenFromTheManifestTest {
 
                 behavior print : (n: Int) -> Int
 
+                example print
+                    | "as it was handed" : (1) -> 1
+
                 behavior charged : (n: Int) -> Int
                     depends on print
                 let charged (n, print) = print(n)
@@ -366,114 +378,29 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 """);
 
         assertThat(generated.files()).extracting(it -> generated.root().relativize(it).toString())
-                .contains("M/Twice.php", "M/LookupCodec.php", "M/Behaviors.php", "M/Injections.php")
-                .doesNotContain("M/Clone.php", "M/Print.php", "M/Charged.php");
-        assertThat(behaviors(generated)).contains("function clone(", "function behaviors(",
-                "function lookupCodec(", "function charged(");
-        assertThat(Files.readString(generated.root().resolve("M").resolve("LookupCodec.php")))
-                .contains("final class LookupCodec");
-        assertThat(Php.compiles(generated.files().stream()
-                .filter(file -> file.toString().endsWith(".php")).toList()))
-                .allSatisfy((file, compiles) -> assertThat(compiles).as("%s", file).isTrue());
+                .contains("M/Behavior/Twice.php", "M/Behavior/_Clone.php",
+                        "M/Behavior/Behaviors.php", "M/Behavior/LookupCodec.php",
+                        "M/Behavior/_Print.php", "M/Behavior/_Print/Behavior.php",
+                        "M/Behavior/_Print/Implementation.php", "M/Behavior/Charged.php",
+                        "M/Behavior/Charged/Bound.php", "M/Data/Declared/Lookup.php");
+        assertThat(behavior(generated, "_Clone")).contains("final class _Clone", "function call(");
+        assertThat(behavior(generated, "Charged")).contains(
+                "function bind(\\Acme\\Billing\\M\\Behavior\\_Print\\Behavior $print):"
+                        + " \\Acme\\Billing\\M\\Behavior\\Charged\\Bound");
+        assertThat(Files.readString(generated.root().resolve("M").resolve("Behavior")
+                .resolve("_Print").resolve("Behavior.php")))
+                .contains("function examples(", "'as it was handed'");
+        everyFileIsPhp(generated);
     }
 
     /**
-     * Two behaviors whose classes differ only in case are one file where case is not told apart,
-     * and neither has a class, rather than whichever was written first. A host implements one and
-     * calls the other, so nothing else the binding writes names both.
+     * Two behaviors whose classes differ only in case are one class to PHP and one file where case
+     * is not told apart, whether a host implements one of them or calls both, so the binding is
+     * refused, naming the two.
      */
     @Test
-    void twoBehaviorsWhoseClassesAreOneFileHaveNone(@TempDir Path into) throws Exception {
-        Generated generated = generated(into, """
-                module m exposing ( itema )
-
-                behavior itemA : (n: Int) -> Int
-
-                behavior itema : (n: Int) -> Int
-                let itema (n) = n
-                """);
-
-        assertThat(generated.files()).extracting(it -> generated.root().relativize(it).toString())
-                .contains("M/Behaviors.php", "M/Injections.php")
-                .doesNotContain("M/ItemA.php", "M/Itema.php");
-        assertThat(behaviors(generated)).contains("function itema(");
-    }
-
-    /**
-     * The rows a behavior a host implements is held to are read through its class and nowhere else:
-     * {@code Injections} takes an implementation and holds it to nothing. So a behavior with rows
-     * whose class cannot be named refuses the binding, where one with no rows only has no class.
-     */
-    @Test
-    void aBehaviorWithRowsWhoseClassCannotBeNamedIsRefused(@TempDir Path into) {
+    void twoBehaviorsWhoseClassesAreOneNameAreRefused(@TempDir Path into) {
         assertThatThrownBy(() -> generated(into, """
-                module m exposing ( charged )
-
-                behavior print : (n: Int) -> Int
-
-                example print
-                    | "as it was handed" : (1) -> 1
-
-                behavior charged : (n: Int) -> Int
-                    depends on print
-                let charged (n, print) = print(n)
-                """))
-                .isInstanceOf(NotBindable.class)
-                .hasMessageContaining("behavior `m.print`")
-                .hasMessageContaining("`Print`")
-                .hasMessageContaining("rows");
-    }
-
-    private static final String A_CLASS_THAT_IS_A_TYPES_CODEC = """
-            module m exposing ( Red, Blue, Color, charged )
-
-            data Red
-            data Blue
-            data Color = Red | Blue
-
-            behavior colorCodec : (n: Int) -> Int
-            %s
-            behavior charged : (n: Int) -> Int
-                depends on colorCodec
-            let charged (n, colorCodec) = colorCodec(n)
-            """;
-
-    /**
-     * A class the binding writes for a type stands, and so does the class a behavior's rows are
-     * read through: the two under one name are refused, saying both. With no rows the behavior's
-     * class only adds to what {@code Injections} does, and gives way.
-     */
-    @Test
-    void aBehaviorsClassThatIsATypesIsRefusedOnlyWhereItsRowsAreReadThroughIt(@TempDir Path into)
-            throws Exception {
-        assertThatThrownBy(() -> generated(into.resolve("rows"),
-                A_CLASS_THAT_IS_A_TYPES_CODEC.formatted("""
-
-                        example colorCodec
-                            | "as it was handed" : (1) -> 1
-                        """)))
-                .isInstanceOf(NotBindable.class)
-                .hasMessageContaining("behavior `m.colorCodec`")
-                .hasMessageContaining("the codec of `m.Color`")
-                .hasMessageContaining("rows");
-
-        Generated generated = generated(into.resolve("none"),
-                A_CLASS_THAT_IS_A_TYPES_CODEC.formatted(""));
-
-        assertThat(Files.readString(generated.root().resolve("M").resolve("ColorCodec.php")))
-                .doesNotContain("examples");
-        assertThat(Files.readString(generated.root().resolve("M").resolve("Injections.php")))
-                .contains("colorCodec");
-    }
-
-    /**
-     * The class a behavior's rows are read through stands where another behavior's class has its
-     * name: that one only adds to what {@code Behaviors} does, and gives way.
-     */
-    @Test
-    void aClassRowsAreReadThroughIsWrittenWhereAnotherBehaviorsHasItsName(@TempDir Path into)
-            throws Exception {
-        Generated generated = generated(into, """
                 module m exposing ( itema )
 
                 behavior itemA : (n: Int) -> Int
@@ -483,13 +410,45 @@ class APhpBindingIsWrittenFromTheManifestTest {
 
                 behavior itema : (n: Int) -> Int
                 let itema (n) = n
+                """))
+                .isInstanceOf(NotBindable.class)
+                .hasMessageContaining("behavior `m.itema`")
+                .hasMessageContaining("behavior `m.itemA`")
+                .hasMessageContaining("one name to PHP");
+    }
+
+    /**
+     * What is generated for a type and what is generated for a behavior stand in two namespaces,
+     * so a behavior named after what reads a type has its own class, its rows read through it, and
+     * the type is read through its own.
+     */
+    @Test
+    void aBehaviorNamedAfterWhatReadsATypeHasAClassOfItsOwn(@TempDir Path into)
+            throws Exception {
+        Generated generated = generated(into, """
+                module m exposing ( Red, Blue, Color, charged )
+
+                data Red
+                data Blue
+                data Color = Red | Blue
+
+                behavior colorCodec : (n: Int) -> Int
+
+                example colorCodec
+                    | "as it was handed" : (1) -> 1
+
+                behavior charged : (n: Int) -> Int
+                    depends on colorCodec
+                let charged (n, colorCodec) = colorCodec(n)
                 """);
 
-        assertThat(generated.files()).extracting(it -> generated.root().relativize(it).toString())
-                .contains("M/ItemA.php").doesNotContain("M/Itema.php");
-        assertThat(Files.readString(generated.root().resolve("M").resolve("ItemA.php")))
-                .contains("examples");
-        assertThat(behaviors(generated)).contains("function itema(");
+        assertThat(Files.readString(generated.root().resolve("M").resolve("Behavior")
+                .resolve("ColorCodec").resolve("Behavior.php"))).contains("function examples(");
+        assertThat(behavior(generated, "ColorCodec")).contains("function implement(");
+        assertThat(Files.readString(generated.root().resolve("M").resolve("Data")
+                .resolve("Declared").resolve("Color.php")))
+                .contains("function decode(", "function encode(");
+        everyFileIsPhp(generated);
     }
 
     /**
@@ -505,18 +464,19 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 behavior lookUp : (GLOBALS: Int, id: Int) -> Int
                 """);
 
-        assertThat(Files.readString(generated.root().resolve("M").resolve("LookUp.php"))).contains(
+        assertThat(Files.readString(generated.root().resolve("M").resolve("Behavior")
+                .resolve("LookUp").resolve("Behavior.php"))).contains(
                 "abstract public function apply(int $input0, int $id): int;");
     }
 
     /**
-     * A behavior requiring one a host has no way to implement has no class, since binding it could
-     * not be handed what it requires, and neither has what requires it in turn. Each is still
-     * called as a function, constructed from what a run is handed, which is nothing for the one no
-     * host can implement: it is still a behavior a host implements, and never one constructed.
+     * A behavior requiring one a host has no way to implement is not bound, since binding it could
+     * not be handed what it requires, and neither is what requires it in turn. Each is still
+     * called through its class, constructed from what a run is handed, which is nothing for the one
+     * no host can implement: it is still a behavior a host implements, and never one constructed.
      */
     @Test
-    void aBehaviorRequiringWhatNoHostCanImplementHasNoClass(@TempDir Path into) throws Exception {
+    void aBehaviorRequiringWhatNoHostCanImplementIsNotBound(@TempDir Path into) throws Exception {
         NativeCompiler.Library library = NativeCompiler.library(Checked.of(List.of("""
                 module m exposing ( charge, charged, twice )
 
@@ -546,12 +506,15 @@ class APhpBindingIsWrittenFromTheManifestTest {
                     .set(1, JSON.readTree("{\"given\":\"value\"}"));
         });
 
-        Path written = into.resolve("php").resolve("M");
+        Path written = into.resolve("php").resolve("M").resolve("Behavior");
         assertThat(written.resolve("Twice.php")).exists();
-        assertThat(written.resolve("Charge.php")).doesNotExist();
-        assertThat(written.resolve("Charged.php")).doesNotExist();
-        assertThat(Files.readString(written.resolve("Behaviors.php")))
-                .contains("function charge(", "function charged(");
+        assertThat(written.resolve("Rate.php")).doesNotExist();
+        assertThat(Files.readString(written.resolve("Charge.php")))
+                .contains("function call(").doesNotContain("function bind(");
+        assertThat(Files.readString(written.resolve("Charged.php")))
+                .contains("function call(").doesNotContain("function bind(");
+        assertThat(written.resolve("Charge")).doesNotExist();
+        assertThat(written.resolve("Charged")).doesNotExist();
         assertThat(Files.readString(into.resolve("php").resolve("Binding.php")))
                 .contains("private const INJECTED = ['m.rate'];");
     }
@@ -582,9 +545,10 @@ class APhpBindingIsWrittenFromTheManifestTest {
                         behavior both = a.load >-> b.load
                         """)), into.resolve("native")), into.resolve("php"), "Acme\\Billing");
 
-        assertThat(Files.readString(generated.root().resolve("M").resolve("Both.php"))).contains(
-                "bind(\\Acme\\Billing\\A\\Load $dependency0, \\Acme\\Billing\\B\\Load"
-                        + " $dependency1): self",
+        assertThat(behavior(generated, "Both")).contains(
+                "bind(\\Acme\\Billing\\A\\Behavior\\Load\\Behavior $dependency0,"
+                        + " \\Acme\\Billing\\B\\Behavior\\Load\\Behavior $dependency1):"
+                        + " \\Acme\\Billing\\M\\Behavior\\Both\\Bound",
                 "Bound::of(null, \\Souther\\Runtime\\Implemented::by(\\Acme\\Billing\\Binding::class,"
                         + " 'a.load', $dependency0->apply(...)), \\Souther\\Runtime\\Implemented::by("
                         + "\\Acme\\Billing\\Binding::class, 'b.load', $dependency1->apply(...)))");
@@ -596,15 +560,15 @@ class APhpBindingIsWrittenFromTheManifestTest {
      */
     @Test
     void theSessionGivesWayToAParameterOfTheSameName(@TempDir Path into) throws Exception {
-        String written = behaviors(generated(into, """
+        String written = behavior(generated(into, """
                 module m exposing ( renew )
 
                 behavior renew : (session: Int, ffi: Int) -> Int
                 let renew (session, ffi) = session + ffi
-                """));
+                """), "Renew");
 
         assertThat(written).contains(
-                "renew(int $session, int $ffi): int",
+                "call(int $session, int $ffi): int",
                 "$session_ = \\Acme\\Billing\\Binding::session();",
                 "$ffi_ = $session_->call();");
     }
@@ -620,16 +584,29 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 .hasMessageContaining("`Match` is a word PHP reserves");
     }
 
+    /**
+     * Every method of a value's class but the two beginning with an underscore is a field of the
+     * model's, so a field named as what makes, reads or writes a value is a method like any other,
+     * and what makes, reads and writes the value is in a class of its own.
+     */
     @Test
-    void aFieldNamedAsAMethodTheBindingWritesIsRefused(@TempDir Path into) {
-        assertThatThrownBy(() -> generated(into, """
+    void aFieldNamedAsWhatIsGeneratedForItsTypeIsAMethodOfTheValue(@TempDir Path into)
+            throws Exception {
+        Generated generated = generated(into, """
                 module m exposing ( Tag )
 
-                data Tag = { encode: Bool }
-                """))
-                .isInstanceOf(NotBindable.class)
-                .hasMessageContaining("field `encode`")
-                .hasMessageContaining("one name to PHP");
+                data Tag = { encode: Bool, decode: Bool, nativeHandle: Int }
+                """);
+
+        assertThat(Files.readString(generated.root().resolve("M").resolve("Tag.php")))
+                .contains("public function encode(): bool", "public function decode(): bool",
+                        "public function nativeHandle(): int",
+                        "public function _nativeHandle(): \\Souther\\Runtime\\NativeHandle");
+        assertThat(Files.readString(generated.root().resolve("M").resolve("Data")
+                .resolve("Declared").resolve("Tag.php")))
+                .contains("public static function new(bool $encode, bool $decode, int $nativeHandle)",
+                        "public static function encode(\\Acme\\Billing\\M\\Tag $value): string");
+        everyFileIsPhp(generated);
     }
 
     @Test
@@ -747,10 +724,12 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 """), php, "Acme\\Billing");
         String before = Files.readString(php.resolve("M").resolve("Kept.php"));
         NativeCompiler.Library refused = library("""
-                module m exposing ( Kept, Tag )
+                module m exposing ( Kept, f )
 
                 data Kept = Bool
-                data Tag = { encode: Bool }
+
+                behavior f : (GLOBALS: Int) -> Int
+                let f (x) = x
                 """);
 
         assertThatThrownBy(() -> LibraryBinding.generated(refused, php, "Acme\\Billing"))
@@ -825,11 +804,19 @@ class APhpBindingIsWrittenFromTheManifestTest {
         Generated generated =
                 LibraryBinding.generated(twoModules(into), into.resolve("php"), "Acme\\Billing");
 
-        assertThat(Files.readString(generated.root().resolve("Shop").resolve("Cart.php")))
-                .contains("souther" + ManifestReader.ABI + "_m_shop_l_value_construct", "souther" + ManifestReader.ABI + "_m_shop_l_value_at")
+        Path shop = generated.root().resolve("Shop");
+        Path stock = generated.root().resolve("Stock");
+        assertThat(Files.readString(shop.resolve("Data").resolve("Declared").resolve("Cart.php")))
+                .contains("souther" + ManifestReader.ABI + "_m_shop_l_value_construct")
                 .doesNotContain("souther" + ManifestReader.ABI + "_m_stock_");
-        assertThat(Files.readString(generated.root().resolve("Stock").resolve("Bin.php")))
-                .contains("souther" + ManifestReader.ABI + "_m_stock_l_value_construct", "souther" + ManifestReader.ABI + "_m_stock_l_value_at")
+        assertThat(Files.readString(shop.resolve("Cart.php")))
+                .contains("souther" + ManifestReader.ABI + "_m_shop_l_value_at")
+                .doesNotContain("souther" + ManifestReader.ABI + "_m_stock_");
+        assertThat(Files.readString(stock.resolve("Data").resolve("Declared").resolve("Bin.php")))
+                .contains("souther" + ManifestReader.ABI + "_m_stock_l_value_construct")
+                .doesNotContain("souther" + ManifestReader.ABI + "_m_shop_");
+        assertThat(Files.readString(stock.resolve("Bin.php")))
+                .contains("souther" + ManifestReader.ABI + "_m_stock_l_value_at")
                 .doesNotContain("souther" + ManifestReader.ABI + "_m_shop_");
     }
 }

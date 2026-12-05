@@ -44,14 +44,8 @@ class APhpHostComposesATypesDecoderWithItsOwnTest {
             require $argv[2] . '/autoload.php';
 
             use Acme\\Decoding\\Binding;
-            use Acme\\Decoding\\Ordering\\Corporation;
-            use Acme\\Decoding\\Ordering\\Free;
+            use Acme\\Decoding\\Ordering\\Data\\Declared;
             use Acme\\Decoding\\Ordering\\Individual;
-            use Acme\\Decoding\\Ordering\\Lines;
-            use Acme\\Decoding\\Ordering\\OrdererCodec;
-            use Acme\\Decoding\\Ordering\\Perks;
-            use Acme\\Decoding\\Ordering\\Quantity;
-            use Acme\\Decoding\\Ordering\\Voucher;
             use Raoh\\Issue;
             use Raoh\\Result;
 
@@ -70,12 +64,12 @@ class APhpHostComposesATypesDecoderWithItsOwnTest {
             }
 
             // A decoder holds no run: made once, it reads in whichever run it is used in.
-            $quantity = Quantity::decoder();
+            $quantity = Declared\\Quantity::decoder();
 
             echo Binding::load($argv[3])->run(function () use ($quantity): string {
                 // The model's decoder reads the orderer: which case it is by `type`, its fields, and
                 // what Email states.
-                $checkout = from_json(field('orderer', OrdererCodec::decoder()));
+                $checkout = from_json(field('orderer', Declared\\Orderer::decoder()));
                 $out = [];
                 $out[] = 'individual: ' . said($checkout->decode(
                     '{"orderer":{"type":"Individual","email":"a@b","name":"Taro"}}'));
@@ -94,36 +88,36 @@ class APhpHostComposesATypesDecoderWithItsOwnTest {
                 // issue is at its own path.
                 $both = combine(
                     field('who', string_()->minLength(2)),
-                    field('individual', Individual::decoder()),
+                    field('individual', Declared\\Individual::decoder()),
                 )->map(fn (string $who, Individual $individual): Individual => $individual);
                 $out[] = 'both: ' . said($both->decode(['who' => 'x', 'individual' => ['email' => 'ab', 'name' => 'T']]));
 
                 // A newtype reads its value, and a list its elements, each at its index.
-                $out[] = 'quantity: ' . said(field('n', Quantity::decoder())->decode(['n' => 0]));
-                $out[] = 'a float: ' . said(Quantity::decoder()->decode(2.0));
-                $out[] = 'lines: ' . said(Lines::decoder()->decode(
+                $out[] = 'quantity: ' . said(field('n', Declared\\Quantity::decoder())->decode(['n' => 0]));
+                $out[] = 'a float: ' . said(Declared\\Quantity::decoder()->decode(2.0));
+                $out[] = 'lines: ' . said(Declared\\Lines::decoder()->decode(
                     ['lines' => [['sku' => 'a', 'quantity' => 1], ['sku' => 'b', 'quantity' => 0]]]));
-                $out[] = 'no lines: ' . said(Lines::decoder()->decode(['lines' => []]));
-                $out[] = 'not json: ' . said(Quantity::decoder()->decode(NAN));
+                $out[] = 'no lines: ' . said(Declared\\Lines::decoder()->decode(['lines' => []]));
+                $out[] = 'not json: ' . said(Declared\\Quantity::decoder()->decode(NAN));
                 $out[] = 'made before the run: ' . said($quantity->decode(3));
 
                 // An empty object is an empty PHP array, as an empty list is: which of the two it
                 // is, is what the position holds, and that is the library's to say.
-                $out[] = 'a unit from json: ' . said(from_json(Free::decoder())->decode('{}'));
-                $out[] = 'a unit in a product: ' . said(from_json(Voucher::decoder())
+                $out[] = 'a unit from json: ' . said(from_json(Declared\\Free::decoder())->decode('{}'));
+                $out[] = 'a unit in a product: ' . said(from_json(Declared\\Voucher::decoder())
                     ->decode('{"note":"x","perk":{}}'));
-                $out[] = 'a list of units: ' . said(from_json(Perks::decoder())
+                $out[] = 'a list of units: ' . said(from_json(Declared\\Perks::decoder())
                     ->decode('{"perks":[{},{}]}'));
-                $out[] = 'no units: ' . said(from_json(Perks::decoder())->decode('{"perks":[]}'));
-                $out[] = 'a unit as an array: ' . said(Free::decoder()->decode([]));
-                $out[] = 'keys where a list is taken: ' . said(Lines::decoder()->decode(
+                $out[] = 'no units: ' . said(from_json(Declared\\Perks::decoder())->decode('{"perks":[]}'));
+                $out[] = 'a unit as an array: ' . said(Declared\\Free::decoder()->decode([]));
+                $out[] = 'keys where a list is taken: ' . said(Declared\\Lines::decoder()->decode(
                     ['lines' => ['first' => ['sku' => 'a', 'quantity' => 1]]]));
                 // A PHP list is the map keyed by its indices, and a unit reads that map as it reads
                 // the same object written as text.
                 $out[] = 'a map keyed by its indices where a unit is taken: ' . said(
-                    Voucher::decoder()->decode(['note' => 'x', 'perk' => [1]]));
-                $out[] = 'the same map as text: ' . said(Free::decode('{"0":1}'));
-                $out[] = 'case alone: ' . said(Corporation::decoder()->decode(
+                    Declared\\Voucher::decoder()->decode(['note' => 'x', 'perk' => [1]]));
+                $out[] = 'the same map as text: ' . said(Declared\\Free::decode('{"0":1}'));
+                $out[] = 'case alone: ' . said(Declared\\Corporation::decoder()->decode(
                     ['email' => 'x@y', 'companyName' => 'Acme']));
                 return implode("\\n", $out);
             }), "\\n";

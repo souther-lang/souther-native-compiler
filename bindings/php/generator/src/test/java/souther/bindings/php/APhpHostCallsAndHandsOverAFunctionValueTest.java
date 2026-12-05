@@ -35,7 +35,7 @@ class APhpHostCallsAndHandsOverAFunctionValueTest {
             require $argv[2] . '/autoload.php';
 
             use Acme\\Calling\\Binding;
-            use Acme\\Calling\\M\\Values;
+            use Acme\\Calling\\M\\Data\\Values;
             use Souther\\Runtime\\Expired;
             use Souther\\Runtime\\Some;
             use Souther\\Runtime\\SoutherAbort;
@@ -133,7 +133,7 @@ class APhpHostCallsAndHandsOverAFunctionValueTest {
         Generated binding = LibraryBinding.generated(FUNCTIONS_LIBRARY.get(),
                 into.resolve("php"), "Acme\\Calling");
 
-        assertThat(Files.readString(binding.root().resolve("M").resolve("Values.php")))
+        assertThat(Files.readString(binding.root().resolve("M").resolve("Data").resolve("Values.php")))
                 .contains("@return \\Closure(\\Closure(int): int, int): int",
                         "public static function twice(): \\Closure");
         assertThat(Files.readString(binding.root().resolve("Binding.php")))

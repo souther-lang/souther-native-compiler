@@ -45,12 +45,12 @@ class APhpHostConstructsWhatAPublishedBehaviorRequiresTest {
             require $argv[2] . '/autoload.php';
 
             $binding = \\Acme\\Binding::load($argv[3]);
-            echo "outer: ", $binding->run(fn (): int => \\Acme\\Demo\\Behaviors::outer()->value(),
-                \\Acme\\Demo\\Injections::of(
-                    listed: fn (): \\Acme\\Demo\\Price => \\Acme\\Demo\\Price::of(42)->getOrThrow())), "\\n";
+            echo "outer: ", $binding->run(fn (): int => \\Acme\\Demo\\Behavior\\Outer::call()->value(),
+                \\Acme\\Demo\\Behavior\\Listed::implement(
+                    fn (): \\Acme\\Demo\\Price => \\Acme\\Demo\\Data\\Declared\\Price::new(42)->getOrThrow())), "\\n";
             // A class or an interface: either would be something written for it.
-            echo "a class for what the module keeps: ", class_exists(\\Acme\\Demo\\Adjusted::class)
-                || interface_exists(\\Acme\\Demo\\Adjusted::class) ? "yes" : "no", "\\n";
+            echo "a class for what the module keeps: ", class_exists(\\Acme\\Demo\\Behavior\\Adjusted::class)
+                || interface_exists(\\Acme\\Demo\\Behavior\\Adjusted::class) ? "yes" : "no", "\\n";
             """;
 
     /** The library of {@link #DEMO}, built once for the class: no test changes it. */

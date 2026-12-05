@@ -59,11 +59,9 @@ class APhpHostHandsOverAndReadsBackADecimalTest {
             require $argv[2] . '/autoload.php';
 
             use Acme\\Pricing\\Binding;
-            use Acme\\Pricing\\Pricing\\Behaviors;
-            use Acme\\Pricing\\Pricing\\Discount;
+            use Acme\\Pricing\\Pricing\\Behavior;
+            use Acme\\Pricing\\Pricing\\Data\\Declared;
             use Acme\\Pricing\\Pricing\\Free;
-            use Acme\\Pricing\\Pricing\\Injections;
-            use Acme\\Pricing\\Pricing\\Priced;
             use Souther\\Runtime\\Decimal;
             use Souther\\Runtime\\RunNoRoom;
             use Souther\\Runtime\\SoutherAbort;
@@ -76,34 +74,34 @@ class APhpHostHandsOverAndReadsBackADecimalTest {
             $binding = Binding::load($argv[3]);
 
             $binding->run(function (): void {
-                echo "taxed: ", said(Behaviors::taxed(new Decimal('1999', 2), new Decimal('75', 3))), "\\n";
-                $priced = Priced::of(new Decimal('-150', 2), 'x')->getOrThrow();
-                echo "priced: ", said($priced->amount()), ", written ", $priced->encode(), "\\n";
+                echo "taxed: ", said(Behavior\\Taxed::call(new Decimal('1999', 2), new Decimal('75', 3))), "\\n";
+                $priced = Declared\\Priced::new(new Decimal('-150', 2), 'x')->getOrThrow();
+                echo "priced: ", said($priced->amount()), ", written ", Declared\\Priced::encode($priced), "\\n";
                 try {
-                    Behaviors::taxed(new Decimal('1', 2147483647), new Decimal('1', 1));
+                    Behavior\\Taxed::call(new Decimal('1', 2147483647), new Decimal('1', 1));
                     echo "no room: answered\\n";
                 } catch (RunNoRoom $noRoom) {
                     echo "no room: ", var_export($noRoom instanceof SoutherFailure, true), ", ",
                         var_export($noRoom instanceof SoutherAbort, true), ", then ",
-                        $priced->encode(), " and ",
-                        said(Behaviors::taxed(new Decimal('1999', 2), new Decimal('75', 3))), "\\n";
+                        Declared\\Priced::encode($priced), " and ",
+                        said(Behavior\\Taxed::call(new Decimal('1999', 2), new Decimal('75', 3))), "\\n";
                 }
-                echo "read: ", said(Priced::decode('{"amount":1e2,"note":"y"}')->getOrThrow()->amount()), "\\n";
-                echo "total: ", said(Behaviors::total([new Decimal('15', 1), new Decimal('225', 2)])), "\\n";
-                $free = Behaviors::rated(new Decimal('0', 5));
-                $half = Behaviors::rated(new Decimal('5', 1));
+                echo "read: ", said(Declared\\Priced::decode('{"amount":1e2,"note":"y"}')->getOrThrow()->amount()), "\\n";
+                echo "total: ", said(Behavior\\Total::call([new Decimal('15', 1), new Decimal('225', 2)])), "\\n";
+                $free = Behavior\\Rated::call(new Decimal('0', 5));
+                $half = Behavior\\Rated::call(new Decimal('5', 1));
                 echo "rated: ", var_export($free instanceof Free, true), ", ",
                     $half instanceof Decimal ? said($half) : 'not a Decimal', "\\n";
-                $none = Discount::of(null)->getOrThrow();
-                $some = Discount::of(new Decimal('7', 3))->getOrThrow();
-                echo "or nought: ", said(Behaviors::orNought($none)), ", ",
-                    said(Behaviors::orNought($some)), ", read ", said($some->rate()), " ",
+                $none = Declared\\Discount::new(null)->getOrThrow();
+                $some = Declared\\Discount::new(new Decimal('7', 3))->getOrThrow();
+                echo "or nought: ", said(Behavior\\OrNought::call($none)), ", ",
+                    said(Behavior\\OrNought::call($some)), ", read ", said($some->rate()), " ",
                     var_export($none->rate(), true), "\\n";
             });
 
-            $rates = Injections::of(rateFor: fn (Decimal $amount): Decimal => new Decimal('5', 2));
+            $rates = Behavior\\RateFor::implement(fn (Decimal $amount): Decimal => new Decimal('5', 2));
             echo "charged: ", said($binding->run(
-                fn (): Decimal => Behaviors::charged(new Decimal('200', 0)), $rates)), "\\n";
+                fn (): Decimal => Behavior\\Charged::call(new Decimal('200', 0)), $rates)), "\\n";
 
             echo "leading zeros: ", said(new Decimal('-007', 1)), "\\n";
             foreach ([['1.5', 0], ['', 0], ['7', 2147483648]] as [$unscaled, $scale]) {

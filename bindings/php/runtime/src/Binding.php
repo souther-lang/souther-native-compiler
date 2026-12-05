@@ -20,7 +20,7 @@ abstract class Binding
      * the ABI generations: every file of a binding reads it before it declares anything, so its
      * name and where it stands are the same in every version.
      */
-    public const PROTOCOL = 16;
+    public const PROTOCOL = 17;
 
     /**
      * What each version of the protocol moved, by its number, oldest first. The versions before the
@@ -92,6 +92,9 @@ abstract class Binding
             . 'of no generation before it; that status is thrown as RunNoRoom, a SoutherFailure and '
             . 'not a SoutherAbort, and the run it was answered in goes on '
             . '(NativeLibrary::ABI_GENERATION, NativeLibrary::failure, RunNoRoom)',
+        17 => 'what a class of a value hands a binding for it begins with an underscore, which no '
+            . 'name of a model\'s does, so a field of any name is a method beside it '
+            . '(NativeValue::_nativeHandle)',
     ];
 
     /**
@@ -146,8 +149,8 @@ abstract class Binding
     }
 
     /**
-     * @internal What `$behavior` is called with where it is called through this binding's
-     * `Behaviors` in `$session`'s run: the capabilities of what it requires, constructed from what
+     * @internal What `$behavior` is called with where it is called through the `call` of its
+     * class in this binding in `$session`'s run: the capabilities of what it requires, constructed from what
      * the run was handed ({@see run()}), or null where it requires nothing.
      *
      * Each implementation the run was handed keeps the binding it was written against, so a
@@ -182,9 +185,9 @@ abstract class Binding
      * Runs `$body` in a session of its own, handed `$injections`.
      *
      * A scope of the arena is opened before and closed after, so every value made in the run is refused once
-     * it ends, and anything that has to outlive it leaves as its external form (`encode()`).
+     * it ends, and anything that has to outlive it leaves as its external form (its type's `encode`).
      *
-     * A behavior called through `Behaviors` in the run is constructed from `$injections`: each
+     * A behavior called through its class's `call` in the run is constructed from `$injections`: each
      * behavior a host implements that it requires, at any depth, is the one implementation handed
      * here for it, and nothing where none is. What a behavior is bound to otherwise is its own
      * (the class generated for it), and holds two implementations of one behavior where binding

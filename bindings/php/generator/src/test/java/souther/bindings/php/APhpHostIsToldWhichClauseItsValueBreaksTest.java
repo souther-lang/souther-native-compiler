@@ -35,9 +35,9 @@ class APhpHostIsToldWhichClauseItsValueBreaksTest {
             require $argv[2] . '/autoload.php';
 
             use Acme\\Shop\\Binding;
-            use Acme\\Shop\\Members\\Line;
-            use Acme\\Shop\\Members\\MemberId;
-            use Acme\\Shop\\Members\\Title;
+            use Acme\\Shop\\Members\\Data\\Declared\\Line;
+            use Acme\\Shop\\Members\\Data\\Declared\\MemberId;
+            use Acme\\Shop\\Members\\Data\\Declared\\Title;
             use Raoh\\Issue;
             use Raoh\\Result;
 
@@ -64,11 +64,11 @@ class APhpHostIsToldWhichClauseItsValueBreaksTest {
             }
 
             Binding::load($argv[3])->run(function (): void {
-                compared('shaped', MemberId::of('x1'), MemberId::decode('"x1"'));
-                compared('named', Title::of('  '), Title::decode('"  "'));
-                compared('counted', Line::of(0, 1), Line::decode('{"quantity":0,"price":1}'));
-                compared('priced', Line::of(1, -1), Line::decode('{"quantity":1,"price":-1}'));
-                echo 'held: ', MemberId::of('M12345')->getOrThrow()->encode(), "\\n";
+                compared('shaped', MemberId::new('x1'), MemberId::decode('"x1"'));
+                compared('named', Title::new('  '), Title::decode('"  "'));
+                compared('counted', Line::new(0, 1), Line::decode('{"quantity":0,"price":1}'));
+                compared('priced', Line::new(1, -1), Line::decode('{"quantity":1,"price":-1}'));
+                echo 'held: ', MemberId::encode(MemberId::new('M12345')->getOrThrow()), "\\n";
             });
             """;
 

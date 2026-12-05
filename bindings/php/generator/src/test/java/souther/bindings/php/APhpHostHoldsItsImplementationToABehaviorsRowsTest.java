@@ -62,11 +62,10 @@ class APhpHostHoldsItsImplementationToABehaviorsRowsTest {
             require $argv[2] . '/autoload.php';
 
             use Acme\\Shelf\\Binding;
+            use Acme\\Shelf\\Shelf\\Behavior\\LabelOf\\Behavior as LabelOf;
+            use Acme\\Shelf\\Shelf\\Behavior\\StockOf\\Behavior as StockOf;
+            use Acme\\Shelf\\Shelf\\Data\\Declared;
             use Acme\\Shelf\\Shelf\\Label;
-            use Acme\\Shelf\\Shelf\\LabelOf;
-            use Acme\\Shelf\\Shelf\\Priced;
-            use Acme\\Shelf\\Shelf\\StockOf;
-            use Acme\\Shelf\\Shelf\\Unpriced;
             use Souther\\Runtime\\Decimal;
             use Souther\\Runtime\\OutsideAnyRun;
             use Souther\\Runtime\\Row;
@@ -88,8 +87,8 @@ class APhpHostHoldsItsImplementationToABehaviorsRowsTest {
                 public function apply(int $sku): Label
                 {
                     $price = $this->prices[$sku] ?? null;
-                    return $price === null ? Unpriced::of()->getOrThrow()
-                        : Priced::of($price)->getOrThrow();
+                    return $price === null ? Declared\\Unpriced::new()->getOrThrow()
+                        : Declared\\Priced::new($price)->getOrThrow();
                 }
             }
 
@@ -185,8 +184,8 @@ class APhpHostHoldsItsImplementationToABehaviorsRowsTest {
             require $argv[2] . '/autoload.php';
 
             use Acme\\Unrun\\Binding;
+            use Acme\\Unrun\\Shelf\\Behavior\\LabelOf\\Behavior as LabelOf;
             use Acme\\Unrun\\Shelf\\Label;
-            use Acme\\Unrun\\Shelf\\LabelOf;
             use Souther\\Runtime\\RowNotRun;
             use Souther\\Runtime\\RowOutcome;
 

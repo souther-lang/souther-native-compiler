@@ -51,9 +51,8 @@ class APhpHostHandsOverAndReadsBackASetAndAMapTest {
             require $argv[2] . '/autoload.php';
 
             use Acme\\Tallying\\Binding;
-            use Acme\\Tallying\\Tally\\Behaviors;
-            use Acme\\Tallying\\Tally\\Injections;
-            use Acme\\Tallying\\Tally\\Tally;
+            use Acme\\Tallying\\Tally\\Behavior;
+            use Acme\\Tallying\\Tally\\Data\\Declared;
 
             /** @param list<string|int> $members */
             function sorted(array $members): string {
@@ -70,19 +69,19 @@ class APhpHostHandsOverAndReadsBackASetAndAMapTest {
             $binding = Binding::load($argv[3]);
 
             $binding->run(function (): void {
-                echo "sized: ", Behaviors::sized([3, 1, 3, 2]), "\\n";
-                echo "counted: ", entries(Behaviors::counted(['b', 'a', 'b'])), "\\n";
-                echo "total: ", Behaviors::total([['a', 1], ['b', 2], ['a', 5]]), "\\n";
-                $tally = Tally::of(['y', 'x', 'y'], [['k', 1], ['j', 2]])->getOrThrow();
+                echo "sized: ", Behavior\\Sized::call([3, 1, 3, 2]), "\\n";
+                echo "counted: ", entries(Behavior\\Counted::call(['b', 'a', 'b'])), "\\n";
+                echo "total: ", Behavior\\Total::call([['a', 1], ['b', 2], ['a', 5]]), "\\n";
+                $tally = Declared\\Tally::new(['y', 'x', 'y'], [['k', 1], ['j', 2]])->getOrThrow();
                 echo "tags: ", sorted($tally->tags()), "\\n";
                 echo "counts: ", entries($tally->counts()), "\\n";
-                echo "tallied: ", Behaviors::tallied($tally), "\\n";
-                echo "written: ", $tally->encode(), "\\n";
-                echo "read: ", sorted(Tally::decode($tally->encode())->getOrThrow()->tags()), "\\n";
+                echo "tallied: ", Behavior\\Tallied::call($tally), "\\n";
+                echo "written: ", Declared\\Tally::encode($tally), "\\n";
+                echo "read: ", sorted(Declared\\Tally::decode(Declared\\Tally::encode($tally))->getOrThrow()->tags()), "\\n";
             });
 
-            $drawing = Injections::of(drawn: fn (int $n): array => [$n, 1, $n, 2]);
-            echo "asked: ", $binding->run(fn (): int => Behaviors::asked(5), $drawing), "\\n";
+            $drawing = Behavior\\Drawn::implement(fn (int $n): array => [$n, 1, $n, 2]);
+            echo "asked: ", $binding->run(fn (): int => Behavior\\Asked::call(5), $drawing), "\\n";
             """;
 
     private static final String ANSWERED = """

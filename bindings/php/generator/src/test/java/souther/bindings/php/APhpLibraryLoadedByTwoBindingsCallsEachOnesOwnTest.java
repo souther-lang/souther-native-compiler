@@ -48,41 +48,41 @@ class APhpLibraryLoadedByTwoBindingsCallsEachOnesOwnTest {
             require $argv[2] . '/autoload.php';
             require $argv[3] . '/autoload.php';
 
-            final class ListedByA extends \\A\\Catalog\\PriceOf
+            final class ListedByA extends \\A\\Catalog\\Behavior\\PriceOf\\Behavior
             {
                 public function apply(string $sku): \\A\\Catalog\\Price
                 {
-                    return \\A\\Catalog\\Price::of(3 * strlen($sku))->getOrThrow();
+                    return \\A\\Catalog\\Data\\Declared\\Price::new(3 * strlen($sku))->getOrThrow();
                 }
             }
 
-            final class ListedByB extends \\B\\Catalog\\PriceOf
+            final class ListedByB extends \\B\\Catalog\\Behavior\\PriceOf\\Behavior
             {
                 public function apply(string $sku): \\B\\Catalog\\Price
                 {
-                    return \\B\\Catalog\\Price::of(5 * strlen($sku))->getOrThrow();
+                    return \\B\\Catalog\\Data\\Declared\\Price::new(5 * strlen($sku))->getOrThrow();
                 }
             }
 
             $a = \\A\\Binding::load($argv[4]);
             $b = \\B\\Binding::load($argv[4]);
 
-            echo "A bound: ", $a->run(fn (): int => \\A\\Shop\\Quote::bind(new ListedByA())('ab')), "\\n";
-            echo "B bound: ", $b->run(fn (): int => \\B\\Shop\\Quote::bind(new ListedByB())('ab')), "\\n";
+            echo "A bound: ", $a->run(fn (): int => \\A\\Shop\\Behavior\\Quote::bind(new ListedByA())('ab')), "\\n";
+            echo "B bound: ", $b->run(fn (): int => \\B\\Shop\\Behavior\\Quote::bind(new ListedByB())('ab')), "\\n";
 
-            $handedToA = \\A\\Catalog\\Injections::of(
-                priceOf: fn (string $sku): \\A\\Catalog\\Price => \\A\\Catalog\\Price::of(7)->getOrThrow());
-            echo "A handed: ", $a->run(fn (): int => \\A\\Shop\\Behaviors::quote('ab'), $handedToA), "\\n";
+            $handedToA = \\A\\Catalog\\Behavior\\PriceOf::implement(
+                fn (string $sku): \\A\\Catalog\\Price => \\A\\Catalog\\Data\\Declared\\Price::new(7)->getOrThrow());
+            echo "A handed: ", $a->run(fn (): int => \\A\\Shop\\Behavior\\Quote::call('ab'), $handedToA), "\\n";
 
             // A function of B's binding in a run A's binding was handed an implementation for: the
             // implementation is still A's, and answers through A's adapter.
-            echo "B in A's run: ", $a->run(fn (): int => \\B\\Shop\\Behaviors::quote('ab'), $handedToA),
+            echo "B in A's run: ", $a->run(fn (): int => \\B\\Shop\\Behavior\\Quote::call('ab'), $handedToA),
                 "\\n";
 
             // Both at once in one run: each bound behavior calls its own.
             echo "both: ", $a->run(fn (): string =>
-                \\A\\Shop\\Quote::bind(new ListedByA())('ab') . ' '
-                . \\B\\Shop\\Quote::bind(new ListedByB())('ab')), "\\n";
+                \\A\\Shop\\Behavior\\Quote::bind(new ListedByA())('ab') . ' '
+                . \\B\\Shop\\Behavior\\Quote::bind(new ListedByB())('ab')), "\\n";
             """;
 
     /** One library, bound under A and then B, and run with its path. */

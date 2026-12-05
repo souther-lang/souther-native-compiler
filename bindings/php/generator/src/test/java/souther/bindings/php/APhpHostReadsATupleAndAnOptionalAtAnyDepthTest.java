@@ -46,7 +46,7 @@ class APhpHostReadsATupleAndAnOptionalAtAnyDepthTest {
             require $argv[2] . '/autoload.php';
 
             use Acme\\Shape\\Binding;
-            use Acme\\Shape\\Shape\\Values;
+            use Acme\\Shape\\Shape\\Data\\Values;
             use Souther\\Runtime\\Some;
 
             function said(mixed $it): string {
@@ -94,7 +94,7 @@ class APhpHostReadsATupleAndAnOptionalAtAnyDepthTest {
         Generated binding = LibraryBinding.generated(SHAPE_LIBRARY.get(),
                 into.resolve("php"), "Acme\\Shape");
 
-        assertThat(Files.readString(binding.root().resolve("Shape").resolve("Values.php")))
+        assertThat(Files.readString(binding.root().resolve("Shape").resolve("Data").resolve("Values.php")))
                 .contains("@return array{0: int, 1: bool}", "public static function pair(): array",
                         "@return \\Souther\\Runtime\\Some<?string>|null",
                         "public static function noted(): ?\\Souther\\Runtime\\Some",
