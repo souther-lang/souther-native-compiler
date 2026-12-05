@@ -2,10 +2,9 @@ package souther.bindings.rust;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.BindingInput;
 import souther.bindings.NotBindable;
-import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
-import souther.nativecode.Generated;
 
 import java.nio.file.Path;
 
@@ -18,77 +17,35 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * generated, with nothing written. What is generated for a module is written inside the module's
  * own file and in no directory, so a module called as one of those places but for case is another
  * module and is written.
+ *
+ * <p>Where a module is written is decided by its name, so the modules here declare nothing and no
+ * library is built.
  */
 class NoTwoModulesAreWrittenInOnePlaceTest {
 
-    private static final String ORDER = """
-            module shop.order exposing ( Order )
-
-            data Order = Int
-            """;
-
-    /** A module whose first part is another's in another case. */
-    private static final String CUSTOMER = """
-            module Shop.customer exposing ( Customer )
-
-            data Customer = Int
-            """;
-
-    private static final String SHOP = """
-            module shop exposing ( Order, admit )
-
-            data Order = Int
-
-            behavior rate : (n: Int) -> Int
-
-            behavior admit : (n: Int) -> Int
-                depends on rate
-            let admit (n, rate) = rate(n)
-            """;
-
-    /** A module called where what is generated for a behavior of `shop` is written, but for case. */
-    private static final String UNDER_BEHAVIOR = """
-            module shop.Behavior.Admit exposing ( Bound )
-
-            data Bound = Int
-            """;
-
-    /** A module called where what is generated for the types of `shop` is written, but for case. */
-    private static final String UNDER_DATA = """
-            module shop.Data.Declared exposing ( Order )
-
-            data Order = Int
-            """;
-
     @Test
-    void twoModulesApartInTheCaseOfAParentAreRefused(@TempDir Path into) throws Exception {
-        refused(into, ORDER, CUSTOMER, "`shop::order`", "`Shop::customer`", "src/shop", "src/Shop");
+    void twoModulesApartInTheCaseOfAParentAreRefused(@TempDir Path into) {
+        refused(into, TestLibrary.ofModules("shop.order", "Shop.customer"),
+                "`shop::order`", "`Shop::customer`", "src/shop", "src/Shop");
     }
 
     @Test
-    void aModuleCalledAsAPlaceOfTheBindingsButForCaseIsWritten(@TempDir Path into)
+    void aModuleCalledAsAPlaceOfTheBindingsButForCaseIsWrittenBesideIt(@TempDir Path into)
             throws Exception {
-        Generated behavior = RustHost.generated(SoutherBindingTest.compile(
-                into.resolve("native"), SHOP, UNDER_BEHAVIOR), into.resolve("behavior"), "acme");
-        Generated data = RustHost.generated(SoutherBindingTest.compile(
-                into.resolve("native2"), SHOP, UNDER_DATA), into.resolve("data"), "acme");
+        Path crate = RustBindings.generate(TestLibrary.ofModules("shop", "shop.order",
+                "shop.Behavior.Admit", "shop.Data.Declared"), into.resolve("binding"), "acme");
 
-        assertThat(behavior.root().resolve(Path.of("src", "shop", "Behavior", "Admit", "mod.rs")))
-                .exists();
-        assertThat(behavior.root().resolve(Path.of("src", "shop", "mod.rs"))).content()
-                .contains("pub mod Behavior;", "pub mod behavior {");
-        assertThat(data.root().resolve(Path.of("src", "shop", "Data", "Declared", "mod.rs")))
-                .exists();
+        assertThat(crate.resolve(Path.of("src", "shop", "mod.rs"))).content()
+                .contains("pub mod order;", "pub mod Behavior;", "pub mod Data;");
+        assertThat(crate.resolve(Path.of("src", "shop", "Behavior", "Admit", "mod.rs"))).exists();
+        assertThat(crate.resolve(Path.of("src", "shop", "Data", "Declared", "mod.rs"))).exists();
     }
 
-    private static void refused(Path into, String first, String second, String... says)
-            throws Exception {
-        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), first, second);
+    private static void refused(Path into, BindingInput modules, String... says) {
         Path binding = into.resolve("binding");
 
-        assertThatThrownBy(() -> RustHost.generated(library, binding, "acme"))
+        assertThatThrownBy(() -> RustBindings.generate(modules, binding, "acme"))
                 .isInstanceOf(NotBindable.class).hasMessageContainingAll(says);
-        assertThat(binding).as("what a refused binding leaves").satisfiesAnyOf(
-                it -> assertThat(it).doesNotExist(), it -> assertThat(it).isEmptyDirectory());
+        assertThat(binding).as("what a refused binding leaves").doesNotExist();
     }
 }

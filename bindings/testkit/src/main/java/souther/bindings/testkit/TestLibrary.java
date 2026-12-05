@@ -1,13 +1,17 @@
 package souther.bindings.testkit;
 
 import souther.bindings.BindingInput;
+import souther.bindings.Declarations;
 import souther.bindings.Manifest;
+import souther.bindings.SurfaceFingerprint;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
@@ -99,6 +103,21 @@ public final class TestLibrary {
         return new BindingInput(Manifest.of(manifest.statuses(), manifest.outcomes(),
                 manifest.cases(), restating.apply(manifest.modules())), input.declarations(),
                 input.fingerprint());
+    }
+
+    /**
+     * What a generator would be handed for modules of these names that declare nothing: for a
+     * question the names alone decide, such as where each module is written, which no library has
+     * to be built to ask.
+     */
+    public static BindingInput ofModules(String... names) {
+        List<Manifest.Module> modules = Arrays.stream(names)
+                .map(name -> new Manifest.Module(name, List.of(), List.of(), List.of(), List.of(),
+                        List.of(), List.of(), List.of()))
+                .toList();
+        byte[] nothing = new byte[0];
+        return new BindingInput(Manifest.of(Map.of(), Map.of(), List.of(), modules),
+                Declarations.of(nothing), SurfaceFingerprint.of(nothing, nothing));
     }
 
     /** The shared library a host of the binding loads. */

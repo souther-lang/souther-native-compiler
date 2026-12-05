@@ -102,13 +102,14 @@ public final class Output {
         write(root, into);
     }
 
+    /** Writes the files of {@code directory}, and makes a directory only for a file under it. */
     private static void write(Directory directory, Path into) throws IOException {
-        Files.createDirectories(into);
         for (Entry each : directory.entries.values()) {
             Path at = into.resolve(each.name());
             if (each.directory() != null) {
                 write(each.directory(), at);
             } else {
+                Files.createDirectories(into);
                 Objects.requireNonNull(each.content()).writeTo(at);
             }
         }

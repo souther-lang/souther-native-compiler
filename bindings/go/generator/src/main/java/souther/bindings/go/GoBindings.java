@@ -196,7 +196,7 @@ public final class GoBindings {
         List<String> offeredAt(Spot spot) {
             List<String> directories = new ArrayList<>(offeredAt);
             for (String each : spot.under()) {
-                output.owned(directories, each, "what the binding writes for module `" + module.name() + "`");
+                output.owned(directories, each, generatedFor(module));
                 directories.add(each);
             }
             if (!spot.owner().isEmpty()) {
@@ -318,6 +318,11 @@ public final class GoBindings {
     /** Where each file of the binding is written, and whose each directory on the way is. */
     private final Output output = new Output();
 
+    /** Whose the directories the binding generates under {@code module}'s are, as a refusal says it. */
+    private static String generatedFor(Manifest.Module module) {
+        return "what the binding writes for module `" + module.name() + "`";
+    }
+
     /** The model's name in {@code name}, a name that says where it ends; and {@code name} where it is none. */
     private static String model(String name) {
         java.util.regex.Matcher counted = DEFINED_NAME.matcher(name);
@@ -354,6 +359,11 @@ public final class GoBindings {
                         + "` are both the package " + String.join("/", path));
             }
             output.shared(path, "module `" + module.name() + "`");
+            // Taken whether or not anything is written there, so that what a module's directory
+            // holds beside the modules under it does not turn on what the module declares.
+            for (String generated : List.of("behavior", "data")) {
+                output.owned(path, generated, generatedFor(module));
+            }
             GoModule at = new GoModule(module, path);
             modules.put(module.name(), at);
             for (Declaration declaration : module.declarations()) {

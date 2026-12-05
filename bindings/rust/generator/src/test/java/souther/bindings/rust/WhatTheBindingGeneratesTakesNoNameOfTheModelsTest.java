@@ -2,6 +2,7 @@ package souther.bindings.rust;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.BindingInput;
 import souther.bindings.testkit.HostSuite;
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
@@ -210,8 +211,11 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
      */
     @Test
     void addingToAModelLeavesWhatWasWrittenForTheRestAsItWas(@TempDir Path into) throws Exception {
-        TestLibrary before = SoutherBindingTest.compile(into.resolve("before"), NAMES, STD);
-        TestLibrary after = SoutherBindingTest.compile(into.resolve("after"), NAMES, STD, CORE);
+        // One library is built: the model before is the same one without the module added.
+        BindingInput after =
+                SoutherBindingTest.compile(into.resolve("after"), NAMES, STD, CORE).bindingInput();
+        BindingInput before = TestLibrary.restated(after, modules -> modules.stream()
+                .filter(it -> !it.name().equals("std.core")).toList());
 
         Generated first = RustHost.generated(before, into.resolve("first"), "hostile");
         Generated second = RustHost.generated(after, into.resolve("second"), "hostile");

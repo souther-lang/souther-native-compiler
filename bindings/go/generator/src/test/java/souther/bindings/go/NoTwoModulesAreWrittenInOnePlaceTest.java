@@ -2,8 +2,8 @@ package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.BindingInput;
 import souther.bindings.NotBindable;
-import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
 
 import java.nio.file.Path;
@@ -13,76 +13,42 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * A directory is asked for at each part of a module's path, and not of the path as a whole: two
- * modules whose paths part ways in case alone at any depth, and a module called where a package the
- * binding generates is written, are refused wherever the binding is generated, with nothing
- * written.
+ * modules whose paths part ways in case alone at any depth, and a module called where the packages
+ * the binding generates for another are written, are refused wherever the binding is generated,
+ * with nothing written.
+ *
+ * <p>Where a module is written is decided by its name, so the modules here declare nothing and no
+ * library is built.
  */
 class NoTwoModulesAreWrittenInOnePlaceTest {
 
-    private static final String ORDER = """
-            module shop.order exposing ( Order )
-
-            data Order = Int
-            """;
-
-    /** A module whose first part is another's in another case. */
-    private static final String CUSTOMER = """
-            module Shop.customer exposing ( Customer )
-
-            data Customer = Int
-            """;
-
-    private static final String SHOP = """
-            module shop exposing ( Order, admit )
-
-            data Order = Int
-
-            behavior rate : (n: Int) -> Int
-
-            behavior admit : (n: Int) -> Int
-                depends on rate
-            let admit (n, rate) = rate(n)
-            """;
-
-    /** A module called where what is generated for a behavior of `shop` is written, but for case. */
-    private static final String UNDER_BEHAVIOR = """
-            module shop.Behavior.Admit exposing ( Bound )
-
-            data Bound = Int
-            """;
-
-    /** A module called where what is generated for the types of `shop` is written, but for case. */
-    private static final String UNDER_DATA = """
-            module shop.Data.Declared exposing ( Order )
-
-            data Order = Int
-            """;
-
     @Test
-    void twoModulesApartInTheCaseOfAParentAreRefused(@TempDir Path into) throws Exception {
-        refused(into, ORDER, CUSTOMER, "`shop.order`", "`Shop.customer`");
+    void twoModulesApartInTheCaseOfAParentAreRefused(@TempDir Path into) {
+        refused(into, TestLibrary.ofModules("shop.order", "Shop.customer"),
+                "`shop.order`", "`Shop.customer`");
     }
 
     @Test
-    void aModuleWhereWhatIsGeneratedForABehaviorIsWrittenIsRefused(@TempDir Path into)
-            throws Exception {
-        refused(into, SHOP, UNDER_BEHAVIOR, "`shop.Behavior.Admit`", "shop/behavior");
+    void aModuleWhereWhatIsGeneratedForAnotherIsWrittenIsRefused(@TempDir Path into) {
+        refused(into, TestLibrary.ofModules("shop", "shop.Behavior.admit"),
+                "`shop.Behavior.admit`", "shop/behavior");
+        refused(into, TestLibrary.ofModules("shop.Data.declared", "shop"),
+                "`shop.Data.declared`", "shop/data");
     }
 
     @Test
-    void aModuleWhereWhatIsGeneratedForATypeIsWrittenIsRefused(@TempDir Path into)
-            throws Exception {
-        refused(into, SHOP, UNDER_DATA, "`shop.Data.Declared`", "shop/data");
+    void modulesUnderOneParentShareItsDirectory(@TempDir Path into) throws Exception {
+        GoBindings.generate(TestLibrary.ofModules("shop.order", "shop.customer", "shop"),
+                into.resolve("binding"), "example.com/acme");
+
+        assertThat(into.resolve("binding").resolve("go.mod")).exists();
     }
 
-    private static void refused(Path into, String first, String second, String... says)
-            throws Exception {
-        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), first, second);
+    private static void refused(Path into, BindingInput modules, String... says) {
         Path binding = into.resolve("binding");
 
-        assertThatThrownBy(() -> GoHost.generated(library, binding, "example.com/acme"))
+        assertThatThrownBy(() -> GoBindings.generate(modules, binding, "example.com/acme"))
                 .isInstanceOf(NotBindable.class).hasMessageContainingAll(says);
-        assertThat(binding).as("what a refused binding leaves").satisfiesAnyOf(
-                it -> assertThat(it).doesNotExist(), it -> assertThat(it).isEmptyDirectory());
+        assertThat(binding).as("what a refused binding leaves").doesNotExist();
     }
 }
