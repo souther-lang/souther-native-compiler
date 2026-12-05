@@ -11,12 +11,12 @@ import souther.bindings.Manifest.Parameter;
 import souther.bindings.Manifest.Type;
 import souther.bindings.Manifest.Word;
 import souther.bindings.NotBindable;
+import souther.bindings.Output;
 import souther.bindings.Structure;
 import souther.bindings.ValueCrossing;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -67,7 +67,6 @@ public final class GoBindings {
     private final Manifest manifest;
     private final BindingInput input;
     private final String importPath;
-    private final Path into;
 
     /** What each declared type is, by {@code module.Name}. */
     private final Map<String, Declared> declared = new LinkedHashMap<>();
@@ -78,11 +77,10 @@ public final class GoBindings {
     /** Every function of the library the binding calls, by its symbol. */
     private final TreeSet<String> symbols = new TreeSet<>();
 
-    private GoBindings(BindingInput input, String importPath, Path into) {
+    private GoBindings(BindingInput input, String importPath) {
         this.input = input;
         this.manifest = input.manifest();
         this.importPath = importPath;
-        this.into = into;
     }
 
     /**
@@ -104,8 +102,9 @@ public final class GoBindings {
     public static Path generate(BindingInput input, Path into, String importPath)
             throws IOException {
         String path = GoNames.importPath(importPath);
-        Files.createDirectories(into);
-        new GoBindings(input, path, into).write();
+        GoBindings binding = new GoBindings(input, path);
+        binding.write();
+        binding.output.writeTo(into);
         return into;
     }
 
@@ -197,12 +196,12 @@ public final class GoBindings {
         List<String> offeredAt(Spot spot) {
             List<String> directories = new ArrayList<>(offeredAt);
             for (String each : spot.under()) {
-                directory(directories, each, "what the binding writes for module `" + module.name() + "`");
+                output.owned(directories, each, "what the binding writes for module `" + module.name() + "`");
                 directories.add(each);
             }
             if (!spot.owner().isEmpty()) {
                 String each = GoNames.directory(spot.owner());
-                directory(directories, each, "the package of `" + module.name() + "." + spot.owner() + "`");
+                output.owned(directories, each, "the package of `" + module.name() + "." + spot.owner() + "`");
                 directories.add(each);
             }
             return List.copyOf(directories);
@@ -316,26 +315,8 @@ public final class GoBindings {
     /** What a host is offered each type the binding defines by: the package and the name, by those that define it. */
     private final Map<List<String>, List<String>> known = new LinkedHashMap<>();
 
-    /** The directories taken, and the names taken in each as a file system that folds case reads them. */
-    private final Set<String> written = new java.util.HashSet<>();
-    private final Map<String, Claimed> folded = new LinkedHashMap<>();
-
-    /**
-     * Takes the directory {@code name} under {@code under} for {@code what}.
-     *
-     * @throws NotBindable where a file system that tells no capital from its small letter would
-     *                     read it as a directory something else is written in
-     */
-    private void directory(List<String> under, String name, String what) {
-        String parent = String.join("/", under);
-        if (!written.add(parent + "/" + name)) {
-            return;
-        }
-        folded.computeIfAbsent(parent, it -> new Claimed(parent.isEmpty()
-                        ? "the directory of the binding, read without regard to case"
-                        : "the directory " + parent + ", read without regard to case"))
-                .claim(name.toLowerCase(java.util.Locale.ROOT), what);
-    }
+    /** Where each file of the binding is written, and whose each directory on the way is. */
+    private final Output output = new Output();
 
     /** The model's name in {@code name}, a name that says where it ends; and {@code name} where it is none. */
     private static String model(String name) {
@@ -363,7 +344,7 @@ public final class GoBindings {
     }
 
     private void write() throws IOException {
-        directory(List.of(), "internal", "what defines the binding");
+        output.owned(List.of(), "internal", "what defines the binding");
         Map<List<String>, String> directories = new LinkedHashMap<>();
         for (Manifest.Module module : manifest.modules()) {
             List<String> path = GoNames.modulePath(module.name());
@@ -372,9 +353,7 @@ public final class GoBindings {
                 throw new NotBindable("modules `" + before + "` and `" + module.name()
                         + "` are both the package " + String.join("/", path));
             }
-            for (int part = 0; part < path.size(); part++) {
-                directory(path.subList(0, part), path.get(part), "module `" + module.name() + "`");
-            }
+            output.shared(path, "module `" + module.name() + "`");
             GoModule at = new GoModule(module, path);
             modules.put(module.name(), at);
             for (Declaration declaration : module.declarations()) {
@@ -2066,13 +2045,8 @@ public final class GoBindings {
         file(file, go.toString());
     }
 
-    private void declarations(List<String> parts) throws IOException {
-        Path at = into;
-        for (String part : parts) {
-            at = at.resolve(part);
-        }
-        Files.createDirectories(at.getParent());
-        input.declarations().copyTo(at);
+    private void declarations(List<String> parts) {
+        output.file(parts, input.declarations()::copyTo);
     }
 
     /**
@@ -2346,12 +2320,7 @@ public final class GoBindings {
                 + runtime.requirement() + "\n)\n");
     }
 
-    private void file(List<String> parts, String content) throws IOException {
-        Path at = into;
-        for (String part : parts) {
-            at = at.resolve(part);
-        }
-        Files.createDirectories(at.getParent());
-        Files.writeString(at, content, StandardCharsets.UTF_8);
+    private void file(List<String> parts, String content) {
+        output.file(parts, content);
     }
 }

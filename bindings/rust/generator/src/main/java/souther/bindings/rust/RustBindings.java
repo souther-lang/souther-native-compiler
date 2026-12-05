@@ -12,12 +12,11 @@ import souther.bindings.Manifest.Parameter;
 import souther.bindings.Manifest.Type;
 import souther.bindings.Manifest.Word;
 import souther.bindings.NotBindable;
+import souther.bindings.Output;
 import souther.bindings.Structure;
 import souther.bindings.ValueCrossing;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -76,7 +75,6 @@ public final class RustBindings {
     private final Manifest manifest;
     private final SurfaceFingerprint surface;
     private final String crate;
-    private final Path into;
 
     /** What each declared type is, by {@code module.Name}. */
     private final Map<String, Declared> declared = new LinkedHashMap<>();
@@ -84,17 +82,19 @@ public final class RustBindings {
     /** Each Rust module the crate has, by its path, and what is written in it. */
     private final Map<List<String>, RustModule> tree = new LinkedHashMap<>();
 
+    /** Where each file of the crate is written, and whose each directory on the way is. */
+    private final Output output = new Output();
+
     /** What stands for each behavior where another requires it, by {@code module.name}. */
     private final Map<String, BehaviorType> behaviorTypes = new LinkedHashMap<>();
 
     /** The type of every function the generated code calls, by its symbol, in the order first asked for. */
     private final Map<String, String> symbols = new LinkedHashMap<>();
 
-    private RustBindings(Manifest manifest, SurfaceFingerprint surface, String crate, Path into) {
+    private RustBindings(Manifest manifest, SurfaceFingerprint surface, String crate) {
         this.manifest = manifest;
         this.surface = surface;
         this.crate = crate;
-        this.into = into;
     }
 
     /**
@@ -115,8 +115,9 @@ public final class RustBindings {
      */
     public static Path generate(BindingInput input, Path into, String crate) throws IOException {
         String name = RustNames.crateName(crate);
-        Files.createDirectories(into);
-        new RustBindings(input.manifest(), input.fingerprint(), name, into).write();
+        RustBindings binding = new RustBindings(input.manifest(), input.fingerprint(), name);
+        binding.write();
+        binding.output.writeTo(into);
         return into;
     }
 
@@ -196,9 +197,13 @@ public final class RustBindings {
         if (module != null) {
             return module;
         }
-        module = new RustModule(path.isEmpty() ? "the crate's root" : "module `"
-                + String.join("::", path) + "`");
+        String what = path.isEmpty() ? "the crate's root" : "module `" + String.join("::", path) + "`";
+        module = new RustModule(what);
         tree.put(path, module);
+        // A module is a directory, whether the model declares it or only a module under it.
+        List<String> directory = new ArrayList<>(List.of("src"));
+        path.forEach(it -> directory.add(RustNames.fileName(it)));
+        output.shared(directory, what);
         if (!path.isEmpty()) {
             List<String> parent = path.subList(0, path.size() - 1);
             RustModule above = moduleAt(parent);
@@ -2037,12 +2042,7 @@ public final class RustBindings {
                 + " build.\n\n";
     }
 
-    private void file(List<String> parts, String content) throws IOException {
-        Path at = into;
-        for (String part : parts) {
-            at = at.resolve(part);
-        }
-        Files.createDirectories(at.getParent());
-        Files.writeString(at, content, StandardCharsets.UTF_8);
+    private void file(List<String> parts, String content) {
+        output.file(parts, content);
     }
 }

@@ -10,6 +10,7 @@ import souther.bindings.Manifest.Shape;
 import souther.bindings.Manifest.Type;
 import souther.bindings.Manifest.Word;
 import souther.bindings.NotBindable;
+import souther.bindings.Output;
 import souther.bindings.SurfaceFingerprint;
 import souther.bindings.ValueCrossing;
 import souther.bindings.php.Crossing.Given;
@@ -77,7 +78,9 @@ public final class PhpBindings {
     private final Manifest manifest;
     private final SurfaceFingerprint surface;
     private final String root;
-    private final Path into;
+
+    /** Where each file of the binding is written, and whose each directory on the way is. */
+    private final Output output = new Output();
 
     /** What each declared type is, by {@code module.Name}. */
     private final Map<String, Declared> declared = new LinkedHashMap<>();
@@ -105,11 +108,10 @@ public final class PhpBindings {
      */
     private final Map<List<Object>, GivenFunction> hosting = new LinkedHashMap<>();
 
-    private PhpBindings(Manifest manifest, SurfaceFingerprint surface, String root, Path into) {
+    private PhpBindings(Manifest manifest, SurfaceFingerprint surface, String root) {
         this.manifest = manifest;
         this.surface = surface;
         this.root = root;
-        this.into = into;
         for (Manifest.Module module : manifest.modules()) {
             for (Manifest.Construction construction : module.constructions()) {
                 constructions.put(module.name() + "." + construction.name(), construction);
@@ -154,12 +156,14 @@ public final class PhpBindings {
     public static Path generate(BindingInput input, Path into, String namespace)
             throws IOException {
         String root = PhpNames.rootNamespace(namespace);
-        Files.createDirectories(into);
-        new PhpBindings(input.manifest(), input.fingerprint(), root, into).write();
-        Path declarations = into.resolve(DECLARATIONS);
-        input.declarations().copyTo(declarations);
-        Files.writeString(declarations, surfaceDeclared(input.fingerprint()),
-                StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        PhpBindings binding = new PhpBindings(input.manifest(), input.fingerprint(), root);
+        binding.write();
+        binding.output.file(List.of(DECLARATIONS), declarations -> {
+            input.declarations().copyTo(declarations);
+            Files.writeString(declarations, surfaceDeclared(input.fingerprint()),
+                    StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        });
+        binding.output.writeTo(into);
         return into;
     }
 
@@ -246,15 +250,14 @@ public final class PhpBindings {
     }
 
     private void write() throws IOException {
-        PhpNames.Claimed namespaces = PhpNames.Claimed.classes("namespace " + root);
         for (Manifest.Module module : manifest.modules()) {
             String namespace = PhpNames.moduleNamespace(root, module.name());
-            String within = namespace.substring(root.length() + 1);
-            namespaces.claim(within, "module `" + module.name() + "`");
-            namespaces.claim(within + BEHAVIOR, "what is generated for the behaviors of module `"
-                    + module.name() + "`");
-            namespaces.claim(within + DATA, "what is generated for the data of module `"
-                    + module.name() + "`");
+            List<String> directory = directoryOf(namespace);
+            output.shared(directory, "module `" + module.name() + "`");
+            output.owned(directory, BEHAVIOR.substring(1),
+                    "what is generated for the behaviors of module `" + module.name() + "`");
+            output.owned(directory, DATA.substring(1),
+                    "what is generated for the data of module `" + module.name() + "`");
             for (Declaration declaration : module.declarations()) {
                 Declared it = new Declared(module.name(), declaration, namespace,
                         PhpNames.typeName(declaration.name(),
@@ -1664,9 +1667,7 @@ public final class PhpBindings {
                     }
                 });
                 """.formatted(root, quotedInSingle(root));
-        Path at = into.resolve("autoload.php");
-        Files.createDirectories(into);
-        Files.writeString(at, php, StandardCharsets.UTF_8);
+        output.file(List.of("autoload.php"), php);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1686,15 +1687,10 @@ public final class PhpBindings {
                 .append(namespace).append(";\n\n");
     }
 
-    /** Where PSR-4 puts the classes of {@code namespace} under the root namespace. */
-    private Path directoryOf(String namespace) {
-        Path directory = into;
-        if (!namespace.equals(root)) {
-            for (String part : namespace.substring(root.length() + 1).split("\\\\")) {
-                directory = directory.resolve(part);
-            }
-        }
-        return directory;
+    /** The directories PSR-4 puts the classes of {@code namespace} in, under the binding's. */
+    private List<String> directoryOf(String namespace) {
+        return namespace.equals(root) ? List.of()
+                : List.of(namespace.substring(root.length() + 1).split("\\\\"));
     }
 
     /**
@@ -1766,9 +1762,8 @@ public final class PhpBindings {
                 + "} else {\n    throw new \\LogicException('this binding was generated for version "
                 + RUNTIME_PROTOCOL + " of what it calls of souther-lang/php-runtime, and the runtime"
                 + " installed is version ' . " + speaks + ");\n}\n";
-        Path directory = directoryOf(namespace);
-        Files.createDirectories(directory);
-        Path at = directory.resolve(name + ".php");
-        Files.writeString(at, declared, StandardCharsets.UTF_8);
+        List<String> at = new ArrayList<>(directoryOf(namespace));
+        at.add(name + ".php");
+        output.file(at, declared);
     }
 }
