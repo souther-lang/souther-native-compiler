@@ -9,23 +9,33 @@ import (
 
 	"example.com/go-cart/model"
 	"example.com/go-cart/model/com/example/cart/domain"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/loadProduct"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/priceCart"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/Cart"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/ItemAdded"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/OrderPlaced"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/Orderer"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/PricedCart"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/Product"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/ProductNotFound"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/SaleEnded"
 )
 
 // LoadProduct is loadProduct. No row is the model's own ProductNotFound.
 type LoadProduct struct{ Tx *sql.Tx }
 
-func (s LoadProduct) Apply(r *model.Run, id domain.ProductId) (domain.ProductOrProductNotFound, error) {
+func (s LoadProduct) Apply(r *model.Run, id domain.ProductId) (loadProduct.Result, error) {
 	var row productRow
 	err := s.Tx.QueryRow(`SELECT product_id, on_sale, price FROM product WHERE product_id = ?`, id.Value()).
 		Scan(&row.id, &row.onSale, &row.price)
 	if errors.Is(err, sql.ErrNoRows) {
-		none, err := domain.NewProductNotFound(r)
+		none, err := ProductNotFound.New(r)
 		return none, err
 	}
 	if err != nil {
 		return nil, err
 	}
-	product, err := domain.ProductDecoder(r).Decode(productForm.Encode(row))
+	product, err := Product.Decoder(r).Decode(productForm.Encode(row))
 	return product, err
 }
 
@@ -53,7 +63,7 @@ func (s LoadCart) Apply(r *model.Run, userID domain.UserId) (domain.Cart, error)
 	if err != nil {
 		return domain.Cart{}, err
 	}
-	return domain.CartDecoder(r).Decode(cartForm.Encode(row))
+	return Cart.Decoder(r).Decode(cartForm.Encode(row))
 }
 
 // SaveItem is saveItem. It takes the cart and the item out of the PendingItem the model built, adds
@@ -73,7 +83,7 @@ func (s SaveItem) Apply(r *model.Run, pending domain.PendingItem) (domain.ItemAd
 		uuid.NewString(), cartID, productID, quantity); err != nil {
 		return domain.ItemAdded{}, err
 	}
-	return domain.NewItemAdded(r, item.ProductId(), item.Quantity())
+	return ItemAdded.New(r, item.ProductId(), item.Quantity())
 }
 
 // PriceCart is priceCart. It reads every line of the cart with its product in one query, sees that
@@ -87,19 +97,19 @@ func (s SaveItem) Apply(r *model.Run, pending domain.PendingItem) (domain.ItemAd
 // asked for one by one, so a cart is one query however many lines it has.
 type PriceCart struct{ Tx *sql.Tx }
 
-func (s PriceCart) Apply(r *model.Run, userID domain.UserId) (domain.PricedCartOrProductNotFoundOrSaleEnded, error) {
+func (s PriceCart) Apply(r *model.Run, userID domain.UserId) (priceCart.Result, error) {
 	lines, err := s.lines(userID.Value())
 	switch {
 	case errors.Is(err, errProductGone):
-		gone, err := domain.NewProductNotFound(r)
+		gone, err := ProductNotFound.New(r)
 		return gone, err
 	case errors.Is(err, errSaleOver):
-		over, err := domain.NewSaleEnded(r)
+		over, err := SaleEnded.New(r)
 		return over, err
 	case err != nil:
 		return nil, err
 	}
-	priced, err := domain.PricedCartDecoder(r).Decode(pricedCartForm.Encode(lines))
+	priced, err := PricedCart.Decoder(r).Decode(pricedCartForm.Encode(lines))
 	return priced, err
 }
 
@@ -150,7 +160,7 @@ type SaveOrder struct{ Tx *sql.Tx }
 func (s SaveOrder) Apply(r *model.Run, order domain.Order) (domain.OrderPlaced, error) {
 	var kind, email string
 	var name, companyName, corporateNumber sql.NullString
-	switch orderer := order.Orderer().Case().(type) {
+	switch orderer := Orderer.Which(order.Orderer()).(type) {
 	case domain.Individual:
 		kind, email = "individual", orderer.Email().Value()
 		name = present(orderer.Name().Value())
@@ -186,7 +196,7 @@ func (s SaveOrder) Apply(r *model.Run, order domain.Order) (domain.OrderPlaced, 
 			return domain.OrderPlaced{}, err
 		}
 	}
-	return domain.NewOrderPlaced(r, order)
+	return OrderPlaced.New(r, order)
 }
 
 func present(text string) sql.NullString { return sql.NullString{String: text, Valid: true} }

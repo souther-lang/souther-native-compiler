@@ -39,7 +39,11 @@ class AGoHostHandsOverAndReadsBackASetAndAMapTest {
             	"slices"
 
             	"example.com/tallybinding"
-            	"example.com/tallybinding/tally"
+            	"example.com/tallybinding/tally/behavior/counted"
+            	"example.com/tallybinding/tally/behavior/sized"
+            	"example.com/tallybinding/tally/behavior/tallied"
+            	"example.com/tallybinding/tally/behavior/total"
+            	"example.com/tallybinding/tally/data/declared/Tally"
 
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             )
@@ -61,20 +65,20 @@ class AGoHostHandsOverAndReadsBackASetAndAMapTest {
             		panic(err)
             	}
             	err = library.Run(func(r *tallybinding.Run) error {
-            		fmt.Printf("sized: %d\\n", made(tally.Sized(r, []int64{3, 1, 3, 2})))
-            		counted := made(tally.Counted(r, []string{"b", "a", "b"}))
-            		slices.SortFunc(counted, func(a, b souther.Tuple2[string, int64]) int {
+            		fmt.Printf("sized: %d\\n", made(sized.Call(r, []int64{3, 1, 3, 2})))
+            		counts := made(counted.Call(r, []string{"b", "a", "b"}))
+            		slices.SortFunc(counts, func(a, b souther.Tuple2[string, int64]) int {
             			return compare(a.V0, b.V0)
             		})
-            		fmt.Printf("counted: %v\\n", counted)
-            		fmt.Printf("total: %d\\n", made(tally.Total(r, []souther.Tuple2[string, int64]{entry("a", 1), entry("b", 2), entry("a", 5)})))
+            		fmt.Printf("counted: %v\\n", counts)
+            		fmt.Printf("total: %d\\n", made(total.Call(r, []souther.Tuple2[string, int64]{entry("a", 1), entry("b", 2), entry("a", 5)})))
 
-            		held := made(tally.NewTally(r, []string{"y", "x", "y"}, []souther.Tuple2[string, int64]{entry("k", 1), entry("j", 2)}))
+            		held := made(Tally.New(r, []string{"y", "x", "y"}, []souther.Tuple2[string, int64]{entry("k", 1), entry("j", 2)}))
             		tags := held.Tags()
             		slices.Sort(tags)
             		fmt.Printf("tags: %v\\n", tags)
-            		fmt.Printf("tallied: %d\\n", made(tally.Tallied(r, held)))
-            		fmt.Printf("written: %s\\n", held.Encode())
+            		fmt.Printf("tallied: %d\\n", made(tallied.Call(r, held)))
+            		fmt.Printf("written: %s\\n", Tally.Encode(held))
             		return nil
             	})
             	if err != nil {

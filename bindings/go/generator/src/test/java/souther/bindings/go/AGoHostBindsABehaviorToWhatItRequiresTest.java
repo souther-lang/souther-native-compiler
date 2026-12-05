@@ -81,8 +81,17 @@ class AGoHostBindsABehaviorToWhatItRequiresTest {
 
             	"example.com/billing"
             	"example.com/billing/catalog"
-            	"example.com/billing/shop"
-            	"example.com/billing/wholesale"
+            	catalogPriceOf "example.com/billing/catalog/behavior/priceOf"
+            	"example.com/billing/catalog/data/declared/Price"
+            	"example.com/billing/shop/behavior/both"
+            	"example.com/billing/shop/behavior/discountFor"
+            	"example.com/billing/shop/behavior/lineOf"
+            	"example.com/billing/shop/behavior/priced"
+            	"example.com/billing/shop/behavior/quote"
+            	"example.com/billing/shop/behavior/resold"
+            	"example.com/billing/shop/behavior/total"
+            	"example.com/billing/shop/behavior/twice"
+            	wholesalePriceOf "example.com/billing/wholesale/behavior/priceOf"
 
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             )
@@ -101,7 +110,7 @@ class AGoHostBindsABehaviorToWhatItRequiresTest {
             	if sku == "lost" {
             		panic("the price list is gone")
             	}
-            	return catalog.NewPrice(r, l.factor*int64(len(sku)))
+            	return Price.New(r, l.factor*int64(len(sku)))
             }
 
             type off struct{ amount int64 }
@@ -125,33 +134,33 @@ class AGoHostBindsABehaviorToWhatItRequiresTest {
             		panic(err)
             	}
             	err = library.Run(func(r *billing.Run) error {
-            		prices := catalog.ImplementPriceOf(r, listed{3})
-            		discount := shop.ImplementDiscountFor(r, off{1})
-            		marked := wholesale.ImplementPriceOf(r, markedUp{})
-            		quote := shop.BindQuote(r, prices, discount)
-            		fmt.Printf("quote: %d\\n", made(quote.Call(r, "ab", 2)))
-            		fmt.Printf("total: %d\\n", made(shop.BindTotal(r, quote).Call(r, "ab")))
-            		fmt.Printf("both: %d\\n", made(shop.BindBoth(r, quote, prices).Call(r, "ab")))
-            		fmt.Printf("twice: %d\\n", made(shop.Twice(r, 4)))
-            		fmt.Printf("priced: %d\\n", made(shop.BindPriced(r, prices).Call(r, "abc")))
+            		prices := catalogPriceOf.Implement(r, listed{3})
+            		discount := discountFor.Implement(r, off{1})
+            		marked := wholesalePriceOf.Implement(r, markedUp{})
+            		quoted := quote.Bind(r, prices, discount)
+            		fmt.Printf("quote: %d\\n", made(quoted.Call(r, "ab", 2)))
+            		fmt.Printf("total: %d\\n", made(total.Bind(r, quoted).Call(r, "ab")))
+            		fmt.Printf("both: %d\\n", made(both.Bind(r, quoted, prices).Call(r, "ab")))
+            		fmt.Printf("twice: %d\\n", made(twice.Call(r, 4)))
+            		fmt.Printf("priced: %d\\n", made(priced.Bind(r, prices).Call(r, "abc")))
             		// Two requirements of one name, from two modules, taken by their places.
-            		fmt.Printf("resold: %d\\n", made(shop.BindResold(r, prices, marked).Call(r, "ab")))
-            		line := made(shop.BindLineOf(r, prices).Call(r, "abc"))
+            		fmt.Printf("resold: %d\\n", made(resold.Bind(r, prices, marked).Call(r, "ab")))
+            		line := made(lineOf.Bind(r, prices).Call(r, "abc"))
             		fmt.Printf("line: %s at %d\\n", line.Sku(), line.Amount())
             		// Two implementations of one behavior, bound at two places, each its own.
-            		dear := catalog.ImplementPriceOf(r, listed{100})
-            		dearer := shop.BindQuote(r, dear, discount)
-            		fmt.Printf("each its own: %d %d\\n", made(quote.Call(r, "ab", 1)), made(dearer.Call(r, "ab", 1)))
-            		_, err := quote.Call(r, "none", 1)
+            		dear := catalogPriceOf.Implement(r, listed{100})
+            		dearer := quote.Bind(r, dear, discount)
+            		fmt.Printf("each its own: %d %d\\n", made(quoted.Call(r, "ab", 1)), made(dearer.Call(r, "ab", 1)))
+            		_, err := quoted.Call(r, "none", 1)
             		var host *souther.HostError
             		if errors.As(err, &host) {
             			fmt.Printf("failed: %v\\n", host.Err)
             		}
             		func() {
             			defer func() { fmt.Printf("panicked: %v\\n", recover()) }()
-            			_, _ = quote.Call(r, "lost", 1)
+            			_, _ = quoted.Call(r, "lost", 1)
             		}()
-            		fmt.Printf("still: %d\\n", made(quote.Call(r, "ab", 2)))
+            		fmt.Printf("still: %d\\n", made(quoted.Call(r, "ab", 2)))
             		return nil
             	})
             	if err != nil {

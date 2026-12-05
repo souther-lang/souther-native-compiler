@@ -74,6 +74,28 @@ final class GoNames {
     /** Names a top module of the model may not be, since a directory of that name means more. */
     private static final Set<String> DIRECTORIES = Set.of("internal", "vendor", "testdata");
 
+    /**
+     * Whether Go takes {@code name}, a name of the model's, for no package's name or reads a
+     * directory of that name as more than a package.
+     */
+    private static boolean namesNoPackage(String name) {
+        return KEYWORDS.contains(name) || name.equals("main") || DIRECTORIES.contains(name);
+    }
+
+    /**
+     * The directory of the package written for {@code name} of the model's: the name, or the name
+     * and a hyphen where Go would not take the name. No name of a model has a hyphen, so the
+     * directory is no other name's, and it depends on the name alone.
+     */
+    static String directory(String name) {
+        return namesNoPackage(name) ? name + "-" : name;
+    }
+
+    /** What the package written for {@code name} of the model's calls itself, which no host has to write. */
+    static String packageNamed(String name) {
+        return namesNoPackage(name) ? name + "_" : name;
+    }
+
     /** What Go calls {@code name}, as a package member: the first letter a capital. */
     static String exported(String name, String what) {
         if (!isIdentifier(name)) {

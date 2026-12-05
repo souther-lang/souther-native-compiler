@@ -14,6 +14,10 @@ import (
 	"example.com/go-cart/internal/store"
 	"example.com/go-cart/model"
 	"example.com/go-cart/model/com/example/cart/domain"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/issueQuote"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/priceCart"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/QuoteId"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/UserId"
 )
 
 func load(t *testing.T) *model.Library {
@@ -45,7 +49,7 @@ func TestAValueKeptPastItsRequestIsNeverRead(t *testing.T) {
 	var kept domain.UserId
 	err := load(t).Run(func(r *model.Run) error {
 		var err error
-		kept, err = domain.NewUserId(r, "11111111-1111-1111-1111-111111111111")
+		kept, err = UserId.New(r, "11111111-1111-1111-1111-111111111111")
 		return err
 	})
 	if err != nil {
@@ -59,7 +63,7 @@ func TestAValueKeptPastItsRequestIsNeverRead(t *testing.T) {
 
 func TestAValueHandedToAnotherGoroutineIsNeverRead(t *testing.T) {
 	err := load(t).Run(func(r *model.Run) error {
-		id, err := domain.NewUserId(r, "11111111-1111-1111-1111-111111111111")
+		id, err := UserId.New(r, "11111111-1111-1111-1111-111111111111")
 		if err != nil {
 			return err
 		}
@@ -79,9 +83,9 @@ func TestABehaviorKeptPastItsRequestIsNeverCalled(t *testing.T) {
 	// A bound behavior is held until the run it was bound in ends, and with it the implementations,
 	// which hold the request's transaction: none of them is reached once it is committed.
 	library := load(t)
-	var kept domain.IssueQuoteBound
+	var kept issueQuote.Bound
 	err := library.Run(func(r *model.Run) error {
-		kept = domain.BindIssueQuote(r, domain.ImplementPriceCart(r, store.PriceCart{}))
+		kept = issueQuote.Bind(r, priceCart.Implement(r, store.PriceCart{}))
 		return nil
 	})
 	if err != nil {
@@ -89,7 +93,7 @@ func TestABehaviorKeptPastItsRequestIsNeverCalled(t *testing.T) {
 	}
 
 	err = library.Run(func(r *model.Run) error {
-		quoteID, err := domain.NewQuoteId(r, "q")
+		quoteID, err := QuoteId.New(r, "q")
 		if err != nil {
 			return err
 		}

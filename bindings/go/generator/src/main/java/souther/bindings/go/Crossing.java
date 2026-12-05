@@ -117,7 +117,7 @@ sealed interface Crossing {
                 case TIME -> imports.souther() + ".Time";
                 case DATETIME -> imports.souther() + ".DateTime";
                 case INSTANT -> imports.souther() + ".Instant";
-                case HANDLE -> imports.module(declared.importPath()) + declared.name();
+                case HANDLE -> imports.named(declared.importPath(), declared.name());
             };
         }
 
@@ -173,7 +173,7 @@ sealed interface Crossing {
                 }
                 case HANDLE -> {
                     String at = body.temp("at");
-                    body.line(at + ", " + body.err() + " := " + value + ".Ref__.In(" + body.run + ")").checked()
+                    body.line(at + ", " + body.err() + " := " + Objects.requireNonNull(declared).ref(body.imports, value) + ".In(" + body.run + ")").checked()
                             .line(word + " = " + at);
                 }
             }
@@ -188,8 +188,8 @@ sealed interface Crossing {
                 case STRING -> body.imports.souther() + ".Text(" + body.run + ", " + word + ")";
                 case DECIMAL, DATE, TIME, DATETIME, INSTANT -> body.imports.souther() + "." + read()
                         + "(" + body.run + ", " + word + ")";
-                case HANDLE -> type(body.imports) + "{Ref__: " + body.imports.souther() + ".NewRef("
-                        + body.run + ", " + word + ")}";
+                case HANDLE -> Objects.requireNonNull(declared).of(body.imports,
+                        body.imports.souther() + ".NewRef(" + body.run + ", " + word + ")");
             };
         }
 
@@ -484,7 +484,7 @@ sealed interface Crossing {
 
         @Override
         public String type(Body.Imports imports) {
-            return imports.module(importPath) + name;
+            return imports.named(importPath, name);
         }
 
         @Override
@@ -563,7 +563,7 @@ sealed interface Crossing {
 
         @Override
         public String type(Body.Imports imports) {
-            return imports.module(importPath) + name;
+            return imports.named(importPath, name);
         }
 
         @Override
@@ -574,14 +574,14 @@ sealed interface Crossing {
         @Override
         public void give(Body body, String value, List<String> into) {
             String at = body.temp("at");
-            body.line(at + ", " + body.err() + " := " + imports(body) + name + "Word__(" + body.run + ", " + value
+            body.line(at + ", " + body.err() + " := " + imports(body) + "Word_" + name + "(" + body.run + ", " + value
                     + ")").checked().line(into.getFirst() + " = " + at);
         }
 
         @Override
         public String of(Body body, List<String> words) {
-            return type(body.imports) + "{Ref__: " + body.imports.souther() + ".NewRef(" + body.run
-                    + ", " + words.getFirst() + ")}";
+            return imports(body) + "Of_" + name + "(" + body.imports.souther() + ".NewRef(" + body.run
+                    + ", " + words.getFirst() + "))";
         }
 
         private String imports(Body body) {

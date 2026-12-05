@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.BinaryOperator;
 
 /**
  * The statements of one Go function as they are written, and the imports the file they are in
@@ -21,21 +22,34 @@ final class Body {
 
         static final String RAOH = "github.com/raoh-project/raoh-go";
 
-        private final String root;
+        private final String runs;
         private boolean unsafe;
         private boolean souther;
         private boolean lib;
         private boolean raoh;
         private final Map<String, String> modules = new LinkedHashMap<>();
         private final String own;
+        private final BinaryOperator<List<String>> offered;
 
         /**
-         * @param root the import path of the package the binding is written as
+         * @param runs the import path of the package this file names the binding's run, and what
+         *             is made in one, by: the binding's own package for what a host imports,
+         *             and the package those are defined in for what no host does
          * @param own  the import path of the package this file is in
          */
-        Imports(String root, String own) {
-            this.root = root;
+        Imports(String runs, String own) {
+            this(runs, own, (defined, none) -> defined);
+        }
+
+        /**
+         * @param offered the package and the name a file names a type by, given the package that
+         *                defines it and its name there: what a host is offered it by, in a file a
+         *                host reads
+         */
+        Imports(String runs, String own, BinaryOperator<List<String>> offered) {
+            this.runs = runs;
             this.own = own;
+            this.offered = offered;
         }
 
         String unsafe() {
@@ -71,6 +85,12 @@ final class Body {
             return modules.computeIfAbsent(importPath, it -> GoNames.MODULE_ALIAS + modules.size()) + ".";
         }
 
+        /** How this file names the type the package {@code importPath} defines as {@code name}. */
+        String named(String importPath, String name) {
+            List<String> by = offered.apply(List.of(importPath, name), List.of());
+            return module(by.get(0)) + by.get(1);
+        }
+
         /** The import declarations, and nothing where the file imports nothing. */
         String written() {
             StringBuilder out = new StringBuilder();
@@ -81,7 +101,7 @@ final class Body {
                 others.put(runtime, "\tsouther \"" + runtime + "\"\n");
             }
             if (lib) {
-                others.put(root, "\tlib \"" + root + "\"\n");
+                others.put(runs, "\tlib \"" + runs + "\"\n");
             }
             if (raoh) {
                 others.put(RAOH, "\t\"" + RAOH + "\"\n");

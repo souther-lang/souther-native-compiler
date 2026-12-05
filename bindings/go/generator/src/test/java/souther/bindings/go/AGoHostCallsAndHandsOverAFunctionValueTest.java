@@ -24,7 +24,8 @@ class AGoHostCallsAndHandsOverAFunctionValueTest {
             	"os"
 
             	"example.com/calling"
-            	"example.com/calling/m"
+            	"example.com/calling/m/data/shape"
+            	"example.com/calling/m/data/values"
 
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             )
@@ -56,14 +57,14 @@ class AGoHostCallsAndHandsOverAFunctionValueTest {
             		panic(err)
             	}
             	err = library.Run(func(r *calling.Run) error {
-            		bump := made(m.Bump(r))
+            		bump := made(values.Bump(r))
             		fmt.Printf("bump: %d\\n", made(bump.Call(r, 3)))
-            		twice := made(m.Twice(r))
+            		twice := made(values.Twice(r))
             		fmt.Printf("twice bump: %d\\n", made(twice.Call(r, bump, 1)))
-            		tripled := m.HostFnIntToInt(func(r *calling.Run, x int64) (int64, error) { return x * 3, nil })
+            		tripled := shape.Fn1_Int_Int_Of(func(r *calling.Run, x int64) (int64, error) { return x * 3, nil })
             		fmt.Printf("twice hosted: %d\\n", made(twice.Call(r, tripled, 2)))
             		fmt.Printf("hosted alone: %d\\n", made(tripled.Call(r, 4)))
-            		refusing := m.HostFnIntToInt(func(r *calling.Run, x int64) (int64, error) {
+            		refusing := shape.Fn1_Int_Int_Of(func(r *calling.Run, x int64) (int64, error) {
             			return 0, fmt.Errorf("refused %d", x)
             		})
             		_, err := twice.Call(r, refusing, 2)
@@ -71,22 +72,22 @@ class AGoHostCallsAndHandsOverAFunctionValueTest {
             		if errors.As(err, &host) {
             			fmt.Printf("failed: %v\\n", host.Err)
             		}
-            		_, err = made(m.Overflow(r)).Call(r, 1)
+            		_, err = made(values.Overflow(r)).Call(r, 1)
             		var abort *souther.Abort
             		if errors.As(err, &abort) {
             			fmt.Printf("overflow: %s\\n", abort.Name)
             		}
-            		pairing := made(made(m.Pairing(r)).Call(r, -4))
+            		pairing := made(made(values.Pairing(r)).Call(r, -4))
             		fmt.Printf("pairing: (%d, %v)\\n", pairing.V0, pairing.V1)
-            		deepest := made(m.Deep(r))
+            		deepest := made(values.Deep(r))
             		for _, x := range []int64{1, 0, -1} {
             			fmt.Printf("deep %d: %s\\n", x, deep(made(deepest.Call(r, x))))
             		}
-            		meet := made(m.Meet(r))
+            		meet := made(values.Meet(r))
             		fmt.Printf("meet: %s %s\\n",
             			shown(made(meet.Call(r, souther.Tuple2[int64, souther.Option[int64]]{V0: 4, V1: souther.Some(int64(7))}))),
             			shown(made(meet.Call(r, souther.Tuple2[int64, souther.Option[int64]]{V0: 4, V1: souther.None[int64]()}))))
-            		lifted := made(made(m.Lifted(r)).Call(r, 10))
+            		lifted := made(made(values.Lifted(r)).Call(r, 10))
             		fmt.Printf("lifted: %d\\n", made(lifted.Call(r, 1)))
 
             		// One function of the host's handed over again and again in a run is one

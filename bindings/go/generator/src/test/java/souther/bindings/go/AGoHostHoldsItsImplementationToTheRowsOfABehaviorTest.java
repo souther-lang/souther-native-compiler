@@ -44,6 +44,10 @@ class AGoHostHoldsItsImplementationToTheRowsOfABehaviorTest {
 
             	"example.com/quotes"
             	"example.com/quotes/shop"
+            	"example.com/quotes/shop/behavior/quoted"
+            	"example.com/quotes/shop/data/declared/Priced"
+            	"example.com/quotes/shop/data/declared/Quote"
+            	"example.com/quotes/shop/data/declared/Unpriced"
 
             	"github.com/raoh-project/raoh-go"
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
@@ -55,17 +59,17 @@ class AGoHostHoldsItsImplementationToTheRowsOfABehaviorTest {
             func (l listed) Apply(r *quotes.Run, n int64) (shop.Quote, error) {
             	amount, ok := l[n]
             	if !ok {
-            		unpriced, err := shop.NewUnpriced(r)
+            		unpriced, err := Unpriced.New(r)
             		if err != nil {
             			return shop.Quote{}, err
             		}
-            		return shop.QuoteFromUnpriced(unpriced), nil
+            		return Quote.FromUnpriced(unpriced), nil
             	}
-            	priced, err := shop.NewPriced(r, raoh.MustDecimal(amount))
+            	priced, err := Priced.New(r, raoh.MustDecimal(amount))
             	if err != nil {
             		return shop.Quote{}, err
             	}
-            	return shop.QuoteFromPriced(priced), nil
+            	return Quote.FromPriced(priced), nil
             }
 
             // lost has no price list to answer from.
@@ -76,8 +80,8 @@ class AGoHostHoldsItsImplementationToTheRowsOfABehaviorTest {
             }
 
             // evaluated says what came of each row against impl, each in a run of its own.
-            func evaluated(library *quotes.Library, name string, impl shop.Quoted) {
-            	for _, row := range shop.QuotedExamples() {
+            func evaluated(library *quotes.Library, name string, impl quoted.Behavior) {
+            	for _, row := range quoted.Examples() {
             		err := library.Run(func(r *quotes.Run) error {
             			outcome := row.Evaluate(r, impl)
             			fmt.Printf("%s %d %q (%s): %v; failed %v\\n", name, row.At(), row.Shown(), row.Kind(),
@@ -95,7 +99,7 @@ class AGoHostHoldsItsImplementationToTheRowsOfABehaviorTest {
             	if err != nil {
             		panic(err)
             	}
-            	for _, row := range shop.QuotedExamples() {
+            	for _, row := range quoted.Examples() {
             		name, named := row.Identity().Name()
             		fmt.Printf("row %d: %q named %v\\n", row.At(), name, named)
             	}
@@ -103,7 +107,7 @@ class AGoHostHoldsItsImplementationToTheRowsOfABehaviorTest {
             	evaluated(library, "wrong", listed{1: "1.51", 2: "1"})
             	evaluated(library, "lost", lost{})
             	// A row is a type a host can name, and what ended it is what a call would come to.
-            	var first quotes.Row[shop.Quoted] = shop.QuotedExamples()[0]
+            	var first quotes.Row[quoted.Behavior] = quoted.Examples()[0]
             	err = library.Run(func(r *quotes.Run) error {
             		ended := first.Evaluate(r, lost{})
             		_, answered := ended.Answer()
