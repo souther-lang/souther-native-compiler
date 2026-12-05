@@ -59,17 +59,20 @@ class ARustHostCallsALibraryThroughItsBindingTest {
             """;
 
     private static final String HOST = """
-            use acme::shop::{self, Line, Money, Order, Outcome, OutcomeCase};
+            use acme::shop::data::declared::{Line, Money, Order};
+            use acme::shop::data::declared::Outcome::{self, Case};
+            use acme::shop::data::values;
+            use acme::shop::behavior::{owing, settle, squared, stillOwing};
             use acme::{Construction, Library, Reading};
 
-            fn said(outcome: Outcome<'_>) -> String {
-                match outcome.case() {
-                    OutcomeCase::Free(_) => "free".to_owned(),
-                    OutcomeCase::Paid(paid) => format!("paid {}", paid.amount().value()),
-                    OutcomeCase::Owed(owed) => {
+            fn said(outcome: acme::shop::Outcome<'_>) -> String {
+                match Outcome::which(&outcome) {
+                    Case::Free(_) => "free".to_owned(),
+                    Case::Paid(paid) => format!("paid {}", paid.amount().value()),
+                    Case::Owed(owed) => {
                         format!("owed {} overdue {}", owed.amount().value(), owed.overdue())
                     }
-                    OutcomeCase::Kept(_) => "a case the model keeps".to_owned(),
+                    Case::_Kept(_) => "a case the model keeps".to_owned(),
                 }
             }
 
@@ -94,21 +97,21 @@ class ARustHostCallsALibraryThroughItsBindingTest {
                         }
 
                         for paid in [0, 2, 6, 7] {
-                            let outcome = shop::settle(run, line, paid).unwrap();
-                            let owing = shop::owing(run, outcome).unwrap();
+                            let outcome = settle::call(run, line, paid).unwrap();
+                            let owing = owing::call(run, outcome).unwrap();
                             println!("settle {paid}: {}, owing {owing}", said(outcome));
                         }
                         let nothing = Money::new(run, 0).unwrap().into_result().unwrap();
                         let free = Line::new(run, nothing, 1, None).unwrap().into_result().unwrap();
-                        println!("free: {}", said(shop::settle(run, free, 0).unwrap()));
+                        println!("free: {}", said(settle::call(run, free, 0).unwrap()));
 
-                        println!("still owing: {}", shop::stillOwing(run, line, 1).unwrap());
-                        println!("squared: {}", shop::squared(run, 7).unwrap());
-                        println!("standard: {}", shop::standardPrice(run).unwrap().value());
+                        println!("still owing: {}", stillOwing::call(run, line, 1).unwrap());
+                        println!("squared: {}", squared::call(run, 7).unwrap());
+                        println!("standard: {}", values::standardPrice(run).unwrap().value());
 
                         let order = Order::new(run, line, true).unwrap().into_result().unwrap();
-                        println!("encoded: {}", order.encode());
-                        match Order::decode(run, &order.encode()).unwrap() {
+                        println!("encoded: {}", Order::encode(&order));
+                        match Order::decode(run, &Order::encode(&order)).unwrap() {
                             Reading::Value(read) => println!(
                                 "read back: {} placed {}", read.line().quantity(), read.placed()),
                             Reading::Issues(issues) => println!("read back: {issues:?}"),
@@ -129,8 +132,8 @@ class ARustHostCallsALibraryThroughItsBindingTest {
                         // A run inside this one: what was made outside is handed to a computation
                         // inside, and what is made inside is answered out as a number.
                         let inside = run.scope(|inner| {
-                            let outcome = shop::settle(inner, line, 1).unwrap();
-                            shop::owing(inner, outcome).unwrap()
+                            let outcome = settle::call(inner, line, 1).unwrap();
+                            owing::call(inner, outcome).unwrap()
                         });
                         println!("inside: {inside}, then {}", line.quantity());
 
@@ -138,7 +141,7 @@ class ARustHostCallsALibraryThroughItsBindingTest {
                         println!("again: {}", library.run(|_| ()).unwrap_err());
                     })
                     .unwrap();
-                println!("after: {}", library.run(|run| shop::squared(run, 3).unwrap()).unwrap());
+                println!("after: {}", library.run(|run| squared::call(run, 3).unwrap()).unwrap());
             }
             """;
 

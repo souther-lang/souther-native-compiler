@@ -36,7 +36,8 @@ class ARustHostHandsOverAndReadsBackADecimalTest {
             """;
 
     private static final String HOST = """
-            use pricing_binding::pricing::{self, Discount, Priced};
+            use pricing_binding::pricing::behavior;
+            use pricing_binding::pricing::data::declared::{Discount, Priced};
             use pricing_binding::{Decimal, Library};
 
             fn shown(d: &Decimal) -> String {
@@ -51,21 +52,21 @@ class ARustHostHandsOverAndReadsBackADecimalTest {
                     .run(|run| {
                         let amount = Decimal::new("1999", 2).unwrap();
                         let rate = Decimal::new("108", 2).unwrap();
-                        println!("taxed: {}", shown(&pricing::taxed(run, &amount, &rate).unwrap()));
+                        println!("taxed: {}", shown(&behavior::taxed::call(run, &amount, &rate).unwrap()));
                         let xs = [Decimal::of(15, 1), Decimal::of(150, 2), Decimal::of(-3, 0)];
-                        println!("total: {}", shown(&pricing::total(run, &xs).unwrap()));
+                        println!("total: {}", shown(&behavior::total::call(run, &xs).unwrap()));
 
                         let priced = Priced::new(run, &Decimal::new("-0150", 3).unwrap(), "back")
                             .unwrap().into_result().unwrap();
                         println!("priced: {} {}", shown(&priced.amount()), priced.note());
-                        println!("priced encoded: {}", priced.encode());
+                        println!("priced encoded: {}", Priced::encode(&priced));
 
                         let some = Discount::new(run, Some(&rate)).unwrap().into_result().unwrap();
                         let none = Discount::new(run, None).unwrap().into_result().unwrap();
                         println!("rate: {:?} {:?}", some.rate().map(|it| shown(&it)), none.rate());
                         println!("or nought: {} {}",
-                            shown(&pricing::orNought(run, some).unwrap()),
-                            shown(&pricing::orNought(run, none).unwrap()));
+                            shown(&behavior::orNought::call(run, some).unwrap()),
+                            shown(&behavior::orNought::call(run, none).unwrap()));
                     })
                     .unwrap();
                 println!("refused: {}", Decimal::new("1.5", 0).unwrap_err());

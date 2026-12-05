@@ -36,7 +36,8 @@ class ARustHostHandsOverAndReadsBackASetAndAMapTest {
             """;
 
     private static final String HOST = """
-            use tally_binding::tally::{self, Tally};
+            use tally_binding::tally::behavior;
+            use tally_binding::tally::data::declared::Tally;
             use tally_binding::Library;
 
             fn main() {
@@ -45,13 +46,13 @@ class ARustHostHandsOverAndReadsBackASetAndAMapTest {
                 let library = unsafe { Library::load(&path) }.expect("the library loads");
                 library
                     .run(|run| {
-                        println!("sized: {}", tally::sized(run, &[3, 1, 3, 2]).unwrap());
+                        println!("sized: {}", behavior::sized::call(run, &[3, 1, 3, 2]).unwrap());
                         let words = ["b".to_owned(), "a".to_owned(), "b".to_owned()];
-                        let mut counted = tally::counted(run, &words).unwrap();
+                        let mut counted = behavior::counted::call(run, &words).unwrap();
                         counted.sort();
                         println!("counted: {counted:?}");
                         let entries = [("a".to_owned(), 1), ("b".to_owned(), 2), ("a".to_owned(), 5)];
-                        println!("total: {}", tally::total(run, &entries).unwrap());
+                        println!("total: {}", behavior::total::call(run, &entries).unwrap());
 
                         let tags = ["y".to_owned(), "x".to_owned(), "y".to_owned()];
                         let counts = [("k".to_owned(), 1), ("j".to_owned(), 2)];
@@ -59,8 +60,8 @@ class ARustHostHandsOverAndReadsBackASetAndAMapTest {
                         let mut tags = held.tags();
                         tags.sort();
                         println!("tags: {tags:?}");
-                        println!("tallied: {}", tally::tallied(run, held).unwrap());
-                        println!("written: {}", held.encode());
+                        println!("tallied: {}", behavior::tallied::call(run, held).unwrap());
+                        println!("written: {}", Tally::encode(&held));
                     })
                     .unwrap();
             }

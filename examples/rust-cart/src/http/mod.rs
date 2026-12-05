@@ -18,10 +18,11 @@ use axum::extract::{Query, State};
 use axum::response::Response;
 use axum::routing::post;
 use model::Construction;
-use model::com::example::cart::domain::{
-    CartFullOrItemAddedOrProductNotFoundOrSaleEnded as Added,
-    EmptyCartOrOrderPlacedOrProductNotFoundOrSaleEnded as Placed,
-    EmptyCartOrProductNotFoundOrQuotationOrSaleEnded as Quoted, OrderId, OrdererCase, QuoteId,
+use model::com::example::cart::domain::behavior::{
+    addItemToCart::Result as Added, issueQuote::Result as Quoted, placeOrder::Result as Placed,
+};
+use model::com::example::cart::domain::data::declared::{
+    Order, OrderId, Orderer, Quotation, QuoteId,
 };
 use rusqlite::Connection;
 use serde_json::json;
@@ -78,7 +79,7 @@ async fn checkout(State(app): State<App>, body: String) -> Response {
                 .call(run, order_id, user_id, orderer)?
             {
                 Placed::OrderPlaced(placed) => {
-                    Commit(response::created(Some(placed.order().encode())))
+                    Commit(response::created(Some(Order::encode(&placed.order()))))
                 }
                 Placed::EmptyCart(_) => Rollback(response::unprocessable("empty_cart")),
                 Placed::SaleEnded(_) => Rollback(response::unprocessable("sale_ended")),
@@ -99,9 +100,9 @@ async fn quote(State(app): State<App>, body: String) -> Response {
             Err(issues) => return Ok(Rollback(response::bad_request(&issues))),
         };
         // issueQuote takes a Corporation, so the orderer is narrowed here, over both of its cases.
-        let corporation = match orderer.case() {
-            OrdererCase::Corporation(corporation) => corporation,
-            OrdererCase::Individual(_) => {
+        let corporation = match Orderer::which(&orderer) {
+            Orderer::Case::Corporation(corporation) => corporation,
+            Orderer::Case::Individual(_) => {
                 return Ok(Rollback(response::unprocessable(
                     "quote_for_corporations_only",
                 )));
@@ -129,7 +130,7 @@ async fn quote(State(app): State<App>, body: String) -> Response {
                 .issue_quote
                 .call(run, quote_id, user_id, corporation, today)?
             {
-                Quoted::Quotation(quotation) => Commit(response::ok(quotation.encode())),
+                Quoted::Quotation(quotation) => Commit(response::ok(Quotation::encode(&quotation))),
                 Quoted::EmptyCart(_) => Rollback(response::unprocessable("empty_cart")),
                 Quoted::SaleEnded(_) => Rollback(response::unprocessable("sale_ended")),
                 Quoted::ProductNotFound(_) => {

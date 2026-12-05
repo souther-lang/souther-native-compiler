@@ -21,7 +21,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ARustHostCallsAndHandsOverAFunctionValueTest {
 
     private static final String HOST = """
-            use calling::m::{self, FnIntToInt};
+            use calling::m::data::shape::Fn1_Int_Int;
+            use calling::m::data::values;
             use calling::{Failure, Library};
 
             fn main() {
@@ -30,31 +31,31 @@ class ARustHostCallsAndHandsOverAFunctionValueTest {
                 let library = unsafe { Library::load(&path) }.expect("the library loads");
                 library
                     .run(|run| {
-                        let bump = m::bump(run).unwrap();
+                        let bump = values::bump(run).unwrap();
                         println!("bump: {}", bump.call(run, 3).unwrap());
-                        let twice = m::twice(run).unwrap();
+                        let twice = values::twice(run).unwrap();
                         println!("twice bump: {}", twice.call(run, bump.clone(), 1).unwrap());
-                        let tripled = FnIntToInt::host(|_, x| Ok(x * 3));
+                        let tripled = Fn1_Int_Int::host(|_, x| Ok(x * 3));
                         println!("twice hosted: {}", twice.call(run, tripled.clone(), 2).unwrap());
                         println!("hosted alone: {}", tripled.call(run, 4).unwrap());
-                        let refusing = FnIntToInt::host(|_, x| Err(format!("refused {x}").into()));
+                        let refusing = Fn1_Int_Int::host(|_, x| Err(format!("refused {x}").into()));
                         match twice.call(run, refusing, 2) {
                             Err(Failure::Host(failure)) => println!("failed: {failure}"),
                             other => println!("failed: {:?}", other.map(|_| ())),
                         }
-                        match m::overflow(run).unwrap().call(run, 1) {
+                        match values::overflow(run).unwrap().call(run, 1) {
                             Err(Failure::Abort(abort)) => println!("overflow: {}", abort.name()),
                             other => println!("overflow: {:?}", other.map(|_| ())),
                         }
-                        println!("pairing: {:?}", m::pairing(run).unwrap().call(run, -4).unwrap());
-                        let deep = m::deep(run).unwrap();
+                        println!("pairing: {:?}", values::pairing(run).unwrap().call(run, -4).unwrap());
+                        let deep = values::deep(run).unwrap();
                         for x in [1, 0, -1] {
                             println!("deep {x}: {:?}", deep.call(run, x).unwrap());
                         }
-                        let meet = m::meet(run).unwrap();
+                        let meet = values::meet(run).unwrap();
                         println!("meet: {:?} {:?}", meet.call(run, (4, Some(7))).unwrap(),
                             meet.call(run, (4, None)).unwrap());
-                        let lifted = m::lifted(run).unwrap().call(run, 10).unwrap();
+                        let lifted = values::lifted(run).unwrap().call(run, 10).unwrap();
                         println!("lifted: {}", lifted.call(run, 1).unwrap());
 
                         // One function of the host's handed over again and again in a run is one

@@ -42,7 +42,8 @@ class ARustHostHandsOverAndReadsBackAListTest {
             """;
 
     private static final String HOST = """
-            use cart_binding::cart::{self, Grid, Notes, Order, OrderLine, PricedCart};
+            use cart_binding::cart::behavior;
+            use cart_binding::cart::data::declared::{Grid, Notes, Order, OrderLine, PricedCart};
             use cart_binding::{Construction, Library};
 
             fn main() {
@@ -54,14 +55,14 @@ class ARustHostHandsOverAndReadsBackAListTest {
                         let apple = OrderLine::new(run, "apple", 2, 30).unwrap().into_result().unwrap();
                         let pear = OrderLine::new(run, "pear", 1, 50).unwrap().into_result().unwrap();
                         let order = Order::new(run, &[apple, pear]).unwrap().into_result().unwrap();
-                        println!("total: {}", cart::totalOf(run, order).unwrap());
+                        println!("total: {}", behavior::totalOf::call(run, order).unwrap());
                         let skus: Vec<String> = order.lines().iter().map(|it| it.sku()).collect();
                         println!("lines: {skus:?}");
 
-                        let echoed = cart::echoed(run, &[pear, apple, pear]).unwrap();
+                        let echoed = behavior::echoed::call(run, &[pear, apple, pear]).unwrap();
                         let skus: Vec<String> = echoed.iter().map(|it| it.sku()).collect();
                         println!("echoed: {skus:?}");
-                        println!("echoed none: {}", cart::echoed(run, &[]).unwrap().len());
+                        println!("echoed none: {}", behavior::echoed::call(run, &[]).unwrap().len());
 
                         match PricedCart::new(run, &[], 0).unwrap() {
                             Construction::Value(_) => println!("empty cart: built"),
@@ -75,7 +76,7 @@ class ARustHostHandsOverAndReadsBackAListTest {
                         let rows = [vec![1, 2, 3], vec![], vec![4]];
                         let grid = Grid::new(run, &rows).unwrap().into_result().unwrap();
                         println!("grid: {:?}", grid.rows());
-                        println!("grid encoded: {}", grid.encode());
+                        println!("grid encoded: {}", Grid::encode(&grid));
                     })
                     .unwrap();
             }

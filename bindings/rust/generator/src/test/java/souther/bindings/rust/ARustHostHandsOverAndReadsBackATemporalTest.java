@@ -39,7 +39,8 @@ class ARustHostHandsOverAndReadsBackATemporalTest {
             """;
 
     private static final String HOST = """
-            use calendar::cal::{self, Booking, DateOrMissing};
+            use calendar::cal::behavior::{self, parsed};
+            use calendar::cal::data::declared::Booking;
             use calendar::{Date, DateTime, Instant, Library, Time};
 
             fn main() {
@@ -49,26 +50,26 @@ class ARustHostHandsOverAndReadsBackATemporalTest {
                 library
                     .run(|run| {
                         let leap = Date::new(2024, 2, 28).unwrap();
-                        println!("shifted: {}", cal::shifted(run, leap, 1).unwrap());
-                        println!("shifted back: {}", cal::shifted(run, Date::new(1, 1, 1).unwrap(), -1).unwrap());
+                        println!("shifted: {}", behavior::shifted::call(run, leap, 1).unwrap());
+                        println!("shifted back: {}", behavior::shifted::call(run, Date::new(1, 1, 1).unwrap(), -1).unwrap());
                         for (y, m, d) in [(2023, 2, 29), (2024, 2, 29)] {
-                            match cal::parsed(run, y, m, d).unwrap() {
-                                DateOrMissing::Date(day) => println!("parsed: {day:?}"),
-                                DateOrMissing::Missing(_) => println!("parsed: missing"),
+                            match behavior::parsed::call(run, y, m, d).unwrap() {
+                                parsed::Result::Date(day) => println!("parsed: {day:?}"),
+                                parsed::Result::Missing(_) => println!("parsed: missing"),
                             }
                         }
                         let at = DateTime::new(leap, Time::new(9, 30, 15).unwrap());
-                        println!("clock: {}", cal::clockOf(run, at).unwrap());
+                        println!("clock: {}", behavior::clockOf::call(run, at).unwrap());
                         let early = Instant::new(-1, 500_000_000).unwrap();
                         let late = Instant::new(1_700_000_000, 123_000).unwrap();
-                        println!("later: {} {}", cal::later(run, early, late).unwrap(),
-                            cal::later(run, late, early).unwrap());
-                        println!("seen: {}", cal::seen(run, late).unwrap());
+                        println!("later: {} {}", behavior::later::call(run, early, late).unwrap(),
+                            behavior::later::call(run, late, early).unwrap());
+                        println!("seen: {}", behavior::seen::call(run, late).unwrap());
                         let booking = Booking::new(run, leap, Time::new(7, 5, 0).unwrap(), at, early)
                             .unwrap().into_result().unwrap();
                         println!("booking: {} {} {} {}", booking.day(), booking.start(), booking.at(),
                             booking.seen().nano());
-                        println!("encoded: {}", booking.encode());
+                        println!("encoded: {}", Booking::encode(&booking));
                     })
                     .unwrap();
                 println!("refused: {}", Date::new(2023, 2, 29).unwrap_err());

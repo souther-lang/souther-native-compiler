@@ -27,7 +27,7 @@ class ARustHostIsHandedEachValueOfAnIssueAsItsTypeTest {
                     .formatted(row.label(), row.type(), rust(row.document())));
         }
         return """
-                use issues_binding::meta::*;
+                use issues_binding::meta::data::declared::*;
                 use issues_binding::raoh::json::prelude::*;
                 use issues_binding::raoh::{Issues, MetaValue};
                 use issues_binding::{Decoding, Library};
