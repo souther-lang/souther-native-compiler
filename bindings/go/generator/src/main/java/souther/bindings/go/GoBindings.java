@@ -122,6 +122,11 @@ public final class GoBindings {
          */
         final StringBuilder named = new StringBuilder();
         final Map<String, Function> shims = new LinkedHashMap<>();
+        /** Where a host finds the module: the package that offers what {@link #path} defines. */
+        final List<String> offeredAt;
+        final String offeredPath;
+        /** What the module offers a host, in the order it is written. */
+        final List<Offered> offered = new ArrayList<>();
         /** What a host implements that the library calls back: each an exported function and what it needs declared. */
         final List<Callback> callbacks = new ArrayList<>();
         /** The C declarations and functions written beside the shims. */
@@ -129,10 +134,33 @@ public final class GoBindings {
 
         GoModule(Manifest.Module module, List<String> path) {
             this.module = module;
-            this.path = path;
-            this.importPath = GoBindings.this.importPath + "/" + String.join("/", path);
+            this.offeredAt = path;
+            this.offeredPath = GoBindings.this.importPath + "/" + String.join("/", path);
+            List<String> defined = new ArrayList<>(DEFINED);
+            defined.addAll(path);
+            this.path = List.copyOf(defined);
+            this.importPath = GoBindings.this.importPath + "/" + String.join("/", this.path);
             this.imports = new Body.Imports(GoBindings.this.importPath, importPath);
             this.names = new Claimed("the package of module `" + module.name() + "`");
+        }
+
+        /** Offers a host the type {@code name} of this module's. */
+        void type(String name) {
+            offered.add(new Offered.OfType(name));
+        }
+
+        /**
+         * Offers a host the function {@code name} of this module's, taking {@code takes} and
+         * answering what {@code answers} writes, each type spelled for the file that names it.
+         */
+        void function(String name, List<Taken> takes,
+                      java.util.function.Function<Body.Imports, String> answers) {
+            offered.add(new Offered.OfFunction(name, List.copyOf(takes), answers));
+        }
+
+        /** How {@code imports} names the type {@code name} of this module's. */
+        String named(Body.Imports imports, String name) {
+            return imports.module(importPath) + name;
         }
 
         /** The name of the C function that calls {@code function} through its address. */
@@ -140,6 +168,37 @@ public final class GoBindings {
             shims.putIfAbsent(function.name(), function);
             symbols.add(function.name());
             return "C.call_" + function.name();
+        }
+    }
+
+    /**
+     * Where the packages that define what a module is are, under the binding's root: every type of
+     * a module, and every function on one, is defined in a package no host can import, and the
+     * packages a host imports name them. So what a public package is called, and how many of them
+     * a module is offered through, decides nothing about which type a value is of, and a public
+     * package uses no cgo.
+     */
+    private static final List<String> DEFINED = List.of("internal", "model");
+
+    /** One parameter of a function a host is offered: its name, and its type for a file's imports. */
+    private record Taken(String name, java.util.function.Function<Body.Imports, String> type) {
+    }
+
+    /** The run every function that takes one takes first. */
+    private static final Taken RUN = new Taken(GoNames.RUN, in -> "*" + in.lib() + ".Run");
+
+    /** Something of a module's a host is offered by name. */
+    private sealed interface Offered {
+
+        /** The name the package that defines it gives it. */
+        String name();
+
+        record OfType(String name) implements Offered {
+        }
+
+        record OfFunction(String name, List<Taken> takes,
+                          java.util.function.Function<Body.Imports, String> answers)
+                implements Offered {
         }
     }
 
@@ -181,6 +240,7 @@ public final class GoBindings {
         assertAcyclic();
         for (GoModule at : modules.values()) {
             moduleFile(at);
+            offeredFile(at);
         }
         library();
         binding();
@@ -364,6 +424,15 @@ public final class GoBindings {
                 .map(it -> it.type(imports)).collect(java.util.stream.Collectors.joining(", ")))
                 + " to " + answers.type(imports);
         String host = name + "Host";
+        at.type(name);
+        at.type(host);
+        at.function("Host" + name, List.of(new Taken("f", in -> {
+            List<String> given = new ArrayList<>(List.of("r *" + in.lib() + ".Run"));
+            for (int place = 0; place < takes.size(); place++) {
+                given.add(inputs.get(place) + " " + takes.get(place).type(in));
+            }
+            return "func(" + String.join(", ", given) + ") (" + answers.type(in) + ", error)";
+        })), in -> at.named(in, name));
         StringBuilder out = new StringBuilder();
         out.append("\n// ").append(name).append(" is ").append(what)
                 .append(": one the library made, or a function of the host's own.\n")
@@ -620,6 +689,7 @@ public final class GoBindings {
         }
         at.names.claim(name, "the interface of the union `" + what + "`");
         String marker = "is" + name;
+        at.type(name);
         StringBuilder out = new StringBuilder();
         out.append("\n// ").append(name).append(" is a value of `").append(what)
                 .append("`: one of its members. A type switch tells them apart: a member declared in\n")
@@ -635,6 +705,7 @@ public final class GoBindings {
             }
             String variant = at.names.claim(name + member.variant(), "the member `" + member.variant()
                     + "` of the union `" + what + "`");
+            at.type(variant);
             out.append("\n// ").append(variant).append(" is the member ").append(member.variant())
                     .append(" of `").append(what).append("`.\n").append("type ").append(variant)
                     .append(" struct {\n\tValue ").append(member.whole().type(at.imports))
@@ -681,6 +752,7 @@ public final class GoBindings {
             String what = "field `" + it.key() + "." + field.name() + "`";
             readers.add(methods.claim(GoNames.exported(field.name(), what), what));
         }
+        at.type(it.name());
         at.items.append("\n// ").append(it.name()).append(" is a value of `").append(it.key())
                 .append("`, held where the library made it. Its zero value holds none.\n")
                 .append("type ").append(it.name()).append(" struct {\n")
@@ -775,6 +847,7 @@ public final class GoBindings {
         String souther = at.imports.souther();
         String caseType = at.names.claim(it.name() + "Case", "the cases of `" + it.key() + "`");
         String marker = "is" + caseType;
+        at.type(caseType);
         StringBuilder out = new StringBuilder();
         out.append("\n// ").append(caseType).append(" is the case a value of `").append(it.key())
                 .append("` is, as the value of that case. A type switch tells them apart: a case declared\n")
@@ -791,6 +864,7 @@ public final class GoBindings {
             }
             String variant = it.name() + arm.variant();
             at.names.claim(variant, "the case `" + arm.variant() + "` of `" + it.key() + "`");
+            at.type(variant);
             out.append("\n// ").append(variant).append(" is the case ").append(arm.variant())
                     .append(" of `").append(it.key()).append("`.\n").append("type ").append(variant)
                     .append(" struct");
@@ -835,6 +909,9 @@ public final class GoBindings {
             if (within) {
                 String name = at.names.claim(it.name() + "From" + other.name(),
                         "the conversion of `" + other.key() + "` to `" + it.key() + "`");
+                at.function(name, List.of(new Taken("v",
+                        in -> in.module(other.importPath()) + other.name())),
+                        in -> at.named(in, it.name()));
                 out.append("\n// ").append(name).append(" is a value of `").append(other.key())
                         .append("` as one of `").append(it.key()).append("`.\n")
                         .append("func ").append(name).append("(v ")
@@ -900,6 +977,10 @@ public final class GoBindings {
                 .append(".Run, json []byte) (").append(it.name()).append(", error) {\n").append(body)
                 .append("}\n");
         String decoder = at.names.claim(it.name() + "Decoder", "the raoh decoder of `" + it.key() + "`");
+        at.function(name, List.of(RUN, new Taken("json", in -> "[]byte")),
+                in -> "(" + at.named(in, it.name()) + ", error)");
+        at.function(decoder, List.of(RUN),
+                in -> in.raoh() + ".Decoder[any, " + at.named(in, it.name()) + "]");
         at.items.append("\n// ").append(decoder).append(" is ").append(name)
                 .append(" as a raoh decoder of what a host decoded, reading in r:\n")
                 .append("// composed with a host's own decoders, its issues come back with theirs, at the path it is reached at.\n")
@@ -1047,6 +1128,13 @@ public final class GoBindings {
                             List<String> names, List<Crossing> takes, Crossing answers,
                             Function function, @Nullable Before before, boolean constructed) {
         written(takes, answers);
+        if (receiver == null) {
+            List<Taken> offered = new ArrayList<>(List.of(RUN));
+            for (int place = 0; place < takes.size(); place++) {
+                offered.add(new Taken(names.get(place), takes.get(place)::type));
+            }
+            at.function(name, offered, in -> "(" + answers.type(in) + ", error)");
+        }
         Body.Imports imports = at.imports;
         String souther = imports.souther();
         // The model's names first, so that whatever the function writes of its own yields to them.
@@ -1244,6 +1332,8 @@ public final class GoBindings {
         for (int place = 0; place < takes.size(); place++) {
             parameters.add(names.get(place) + " " + takes.get(place).type(imports));
         }
+        at.type(trait);
+        at.type(it.capability());
         at.items.append("\n// ").append(trait).append(" is what implements `").append(it.key())
                 .append("`, which the library asks a host to implement. Made into a\n// ")
                 .append(it.capability()).append(" it is handed to what requires the behavior, and the"
@@ -1262,6 +1352,8 @@ public final class GoBindings {
                 + " implementation: the\n// implementation, and the run its capability was made in.\n")
                 .append("type ").append(hosted).append(" struct {\n\torigin *").append(lib)
                 .append(".Run\n\timpl   ").append(trait).append("\n}\n");
+        at.function("Implement" + trait, List.of(RUN, new Taken("impl", in -> at.named(in, trait))),
+                in -> at.named(in, it.capability()));
         at.items.append("\n// Implement").append(trait).append(" makes a capability of impl as `")
                 .append(it.key()).append("`, held until r ends.\n")
                 .append("func Implement").append(trait).append("(r *").append(lib).append(".Run, impl ")
@@ -1293,6 +1385,8 @@ public final class GoBindings {
         String lib = imports.lib();
         String trait = it.type();
         String row = lib + ".Row[" + trait + "]";
+        at.function(trait + "Examples", List.of(),
+                in -> "[]" + in.lib() + ".Row[" + at.named(in, trait) + "]");
         StringBuilder go = new StringBuilder();
         go.append("\n// ").append(trait).append("Examples are the rows of `").append(it.key())
                 .append("`, in the order they are written, each\n// run against an implementation of")
@@ -1519,6 +1613,7 @@ public final class GoBindings {
         Names scope = new Names(List.of());
         scope.fixed(GoNames.RUN);
         List<String> parameters = new ArrayList<>(List.of(GoNames.RUN + " *" + lib + ".Run"));
+        List<Taken> bound = new ArrayList<>(List.of(RUN));
         List<String> capabilities = new ArrayList<>();
         for (int place = 0; place < requires.size(); place++) {
             Manifest.Required each = requires.get(place);
@@ -1526,8 +1621,10 @@ public final class GoBindings {
                     "requirement `" + each.name() + "`") : "dependency" + place;
             String name = scope.fixed(preferred.endsWith("_") ? "dependency" + place : preferred);
             parameters.add(name + " " + behaviorTypes.get(each.key()).requirement(imports));
+            bound.add(new Taken(name, behaviorTypes.get(each.key())::requirement));
             capabilities.add(name + ".Cap__");
         }
+        at.function("Bind" + it.type(), bound, in -> at.named(in, it.capability()));
         String bindClosure = "nil";
         StringBuilder bind = new StringBuilder();
         if (construction != null && construction.bind() != null) {
@@ -1537,6 +1634,7 @@ public final class GoBindings {
             bindClosure = "func(capability, requirements " + unsafe + ".Pointer) {\n\t\t"
                     + at.shim(construction.bind()) + "(" + fn + ", capability, requirements)\n\t}";
         }
+        at.type(it.capability());
         at.items.append("\n// ").append(it.capability()).append(" is `").append(it.key())
                 .append("` as an application holds it: bound to what stands for each behavior it\n")
                 .append("// requires, which each call is made with.\n")
@@ -1625,6 +1723,44 @@ public final class GoBindings {
             header.add("souther.ffi.h");
             declarations(header);
         }
+    }
+
+    /**
+     * The package a host imports for {@code at}: each type of the module as a name for the type
+     * its defining package holds, and each function as one that calls the defining package's.
+     */
+    private void offeredFile(GoModule at) throws IOException {
+        String pkg = at.offeredAt.getLast();
+        Body.Imports imports = new Body.Imports(importPath, at.offeredPath);
+        StringBuilder items = new StringBuilder();
+        for (Offered each : at.offered) {
+            switch (each) {
+                case Offered.OfType it -> items.append("\ntype ").append(it.name()).append(" = ")
+                        .append(at.named(imports, it.name())).append("\n");
+                case Offered.OfFunction it -> {
+                    List<String> takes = it.takes().stream()
+                            .map(taken -> taken.name() + " " + taken.type().apply(imports)).toList();
+                    items.append("\nfunc ").append(it.name()).append("(")
+                            .append(String.join(", ", takes)).append(") ")
+                            .append(it.answers().apply(imports)).append(" {\n\treturn ")
+                            .append(at.named(imports, it.name())).append("(")
+                            .append(it.takes().stream().map(Taken::name)
+                                    .collect(java.util.stream.Collectors.joining(", ")))
+                            .append(")\n}\n");
+                }
+            }
+        }
+        StringBuilder go = new StringBuilder(header());
+        go.append("// Package ").append(pkg).append(" is module `").append(at.module.name())
+                .append("` of the model.\n").append("package ").append(pkg).append("\n");
+        String written = imports.written();
+        if (!written.isEmpty()) {
+            go.append("\n").append(written.stripTrailing()).append("\n");
+        }
+        go.append(items);
+        List<String> file = new ArrayList<>(at.offeredAt);
+        file.add("module.go");
+        file(file, go.toString());
     }
 
     private void declarations(List<String> parts) throws IOException {

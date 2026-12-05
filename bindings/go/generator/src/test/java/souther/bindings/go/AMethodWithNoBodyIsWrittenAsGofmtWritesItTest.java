@@ -48,7 +48,7 @@ class AMethodWithNoBodyIsWrittenAsGofmtWritesItTest {
         Generated binding = GoHost.generated(library, into.resolve("binding"), "example.com/books");
 
         GoHost.formatted(binding);
-        String module = Files.readString(into.resolve("binding/ledger/module.go"), StandardCharsets.UTF_8);
+        String module = Files.readString(into.resolve("binding/internal/model/ledger/module.go"), StandardCharsets.UTF_8);
         assertThat(module)
                 .contains("func (BoolOrIntOrSettledAfterVeryManyAttemptsNowInt)"
                         + " isBoolOrIntOrSettledAfterVeryManyAttemptsNow() {}\n")

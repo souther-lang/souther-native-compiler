@@ -138,7 +138,7 @@ class ATypeWrittenForAFunctionTypeIsNamedWhereSomethingWrittenHoldsItTest {
     private static String inPackage(Generated generated, String name) throws IOException {
         StringBuilder written = new StringBuilder();
         for (Path file : generated.files()) {
-            if (file.getParent().equals(generated.root().resolve(name))) {
+            if (file.getParent().equals(generated.root().resolve("internal/model").resolve(name))) {
                 written.append(Files.readString(file));
             }
         }
