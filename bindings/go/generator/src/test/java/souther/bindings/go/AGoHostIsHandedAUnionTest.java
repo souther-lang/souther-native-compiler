@@ -138,7 +138,7 @@ class AGoHostIsHandedAUnionTest {
             			return "free"
             		case shop.Paid:
             			return fmt.Sprintf("paid %d", settled.Amount().Value())
-            		case Settled.CaseKept:
+            		case Settled.Kept:
             			return "a case the model keeps"
             		}
             	}

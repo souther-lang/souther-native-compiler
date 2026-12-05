@@ -37,14 +37,18 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
             module m exposing ( Order, Paid, Unpaid, State, NewOrder, OrderCase, OrderDecoder,
                                 DecodeOrder, StateCase, StateFromPaid, StateKept, CaseKept, PickImplementation,
                                 ImplementPick, PickExamples, BindUseIt, UseItBound, Result, Bound,
-                                Call, Case, New, Which, Behavior, orderOf, stateOf, useIt,
-                                pickBound, select, main, calling, bind )
+                                Call, Case, New, Which, Behavior, Tri, Kept, orderOf, stateOf, useIt,
+                                pickBound, select, main, calling, bind, triOf )
 
             data Order = { ref__: Int, cap__: Int, host__: Int, encode: Int, decode: Int,
                            which: Int, call: Int, ref: Int }
             data Paid
             data Unpaid = Int
             data State = Paid | Unpaid
+
+            data Kept = Int
+            data Hidden = Int
+            data Tri = Kept | Hidden | Paid
 
             data NewOrder = Int
             data OrderCase = Int
@@ -94,6 +98,22 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
 
             behavior bind : (n: Int) -> Int | Paid
             let bind (n) = if n > 0 then n else Paid
+
+            behavior triOf : (n: Int) -> Tri
+            let triOf (n) = if n > 1 then Kept(n) else if n > 0 then Hidden(n) else Paid
+            """;
+
+    /**
+     * A module called what Go reads a directory of as more than a package, with a type called what
+     * a file that calls C calls C, and a type called what a case a model keeps is offered as.
+     */
+    private static final String INTERNAL = """
+            module internal exposing ( C, cOf )
+
+            data C = { c: Int }
+
+            behavior cOf : (n: Int) -> C
+            let cOf (n) = C { c = n }
             """;
 
     private static final String HOST = """
@@ -104,6 +124,8 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
             	"os"
 
             	"example.com/names"
+            	internal_ "example.com/names/internal-"
+            	"example.com/names/internal-/behavior/cOf"
             	"example.com/names/m"
             	"example.com/names/m/behavior/bind"
             	"example.com/names/m/behavior/calling"
@@ -113,12 +135,14 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
             	"example.com/names/m/behavior/pickBound"
             	select_ "example.com/names/m/behavior/select-"
             	"example.com/names/m/behavior/stateOf"
+            	"example.com/names/m/behavior/triOf"
             	"example.com/names/m/behavior/useIt"
             	"example.com/names/m/data/declared/Bound"
             	"example.com/names/m/data/declared/Case"
             	"example.com/names/m/data/declared/New"
             	"example.com/names/m/data/declared/NewOrder"
             	"example.com/names/m/data/declared/State"
+            	"example.com/names/m/data/declared/Tri"
             	"example.com/names/m/data/declared/UseItBound"
             )
 
@@ -170,6 +194,20 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
             				fmt.Println("bind: paid")
             			}
             		}
+            		for _, n := range []int64{0, 1, 2} {
+            			switch it := Tri.Which(made(triOf.Call(r, n))).(type) {
+            			case m.Paid:
+            				fmt.Println("tri: paid")
+            			case Tri.Kept:
+            				var kept m.Tri = it.Value
+            				_ = kept
+            				fmt.Println("tri: kept by the model")
+            			case m.Kept:
+            				fmt.Println("tri: the type called Kept", it.Value())
+            			}
+            		}
+            		var held internal_.C = made(cOf.Call(r, 9))
+            		fmt.Println("internal:", held.C())
             		return nil
             	})
             	if err != nil {
@@ -179,7 +217,7 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
             """;
 
     private static final HostSuite.Scenario SCENARIO =
-            GoHost.HOSTS.scenario(HOST, "example.com/names", NAMES);
+            GoHost.HOSTS.scenario(HOST, "example.com/names", NAMES, INTERNAL);
 
     @Test
     void whatAModelCallsItsOwnIsWrittenAsItSays() throws Exception {
@@ -191,6 +229,10 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
                 behaviors: 14 10 20 30 40
                 bind: paid
                 bind: 1
+                tri: paid
+                tri: kept by the model
+                tri: the type called Kept 2
+                internal: 9
                 """);
     }
 

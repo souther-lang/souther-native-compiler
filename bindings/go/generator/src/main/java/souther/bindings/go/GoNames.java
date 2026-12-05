@@ -71,7 +71,7 @@ final class GoNames {
         return name.matches(MODULE_ALIAS + "[0-9]+");
     }
 
-    /** Names a top module of the model may not be, since a directory of that name means more. */
+    /** The directories Go reads as more than a package. */
     private static final Set<String> DIRECTORIES = Set.of("internal", "vendor", "testdata");
 
     /**
@@ -91,9 +91,10 @@ final class GoNames {
         return namesNoPackage(name) ? name + "-" : name;
     }
 
-    /** What the package written for {@code name} of the model's calls itself, which no host has to write. */
-    static String packageNamed(String name) {
-        return namesNoPackage(name) ? name + "_" : name;
+    /** What the package in {@code directory}, one {@link #directory} wrote, calls itself. */
+    static String packageIn(String directory) {
+        return directory.endsWith("-") ? directory.substring(0, directory.length() - 1) + "_"
+                : directory;
     }
 
     /** What Go calls {@code name}, as a package member: the first letter a capital. */
@@ -107,11 +108,7 @@ final class GoNames {
                     + " starts with anything but a letter of the alphabet has no capital to start"
                     + " with");
         }
-        String exported = Character.toUpperCase(first) + name.substring(1);
-        if (exported.equals("C")) {
-            throw new NotBindable(what + " would be `C`, which a file that calls C reads as C");
-        }
-        return exported;
+        return Character.toUpperCase(first) + name.substring(1);
     }
 
     /**
@@ -127,8 +124,8 @@ final class GoNames {
     }
 
     /**
-     * The directories a module is written in, one for each of its dotted parts, each a name Go
-     * takes as the name of a package.
+     * The directories a module is written in, one for each of its dotted parts: the part, or what
+     * {@link #directory} writes where Go would not take it for a package's name.
      */
     static List<String> modulePath(String module) {
         return Arrays.stream(module.split("\\.", -1)).map(part -> {
@@ -137,11 +134,7 @@ final class GoNames {
                 throw new NotBindable("module `" + module + "` has a part `" + part + "`, which"
                         + " Go takes for no package's name");
             }
-            if (KEYWORDS.contains(part) || part.equals("main") || DIRECTORIES.contains(part)) {
-                throw new NotBindable("module `" + module + "` has a part `" + part + "`, which"
-                        + " Go cannot name a package, or reads as more than a name");
-            }
-            return part;
+            return directory(part);
         }).toList();
     }
 

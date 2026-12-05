@@ -32,10 +32,14 @@ class TheNamesGoTakesAndRefusesTest {
     }
 
     @Test
-    void aModuleIsAPackageOfEachPartAndRefusesWhatGoOrTheToolsReadAsMore() {
+    void aModuleIsADirectoryOfEachPartAndOneGoOrTheToolsReadAsMoreIsWrittenBeforeAHyphen() {
         assertThat(GoNames.modulePath("cart.lines")).containsExactly("cart", "lines");
-        for (String refused : List.of("internal.x", "x.vendor", "x.testdata", "x.main", "x.type",
-                "_x.y", "x._y", "x.1y", "x.é")) {
+        assertThat(GoNames.modulePath("internal.x")).containsExactly("internal-", "x");
+        assertThat(GoNames.modulePath("x.vendor.testdata.main.type"))
+                .containsExactly("x", "vendor-", "testdata-", "main-", "type-");
+        assertThat(GoNames.packageIn("internal-")).isEqualTo("internal_");
+        assertThat(GoNames.packageIn("cart")).isEqualTo("cart");
+        for (String refused : List.of("_x.y", "x._y", "x.1y", "x.é")) {
             assertThatThrownBy(() -> GoNames.modulePath(refused)).as(refused)
                     .isInstanceOf(NotBindable.class);
         }
@@ -45,7 +49,8 @@ class TheNamesGoTakesAndRefusesTest {
     void aTypeIsExportedByItsFirstLetterAndACaseNameWithNoCapitalIsRefused() {
         assertThat(GoNames.exported("price", "a type")).isEqualTo("Price");
         assertThat(GoNames.exported("Price", "a type")).isEqualTo("Price");
-        for (String refused : List.of("_x", "1a", "c", "数量", "")) {
+        assertThat(GoNames.exported("c", "a type")).isEqualTo("C");
+        for (String refused : List.of("_x", "1a", "数量", "")) {
             assertThatThrownBy(() -> GoNames.exported(refused, "a type")).as(refused)
                     .isInstanceOf(NotBindable.class);
         }

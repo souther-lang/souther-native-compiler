@@ -524,6 +524,8 @@ method static Manifest.Way.values() -> Manifest.Way[]
 method static Manifest.Word.valueOf(java.lang.String) -> Manifest.Word
 method static Manifest.Word.values() -> Manifest.Word[]
 method static Manifest.of(java.util.Map<java.lang.String, java.lang.Integer>, java.util.Map<java.lang.String, java.lang.Integer>, java.util.List<Manifest.CaseCrossing>, java.util.List<Manifest.Module>) -> Manifest
+method static Structure.counted(java.lang.String) -> java.lang.String
+method static Structure.of(java.lang.String, Manifest.Type) -> java.lang.String
 method static SurfaceFingerprint.of(byte[], byte[]) -> SurfaceFingerprint
 method static ValueCrossing.shapes(java.util.List<ValueCrossing>) -> java.util.List<Manifest.Shape>
 method static ValueCrossing.types(java.util.List<ValueCrossing>) -> java.util.List<Manifest.Type>
@@ -677,6 +679,7 @@ type Manifest.UnionAnswer record
 type Manifest.Way enum
 type Manifest.Word enum
 type NotBindable final class extends java.lang.IllegalArgumentException
+type Structure final class
 type SurfaceFingerprint record
 type ValueCrossing sealed interface
 type ValueCrossing.FunctionValue record implements ValueCrossing

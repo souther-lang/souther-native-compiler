@@ -1,7 +1,6 @@
-package souther.bindings.go;
+package souther.bindings;
 
 import org.junit.jupiter.api.Test;
-import souther.bindings.Manifest;
 import souther.bindings.Manifest.Case;
 import souther.bindings.Manifest.Type;
 

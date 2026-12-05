@@ -11,6 +11,7 @@ import souther.bindings.Manifest.Parameter;
 import souther.bindings.Manifest.Type;
 import souther.bindings.Manifest.Word;
 import souther.bindings.NotBindable;
+import souther.bindings.Structure;
 import souther.bindings.ValueCrossing;
 
 import java.io.IOException;
@@ -964,7 +965,16 @@ public final class GoBindings {
      *               the sum's package, which the method of the cases is written on. Any other case
      *               is a type of the sum's, holding its value as {@code Value} where it has one.
      */
-    private record Arm(String variant, String holds, boolean itself, Declared type) {
+    private record Arm(String variant, String holds, boolean itself, Declared type, boolean kept) {
+
+        /**
+         * What the type of the case is called where {@code sum} is defined, for a case that is not
+         * its own type. One the model publishes is never called what the kept one is, whatever its
+         * name.
+         */
+        String definedFor(Declared sum) {
+            return sum.name() + (kept ? KEPT : "Case" + variant);
+        }
     }
 
     /**
@@ -976,7 +986,10 @@ public final class GoBindings {
      */
     static final String SUM_TYPE = "//\n//sumtype:decl\n";
 
-    /** The variant every case of a sum the model keeps is, holding the value as the sum. */
+    /**
+     * What every case of a sum the model keeps is offered as, holding the value as the sum. A case
+     * the model publishes is offered under a name beginning with {@code Case}, so this is none's.
+     */
     private static final String KEPT = "Kept";
 
     /**
@@ -993,22 +1006,17 @@ public final class GoBindings {
         }
         List<Arm> arms = new ArrayList<>();
         Set<String> variants = new java.util.HashSet<>();
-        Arm kept = new Arm(KEPT, of.name(), false, of);
+        Arm kept = new Arm(KEPT, of.name(), false, of, true);
         for (Case.Declared each : sum.cases()) {
             Declared it = declared.get(each.module() + "." + each.name());
             Arm arm = it == null ? kept : new Arm(it.name(),
                     at.imports.module(it.importPath()) + it.name(),
-                    it.importPath().equals(at.importPath), it);
-            if (!variants.add(arm.variant()) && arm != kept) {
+                    it.importPath().equals(at.importPath), it, false);
+            if (arm != kept && !variants.add(arm.variant())) {
                 throw new NotBindable("two cases of `" + of.key() + "` would both be `"
                         + arm.variant() + "` where a host is told which case a value is");
             }
             arms.add(arm);
-        }
-        if (arms.contains(kept)
-                && arms.stream().anyMatch(it -> it != kept && !it.itself() && it.variant().equals(KEPT))) {
-            throw new NotBindable("a case of `" + of.key() + "` is called `" + KEPT
-                    + "`, which is what a case the model keeps is told to a host as");
         }
         return arms;
     }
@@ -1048,10 +1056,13 @@ public final class GoBindings {
                         .append(noBody(arm.holds(), marker));
                 continue;
             }
-            String variant = it.name() + arm.variant();
+            String variant = arm.definedFor(it);
             at.claim(variant, "the case `" + arm.variant() + "` of `" + it.key() + "`");
-            at.type(at.of(it, "Case" + model(arm.variant())), "// Case" + model(arm.variant())
-                    + " is the case " + model(arm.variant()) + " of `" + it.key() + "`.", variant);
+            boolean kept = arm.kept();
+            String offered = kept ? KEPT : "Case" + model(arm.variant());
+            at.type(at.of(it, offered), "// " + offered + (kept ? " is a case of `" + it.key()
+                    + "` the model does not publish, holding the value as the sum."
+                    : " is the case " + model(arm.variant()) + " of `" + it.key() + "`."), variant);
             out.append("\n// ").append(variant).append(" is the case ").append(arm.variant())
                     .append(" of `").append(it.key()).append("`.\n").append("type ").append(variant)
                     .append(" struct");
@@ -1065,7 +1076,7 @@ public final class GoBindings {
                 + sum.which().name() + "\"), value) {");
         for (int place = 0; place < arms.size(); place++) {
             Arm arm = arms.get(place);
-            String variant = it.name() + arm.variant();
+            String variant = arm.definedFor(it);
             body.line("case " + place + ":");
             String held = souther + ".NewRef(run, value)";
             if (arm.itself()) {
@@ -1934,7 +1945,7 @@ public final class GoBindings {
     }
 
     private void moduleFile(GoModule at) throws IOException {
-        String pkg = at.path.getLast();
+        String pkg = GoNames.packageIn(at.path.getLast());
         StringBuilder go = new StringBuilder(header());
         go.append("// Package ").append(pkg).append(" is module `").append(at.module.name())
                 .append("` of the model.\n").append("package ").append(pkg).append("\n\n");
@@ -2005,7 +2016,7 @@ public final class GoBindings {
             List<Offered> of = each.getValue();
             String owner = of.isEmpty() ? "" : of.getFirst().spot().owner();
             List<String> under = of.isEmpty() ? List.of() : of.getFirst().spot().under();
-            String pkg = owner.isEmpty() ? each.getKey().getLast() : GoNames.packageNamed(owner);
+            String pkg = GoNames.packageIn(each.getKey().getLast());
             String is = under.isEmpty() ? "module `" + at.module.name() + "` of the model: its types"
                     : under.equals(List.of("behavior")) ? "behavior `" + at.module.name() + "." + owner
                     + "` of the model"

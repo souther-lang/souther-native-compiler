@@ -50,9 +50,6 @@ sealed interface Crossing {
     /** The Go expression of a value made of {@code words}, locals the library wrote. */
     String of(Body body, List<String> words);
 
-    /** What a type named after this one calls it. */
-    String label();
-
     /**
      * Writes each type the generator names for this that is not written yet. Asked of what
      * something the binding writes holds, before it is written.
@@ -193,20 +190,6 @@ sealed interface Crossing {
             };
         }
 
-        @Override
-        public String label() {
-            return switch (kind) {
-                case INT -> "Int";
-                case BOOL -> "Bool";
-                case STRING -> "String";
-                case DECIMAL -> "Decimal";
-                case DATE -> "Date";
-                case TIME -> "Time";
-                case DATETIME -> "DateTime";
-                case INSTANT -> "Instant";
-                case HANDLE -> declared.name();
-            };
-        }
     }
 
     /** An optional: {@code souther.Option} of what it holds. */
@@ -251,10 +234,6 @@ sealed interface Crossing {
             return option;
         }
 
-        @Override
-        public String label() {
-            return "Option" + of.label();
-        }
     }
 
     /** A tuple: {@code souther.Tuple2} and its like, of what its members are. */
@@ -315,10 +294,6 @@ sealed interface Crossing {
             return type(body.imports) + "{" + String.join(", ", made) + "}";
         }
 
-        @Override
-        public String label() {
-            return "Tuple" + members.stream().map(Crossing::label).collect(Collectors.joining("And"));
-        }
     }
 
     /**
@@ -409,10 +384,6 @@ sealed interface Crossing {
             return elements;
         }
 
-        @Override
-        public String label() {
-            return "List" + element.label();
-        }
     }
 
     /**
@@ -537,10 +508,6 @@ sealed interface Crossing {
             return union;
         }
 
-        @Override
-        public String label() {
-            return name;
-        }
     }
 
     /**
@@ -588,10 +555,6 @@ sealed interface Crossing {
             return body.imports.module(importPath);
         }
 
-        @Override
-        public String label() {
-            return name;
-        }
     }
 
     /** {@code words}, each declared before a call. */

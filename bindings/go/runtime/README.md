@@ -168,7 +168,8 @@ package is named as the model names what it is of (`shop/data/declared/Order` is
 imports the behavior's package by another. Where Go takes the name for no package's, or reads a
 directory of that name as more than a package (a word of Go, `main`, `internal`, `vendor`,
 `testdata`), the directory is the name and a hyphen and the package the name and an underscore
-(`behavior/select-`, package `select_`). Two names under one directory that differ only in case
+(`behavior/select-`, package `select_`), and a part of a module's name is written the same way
+(`example.com/acme/internal-` for the module `internal`). Two names under one directory that differ only in case
 are refused, wherever the binding is generated, since some file systems would write them as one.
 
 Every type a host names is an alias of a type defined in a package under `internal/`, which a host
@@ -194,11 +195,11 @@ members, and what the library finds wrong is an issue at the path it is reached 
 not there is raoh's to report, as for any field. A decoder holds `r`, so it is made for one decode
 inside the run and not kept past it.
 
-A sum has `Case`, answering the value as the type of its case (`Owed`), which is marked as one of
-the sum's cases; a case the model keeps is `<Sum>Kept`, and there is a `<Sum>From<Type>` for each
-case and each narrower sum. Every case of a sum is a type the model declares; one declared in
-another package is held by a type of the sum's own (`<Sum><Case>`), since Go lets a package write a
-method only on its own types.
+A sum's package has `Which`, answering the value as the type of its case (`shop.Owed`), which is
+marked as one of the sum's cases (`Case`); a case the model does not publish is a `Kept`, holding
+the value as the sum, and there is a `From<Type>` for each case and each narrower sum. Every case
+of a sum is a type the model declares; one declared in another module is held by a type of the
+sum's package (`Case<Type>`), since Go lets a package write a method only on its own types.
 
 An `Int`, a `Bool` and a `String` are Go's own. A `String` handed to the library has to be UTF-8,
 and one that is not is `souther.ErrNotUTF8` before anything is called; the library puts text in NFC,

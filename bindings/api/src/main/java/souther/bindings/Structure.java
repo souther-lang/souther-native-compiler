@@ -1,4 +1,4 @@
-package souther.bindings.go;
+package souther.bindings;
 
 import souther.bindings.Manifest.Case;
 import souther.bindings.Manifest.Type;
@@ -10,6 +10,8 @@ import java.util.List;
  * delimited, so the spelling reads back to one type and two types never come to one name: a
  * declared name is written after its length, a word of the spelling begins with a letter and a
  * declared name with a digit, and what has parts says how many where the number is not fixed.
+ * Every binding spells such a type this way, so what a type is called does not turn on the
+ * language a host is written in.
  *
  * <pre>
  * Owed | Settled            OneOf2_4Owed_7Settled
@@ -17,13 +19,13 @@ import java.util.List;
  * List&lt;other.sub.Price&gt;     List_In2_5other_3sub_5Price
  * </pre>
  */
-final class Structure {
+public final class Structure {
 
     private Structure() {
     }
 
     /** {@code type} as {@code module} says it: a type declared there is written without its module. */
-    static String of(String module, Type type) {
+    public static String of(String module, Type type) {
         return switch (type) {
             case Type.Primitive it -> it.primitive().spelt();
             case Type.Declared it -> declared(module, it.module(), it.name());
@@ -62,7 +64,7 @@ final class Structure {
     }
 
     /** {@code name} after the number of characters it has, which says where it ends. */
-    static String counted(String name) {
+    public static String counted(String name) {
         return name.length() + name;
     }
 

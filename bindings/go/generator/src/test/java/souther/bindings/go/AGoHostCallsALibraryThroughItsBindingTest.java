@@ -97,7 +97,7 @@ class AGoHostCallsALibraryThroughItsBindingTest {
             		return fmt.Sprintf("paid %d", it.Amount().Value())
             	case shop.Owed:
             		return fmt.Sprintf("owed %d overdue %v", it.Amount().Value(), it.Overdue())
-            	case Outcome.CaseKept:
+            	case Outcome.Kept:
             		return "a case the model keeps"
             	}
             	panic("a case the model does not have")
