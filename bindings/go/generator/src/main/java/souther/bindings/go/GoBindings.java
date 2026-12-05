@@ -409,7 +409,7 @@ public final class GoBindings {
         GoModule at = modules.get(module.name());
         Manifest.FunctionCrossing crossing = value.crossing();
         written(takes, answers);
-        for (String it : List.of(name, name + "Host", "Host" + name, name + "Word__",
+        for (String it : List.of(name, name + "Host", "Host" + name, "Word_" + name, "Of_" + name,
                 "hosted" + name, "dispatch" + name)) {
             at.names.claim(it, "what is written for the function type `" + spelt(value.type())
                     + "`");
@@ -444,15 +444,19 @@ public final class GoBindings {
         out.append("\n// ").append(name).append(" is ").append(what)
                 .append(": one the library made, or a function of the host's own.\n")
                 .append("type ").append(name).append(" struct {\n")
-                .append("\t// Ref__ is the function the library made, and the run it was made in.\n")
-                .append("\tRef__ ").append(lib).append(".Ref\n")
-                .append("\t// Host__ is a function of the host's own.\n")
-                .append("\tHost__ *").append(host).append("\n}\n");
+                .append("\t// ref is the function the library made, and the run it was made in.\n")
+                .append("\tref ").append(lib).append(".Ref\n")
+                .append("\t// host is a function of the host's own.\n")
+                .append("\thost *").append(host).append("\n}\n");
+        out.append("\n// Of_").append(name).append(" is the function the library made that ref holds, as ")
+                .append(what).append(".\n")
+                .append("func Of_").append(name).append("(ref ").append(lib).append(".Ref) ").append(name)
+                .append(" {\n\treturn ").append(name).append("{ref: ref}\n}\n");
         out.append("\n// ").append(host).append(" is a function of the host's own that is ").append(what)
                 .append(".\ntype ").append(host).append(" struct {\n\tFn ").append(signed).append("\n}\n");
         out.append("\n// Host").append(name).append(" is f as ").append(what).append(".\n")
                 .append("func Host").append(name).append("(f ").append(signed).append(") ").append(name)
-                .append(" {\n\treturn ").append(name).append("{Host__: &").append(host)
+                .append(" {\n\treturn ").append(name).append("{host: &").append(host)
                 .append("{f}}\n}\n");
 
         // Call: a function of the host's is called as it is, and one the library made through the
@@ -461,8 +465,8 @@ public final class GoBindings {
             Body body = frame.body();
             String self = Objects.requireNonNull(frame.receiver());
             String answer = body.names.fixed("answer");
-            body.open("if " + self + ".Host__ != nil");
-            body.line(answer + ", " + body.err() + " := " + self + ".Host__.Fn(" + String.join(", ",
+            body.open("if " + self + ".host != nil");
+            body.line(answer + ", " + body.err() + " := " + self + ".host.Fn(" + String.join(", ",
                     java.util.stream.Stream.concat(java.util.stream.Stream.of(frame.run()), inputs.stream())
                             .toList()) + ")");
             body.open("if " + body.err() + " != nil").line("return " + answers.zero(imports) + ", &"
@@ -473,7 +477,7 @@ public final class GoBindings {
                 return null;
             }
             String function = body.names.fixed("function");
-            body.line(function + ", " + body.err() + " := " + self + ".Ref__.In(" + frame.run() + ")").checked();
+            body.line(function + ", " + body.err() + " := " + self + ".ref.In(" + frame.run() + ")").checked();
             return function;
         };
         Receiver receiver = new Receiver("f", name);
@@ -484,20 +488,20 @@ public final class GoBindings {
             out.append(callOfWhatCannotBeCalled(at, receiver, inputs, takes, answers, hostBranch));
         }
 
-        // Word__: the value as the library of r is handed it.
-        out.append("\n// ").append(name).append("Word__ is the function value as the library of r is handed"
+        // The value as the library of r is handed it.
+        out.append("\n// Word_").append(name).append(" is the function value as the library of r is handed"
                 + " it: one another library made is\n// refused, and a host's function is made into one"
                 + " there the first time it is handed over.\n")
-                .append("func ").append(name).append("Word__(r *").append(lib).append(".Run, f ")
+                .append("func Word_").append(name).append("(r *").append(lib).append(".Run, f ")
                 .append(name).append(") (").append(unsafe).append(".Pointer, error) {\n")
-                .append("\tif f.Host__ == nil {\n\t\treturn f.Ref__.In(r)\n\t}\n");
+                .append("\tif f.host == nil {\n\t\treturn f.ref.In(r)\n\t}\n");
         if (hosted) {
             Manifest.FunctionMaking making = Objects.requireNonNull(crossing.make());
             symbols.add(making.implement());
             String dispatch = "hosted" + name;
             out.append("\tfn := r.Library().Symbol(\"").append(making.implement()).append("\")\n")
-                    .append("\treturn ").append(souther).append(".HostFunction(r, f.Host__, func() any {\n")
-                    .append("\t\treturn &").append(dispatch).append("{r, f.Host__.Fn}\n\t}, func(room, userdata ")
+                    .append("\treturn ").append(souther).append(".HostFunction(r, f.host, func() any {\n")
+                    .append("\t\treturn &").append(dispatch).append("{r, f.host.Fn}\n\t}, func(room, userdata ")
                     .append(unsafe).append(".Pointer) ").append(unsafe).append(".Pointer {\n")
                     .append("\t\treturn C.implement_").append(making.implement())
                     .append("(fn, room, userdata)\n\t}), nil\n}\n");
@@ -763,9 +767,17 @@ public final class GoBindings {
         at.items.append("\n// ").append(it.name()).append(" is a value of `").append(it.key())
                 .append("`, held where the library made it. Its zero value holds none.\n")
                 .append("type ").append(it.name()).append(" struct {\n")
-                .append("\t// Ref__ is the value, and the run it was made in. It is what the binding\n")
-                .append("\t// hands from one package to another and is nothing to read.\n")
-                .append("\tRef__ ").append(at.imports.lib()).append(".Ref\n}\n");
+                .append("\t// ref is the value, and the run it was made in.\n")
+                .append("\tref ").append(at.imports.lib()).append(".Ref\n}\n");
+        at.items.append("\n// Ref_").append(it.name()).append(" is what v holds, for the packages that"
+                + " define the binding.\n")
+                .append("func Ref_").append(it.name()).append("(v ").append(it.name()).append(") ")
+                .append(at.imports.lib()).append(".Ref {\n\treturn v.ref\n}\n")
+                .append("\n// Of_").append(it.name()).append(" is the value ref holds, for the packages"
+                + " that define the binding.\n")
+                .append("func Of_").append(it.name()).append("(ref ").append(at.imports.lib())
+                .append(".Ref) ").append(it.name()).append(" {\n\treturn ").append(it.name())
+                .append("{ref: ref}\n}\n");
         Manifest.Construct construct = Declaration.built(declaration);
         if (construct != null) {
             construct(at, it, construct);
@@ -788,7 +800,7 @@ public final class GoBindings {
      *               the sum's package, which the method of the cases is written on. Any other case
      *               is a type of the sum's, holding its value as {@code Value} where it has one.
      */
-    private record Arm(String variant, String holds, boolean itself) {
+    private record Arm(String variant, String holds, boolean itself, Declared type) {
     }
 
     /**
@@ -817,12 +829,12 @@ public final class GoBindings {
         }
         List<Arm> arms = new ArrayList<>();
         Set<String> variants = new java.util.HashSet<>();
-        Arm kept = new Arm(KEPT, of.name(), false);
+        Arm kept = new Arm(KEPT, of.name(), false, of);
         for (Case.Declared each : sum.cases()) {
             Declared it = declared.get(each.module() + "." + each.name());
             Arm arm = it == null ? kept : new Arm(it.name(),
                     at.imports.module(it.importPath()) + it.name(),
-                    it.importPath().equals(at.importPath));
+                    it.importPath().equals(at.importPath), it);
             if (!variants.add(arm.variant()) && arm != kept) {
                 throw new NotBindable("two cases of `" + of.key() + "` would both be `"
                         + arm.variant() + "` where a host is told which case a value is");
@@ -879,8 +891,8 @@ public final class GoBindings {
             out.append("\n").append(noBody(variant, marker));
         }
         Body body = new Body(at.imports, at::shim, new Names(List.of()), "run", "return", 1);
-        body.line("value := v.Ref__.Read()");
-        body.line("run := v.Ref__.Run()");
+        body.line("value := v.ref.Read()");
+        body.line("run := v.ref.Run()");
         body.line("switch " + at.shim(Objects.requireNonNull(sum.which())) + "(run.Library().Symbol(\""
                 + sum.which().name() + "\"), value) {");
         for (int place = 0; place < arms.size(); place++) {
@@ -889,9 +901,9 @@ public final class GoBindings {
             body.line("case " + place + ":");
             String held = souther + ".NewRef(run, value)";
             if (arm.itself()) {
-                body.line("\treturn " + arm.holds() + "{Ref__: " + held + "}");
+                body.line("\treturn " + arm.type().of(at.imports, held));
             } else {
-                body.line("\treturn " + variant + "{Value: " + arm.holds() + "{Ref__: " + held + "}}");
+                body.line("\treturn " + variant + "{Value: " + arm.type().of(at.imports, held) + "}");
             }
         }
         body.line("}");
@@ -905,7 +917,7 @@ public final class GoBindings {
         // package. A narrower sum of another module is not: nothing says that module is one this
         // depends on, and the sum it is a part of is not one that module depends on, so a helper
         // that named it would import the other way about. It is converted where its two sums are
-        // written, with Ref__, which both are held by.
+        // written, with the handle both are held by.
         Set<String> mine = cases(sum);
         for (Declared other : declared.values()) {
             boolean within = switch (other.declaration()) {
@@ -924,7 +936,7 @@ public final class GoBindings {
                         .append("func ").append(name).append("(v ")
                         .append(at.imports.module(other.importPath())).append(other.name())
                         .append(") ").append(it.name()).append(" {\n\treturn ").append(it.name())
-                        .append("{Ref__: v.Ref__}\n}\n");
+                        .append("{ref: ").append(other.ref(at.imports, "v")).append("}\n}\n");
             }
         }
         at.items.append(out);
@@ -976,7 +988,7 @@ public final class GoBindings {
         body.line("})");
         body.open("if " + failed + " != nil").line("return " + it.name() + "{}, " + failed).close();
         body.line(value + ", " + err + " := " + souther + ".Reading(r, " + reading + ")").checked();
-        body.line("return " + it.name() + "{Ref__: " + souther + ".NewRef(r, " + value + ")}, nil");
+        body.line("return " + it.name() + "{ref: " + souther + ".NewRef(r, " + value + ")}, nil");
         at.items.append("\n// ").append(name).append(" is a value of `").append(it.key())
                 .append("` read out of its external form, or the issues found in it as a\n")
                 .append("// *raoh.Issues, or an invalid_format issue where the text is not JSON.\n")
@@ -1007,8 +1019,8 @@ public final class GoBindings {
         at.items.append("\n// Encode is this value in the external form of `").append(it.key())
                 .append("`.\n")
                 .append("func (v ").append(it.name()).append(") Encode() string {\n")
-                .append("\tvalue := v.Ref__.Read()\n")
-                .append("\trun := v.Ref__.Run()\n")
+                .append("\tvalue := v.ref.Read()\n")
+                .append("\trun := v.ref.Run()\n")
                 .append("\ttext := ").append(at.shim(encode)).append("(run.Library().Symbol(\"")
                 .append(encode.name()).append("\"), value)\n")
                 .append("\treturn ").append(souther).append(".Text(run, text)\n}\n");
@@ -1025,8 +1037,8 @@ public final class GoBindings {
         }
         crossing.write();
         Body body = new Body(at.imports, at::shim, new Names(List.of()), "run", "return", 1);
-        body.line("value := v.Ref__.Read()");
-        body.line("run := v.Ref__.Run()");
+        body.line("value := v.ref.Read()");
+        body.line("run := v.ref.Run()");
         List<String> rooms = Crossing.declare(body, "a", crossing.words());
         List<String> handed = new ArrayList<>(List.of("run.Library().Symbol(\""
                 + read.function().name() + "\")", "value"));
@@ -1214,6 +1226,11 @@ public final class GoBindings {
         String requirement(Body.Imports imports) {
             return imports.module(at.importPath) + capability;
         }
+
+        /** What {@code value}, a value of {@link #requirement}, is handed as. */
+        String cap(Body.Imports imports, String value) {
+            return imports.module(at.importPath) + "Cap_" + capability + "(" + value + ")";
+        }
     }
 
     /** The type of each behavior that has one, by {@code module.name}. */
@@ -1353,8 +1370,12 @@ public final class GoBindings {
         at.items.append("\n// ").append(it.capability()).append(" is an implementation of `")
                 .append(it.key()).append("`, made into a capability the library calls it through.\n")
                 .append("type ").append(it.capability()).append(" struct {\n")
-                .append("\t// Cap__ is what the binding hands to what requires the behavior.\n")
-                .append("\tCap__ ").append(lib).append(".Capability\n}\n");
+                .append("\t// cap is what the binding hands to what requires the behavior.\n")
+                .append("\tcap ").append(lib).append(".Capability\n}\n")
+                .append("\n// Cap_").append(it.capability()).append(" is what v is handed to what requires"
+                        + " the behavior as, for the\n// packages that define the binding.\n")
+                .append("func Cap_").append(it.capability()).append("(v ").append(it.capability())
+                .append(") ").append(lib).append(".Capability {\n\treturn v.cap\n}\n");
         at.items.append("\n// ").append(hosted).append(" is what the library hands back when it calls the"
                 + " implementation: the\n// implementation, and the run its capability was made in.\n")
                 .append("type ").append(hosted).append(" struct {\n\torigin *").append(lib)
@@ -1366,7 +1387,7 @@ public final class GoBindings {
                 .append("func Implement").append(trait).append("(r *").append(lib).append(".Run, impl ")
                 .append(trait).append(") ").append(it.capability()).append(" {\n")
                 .append("\tfn := r.Library().Symbol(\"").append(injection.implement()).append("\")\n")
-                .append("\treturn ").append(it.capability()).append("{Cap__: ").append(souther)
+                .append("\treturn ").append(it.capability()).append("{cap: ").append(souther)
                 .append(".Implemented(r, &").append(hosted).append("{r, impl}, func(capability, hosted, userdata ")
                 .append(unsafe).append(".Pointer) {\n")
                 .append("\t\tC.implement_").append(injection.implement())
@@ -1406,7 +1427,7 @@ public final class GoBindings {
         }
         go.append("\trows := ").append(souther).append(".RowsOf(func(r *").append(lib)
                 .append(".Run, impl ").append(trait).append(") ").append(lib)
-                .append(".Capability { return Implement").append(trait).append("(r, impl).Cap__ })\n")
+                .append(".Capability { return Implement").append(trait).append("(r, impl).cap })\n")
                 .append("\treturn []").append(row).append("{\n");
         for (Manifest.Example example : injection.examples()) {
             String identity = souther + "." + switch (example.identity()) {
@@ -1629,7 +1650,7 @@ public final class GoBindings {
             String name = scope.fixed(preferred.endsWith("_") ? "dependency" + place : preferred);
             parameters.add(name + " " + behaviorTypes.get(each.key()).requirement(imports));
             bound.add(new Taken(name, behaviorTypes.get(each.key())::requirement));
-            capabilities.add(name + ".Cap__");
+            capabilities.add(behaviorTypes.get(each.key()).cap(imports, name));
         }
         at.function("Bind" + it.type(), bound, in -> at.named(in, it.capability()));
         String bindClosure = "nil";
@@ -1646,20 +1667,24 @@ public final class GoBindings {
                 .append("` as an application holds it: bound to what stands for each behavior it\n")
                 .append("// requires, which each call is made with.\n")
                 .append("type ").append(it.capability()).append(" struct {\n")
-                .append("\t// Cap__ is what the binding hands to what requires the behavior.\n")
-                .append("\tCap__ ").append(lib).append(".Capability\n}\n");
+                .append("\t// cap is what the binding hands to what requires the behavior.\n")
+                .append("\tcap ").append(lib).append(".Capability\n}\n")
+                .append("\n// Cap_").append(it.capability()).append(" is what v is handed to what requires"
+                        + " the behavior as, for the\n// packages that define the binding.\n")
+                .append("func Cap_").append(it.capability()).append("(v ").append(it.capability())
+                .append(") ").append(lib).append(".Capability {\n\treturn v.cap\n}\n");
         at.items.append("\n// Bind").append(it.type()).append(" is `").append(it.key())
                 .append("` bound to what stands for each behavior it requires, held until r ends.\n")
                 .append("func Bind").append(it.type()).append("(").append(String.join(", ", parameters))
                 .append(") ").append(it.capability()).append(" {\n").append(bind)
-                .append("\treturn ").append(it.capability()).append("{Cap__: ").append(souther)
+                .append("\treturn ").append(it.capability()).append("{cap: ").append(souther)
                 .append(".Bound(r, []").append(lib).append(".Capability{").append(String.join(", ", capabilities))
                 .append("}, ").append(bindClosure).append(")}\n}\n");
         // What is bound is asked what the call is handed first, after the run is asked.
         Before requirementsOf = frame -> {
             Body body = frame.body();
             String requirements = body.names.fixed("requirements");
-            body.line(requirements + ", " + body.err() + " := " + frame.receiver() + ".Cap__.Requirements("
+            body.line(requirements + ", " + body.err() + " := " + frame.receiver() + ".cap.Requirements("
                     + frame.run() + ")").checked();
             return requirements;
         };

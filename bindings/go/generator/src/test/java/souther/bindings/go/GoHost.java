@@ -146,7 +146,7 @@ final class GoHost extends HostSuite {
      * run first. Every such function begins {@code souther.Making(r)}: the check is what a function
      * that takes a run does, in the one place, and no function has it only because of what else it
      * writes. So a function that calls the library ({@code souther.Called}) or a function of the
-     * host's ({@code Host__.Fn}) is held to it whatever it is made of.
+     * host's ({@code host.Fn}) is held to it whatever it is made of.
      */
     private static void askedTheRunFirst(Generated binding) throws IOException {
         for (Path file : binding.files()) {
@@ -156,7 +156,7 @@ final class GoHost extends HostSuite {
             Matcher function = RUN_FUNCTION.matcher(Files.readString(file, StandardCharsets.UTF_8));
             while (function.find()) {
                 String body = function.group(1);
-                boolean computes = body.contains("souther.Called(") || body.contains("Host__.Fn(");
+                boolean computes = body.contains("souther.Called(") || body.contains(".host.Fn(");
                 if (computes && !body.startsWith("\tsouther.Making(r)\n")) {
                     throw new AssertionError(file + " has a function that computes before it asks its run:\n"
                             + function.group());

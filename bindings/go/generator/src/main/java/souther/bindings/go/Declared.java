@@ -11,6 +11,16 @@ import souther.bindings.Manifest.Declaration;
  */
 record Declared(String module, Declaration declaration, String importPath, String name) {
 
+    /** The handle {@code value} holds, asked of the package that defines the type. */
+    String ref(Body.Imports imports, String value) {
+        return imports.module(importPath) + "Ref_" + name + "(" + value + ")";
+    }
+
+    /** A value of the type holding {@code ref}, made by the package that defines the type. */
+    String of(Body.Imports imports, String ref) {
+        return imports.module(importPath) + "Of_" + name + "(" + ref + ")";
+    }
+
     String key() {
         return module + "." + declaration.name();
     }
