@@ -148,8 +148,14 @@ final class RustHost extends HostSuite {
     /** The binding of {@code library} generated into {@code into} as the crate {@code crate}. */
     static Generated generated(TestLibrary library, Path into, String crate)
             throws IOException {
+        return generated(library.bindingInput(), into, crate);
+    }
+
+    /** What the generator writes from {@code input}, which may be no library's: nothing loads it. */
+    static Generated generated(BindingInput input, Path into, String crate)
+            throws IOException {
         Files.createDirectories(into);
-        RustBindings.generate(library.bindingInput(), into, crate);
+        RustBindings.generate(input, into, crate);
         return Generated.of(into);
     }
 

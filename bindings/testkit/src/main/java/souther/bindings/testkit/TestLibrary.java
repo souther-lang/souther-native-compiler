@@ -33,10 +33,23 @@ public final class TestLibrary {
      * {@code behavior} of {@code module}, and said everything else as it does: what the behavior
      * requires is still what the manifest says constructing it requires.
      */
-    public TestLibrary withNoCallTo(String module, String behavior) {
-        return saying(module, it -> it.behaviors().stream()
+    public BindingInput withNoCallTo(String module, String behavior) {
+        return withNoCallTo(bindingInput, module, behavior);
+    }
+
+    /**
+     * {@code input} as {@link #withNoCallTo(String, String)} restates this library's. What tells
+     * the cases of a union the behavior answers apart goes with the call, as a manifest holds the
+     * two to be there together.
+     */
+    public static BindingInput withNoCallTo(BindingInput input, String module, String behavior) {
+        return saying(input, module, it -> it.behaviors().stream()
                 .map(each -> each.name().equals(behavior)
-                        ? new Manifest.Behavior(each.name(), each.parameters(), each.answers(),
+                        ? new Manifest.Behavior(each.name(), each.parameters(),
+                                new Manifest.Answer(each.answers().type(),
+                                        each.answers().union() == null ? null
+                                                : new Manifest.UnionAnswer(
+                                                        each.answers().union().cases(), null)),
                                 new Manifest.Reach.Unavailable<>())
                         : each)
                 .toList(), Manifest.Module::constructions);
@@ -48,27 +61,33 @@ public final class TestLibrary {
      * behavior that requires nothing required by none, and a manifest is not held to that: this is
      * how a test asks a generator about the manifest that says otherwise.
      */
-    public TestLibrary constructedFromNothing(String module, String behavior) {
-        return saying(module, Manifest.Module::behaviors, it -> it.constructions().stream()
-                .map(each -> each.name().equals(behavior)
-                        ? new Manifest.Construction(each.name(), List.of(), each.bind())
-                        : each)
-                .toList());
+    public BindingInput constructedFromNothing(String module, String behavior) {
+        return saying(bindingInput, module, Manifest.Module::behaviors,
+                it -> it.constructions().stream()
+                        .map(each -> each.name().equals(behavior)
+                                ? new Manifest.Construction(each.name(), List.of(), each.bind())
+                                : each)
+                        .toList());
     }
 
-    private TestLibrary saying(
-            String module, Function<Manifest.Module, List<Manifest.Behavior>> behaviors,
+    /**
+     * {@code input} with one module restated. What comes back is what a generator is asked about
+     * and nothing a host loads: the library this was built with says what the manifest said before,
+     * so it is a {@link BindingInput} with no library beside it.
+     */
+    private static BindingInput saying(
+            BindingInput input, String module,
+            Function<Manifest.Module, List<Manifest.Behavior>> behaviors,
             Function<Manifest.Module, List<Manifest.Construction>> constructions) {
-        Manifest manifest = bindingInput.manifest();
+        Manifest manifest = input.manifest();
         List<Manifest.Module> modules = manifest.modules().stream()
                 .map(it -> !it.name().equals(module) ? it
                         : new Manifest.Module(it.name(), behaviors.apply(it),
                                 constructions.apply(it), it.injections(), it.values(),
                                 it.declarations(), it.lists(), it.functions()))
                 .toList();
-        return new TestLibrary(new BindingInput(Manifest.of(manifest.statuses(),
-                manifest.outcomes(), manifest.cases(), modules), bindingInput.declarations(),
-                bindingInput.fingerprint()), library, header);
+        return new BindingInput(Manifest.of(manifest.statuses(), manifest.outcomes(),
+                manifest.cases(), modules), input.declarations(), input.fingerprint());
     }
 
     /** The shared library a host of the binding loads. */

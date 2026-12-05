@@ -2,6 +2,7 @@ package souther.bindings.rust;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.BindingInput;
 import souther.bindings.NotBindable;
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
@@ -74,7 +75,7 @@ class ABehaviorWhoseTypeCannotBeNamedRefusesTheBindingTest {
     @Test
     void whatAHostHandsOverIsNotLeftOutAndWhatItOnlyCallsGivesWay(@TempDir Path into)
             throws Exception {
-        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), """
+        BindingInput library = SoutherBindingTest.compile(into.resolve("native"), """
                 module m exposing ( pickImplementation, outer )
 
                 behavior pick : (n: Int) -> Int
@@ -93,7 +94,7 @@ class ABehaviorWhoseTypeCannotBeNamedRefusesTheBindingTest {
                 .hasMessageContaining("behavior `m.pick`")
                 .hasMessageContaining("behavior `m.pickImplementation`");
 
-        Generated generated = RustHost.generated(library.withNoCallTo("m", "outer"),
+        Generated generated = RustHost.generated(TestLibrary.withNoCallTo(library, "m", "outer"),
                 into.resolve("binding"), "m-binding");
 
         StringBuilder written = new StringBuilder();

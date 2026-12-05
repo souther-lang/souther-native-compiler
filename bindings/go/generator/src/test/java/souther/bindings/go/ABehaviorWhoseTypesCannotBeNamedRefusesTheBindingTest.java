@@ -2,6 +2,7 @@ package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.BindingInput;
 import souther.bindings.NotBindable;
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
@@ -89,7 +90,7 @@ class ABehaviorWhoseTypesCannotBeNamedRefusesTheBindingTest {
      */
     @Test
     void whatOnlyABehaviorOutOfReachRequiresHasNoTypeToName(@TempDir Path into) throws Exception {
-        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), """
+        BindingInput library = SoutherBindingTest.compile(into.resolve("native"), """
                 module m exposing ( CalculateBound, calculate, process )
 
                 data CalculateBound = Int
@@ -110,7 +111,7 @@ class ABehaviorWhoseTypesCannotBeNamedRefusesTheBindingTest {
                 .hasMessageContaining("behavior `m.calculate`")
                 .hasMessageContaining("type `m.CalculateBound`");
 
-        Generated generated = GoHost.generated(library.withNoCallTo("m", "process"),
+        Generated generated = GoHost.generated(TestLibrary.withNoCallTo(library, "m", "process"),
                 into.resolve("binding"), "example.com/m");
 
         StringBuilder written = new StringBuilder();
