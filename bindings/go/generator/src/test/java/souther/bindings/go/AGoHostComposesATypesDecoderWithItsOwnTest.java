@@ -138,9 +138,9 @@ class AGoHostComposesATypesDecoderWithItsOwnTest {
         String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
-                individual: ok ordering.Orderer
+                individual: ok ordering.T7_Orderer
                 read: a@b Taro
-                corporation: ok ordering.Orderer
+                corporation: ok ordering.T7_Orderer
                 short email: [/orderer/email too_short]
                 no such case: [/orderer/type not_allowed]
                 missing field: [/orderer/companyName required]
@@ -149,13 +149,13 @@ class AGoHostComposesATypesDecoderWithItsOwnTest {
                 quantity: [/n out_of_range key=out_of_range.positive]
                 a float: [/ type_mismatch]
                 lines: [/lines/1/quantity out_of_range key=out_of_range.positive]
-                no lines: ok ordering.Lines
+                no lines: ok ordering.T5_Lines
                 not json: [/ type_mismatch]
-                a go value: ok ordering.Lines
-                a unit: ok ordering.Free
-                a unit in a product: ok ordering.Voucher
-                a list of units: ok ordering.Perks
-                case alone: ok ordering.Corporation
+                a go value: ok ordering.T5_Lines
+                a unit: ok ordering.T4_Free
+                a unit in a product: ok ordering.T7_Voucher
+                a list of units: ok ordering.T5_Perks
+                case alone: ok ordering.T11_Corporation
                 """);
     }
 }

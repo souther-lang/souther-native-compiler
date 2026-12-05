@@ -66,16 +66,16 @@ class ATypeWrittenForAFunctionTypeIsNamedWhereSomethingWrittenHoldsItTest {
         BindingInput input = with(with(functions, "m", declaring("FnIntToInt")), "m", unread());
 
         assertThat(written(GoHost.generated(input, into, "example.com/m")))
-                .doesNotContain("FnIntToIntHost", "hostedFnIntToInt");
+                .doesNotContain("F_Fn1_Int_Int", "FnIntToIntHost");
     }
 
     @Test
     void aFunctionTypeAnotherTakesOrAnswersIsWrittenOnce(@TempDir Path into) throws Exception {
         String written = written(GoHost.generated(functions, into, "example.com/m"));
 
-        assertThat(written).containsOnlyOnce("type FnIntToInt struct {")
-                .containsOnlyOnce("type FnFnIntToIntAndIntToInt struct {")
-                .containsOnlyOnce("type FnIntToFnIntToInt struct {");
+        assertThat(written).containsOnlyOnce("type F_Fn1_Int_Int struct {")
+                .containsOnlyOnce("type F_Fn2_Fn1_Int_Int_Int_Int struct {")
+                .containsOnlyOnce("type F_Fn1_Int_Fn1_Int_Int struct {");
     }
 
     /**
@@ -89,12 +89,12 @@ class ATypeWrittenForAFunctionTypeIsNamedWhereSomethingWrittenHoldsItTest {
                 called("n", modules.getFirst())));
 
         Generated generated = GoHost.generated(two, into.resolve("two"), "example.com/m");
-        assertThat(inPackage(generated, "m")).containsOnlyOnce("type FnIntToInt struct {");
-        assertThat(inPackage(generated, "n")).containsOnlyOnce("type FnIntToInt struct {");
+        assertThat(inPackage(generated, "m")).containsOnlyOnce("type F_Fn1_Int_Int struct {");
+        assertThat(inPackage(generated, "n")).containsOnlyOnce("type F_Fn1_Int_Int struct {");
 
         BindingInput takenInOne = with(with(two, "m", declaring("FnIntToInt")), "m", unread());
         assertThat(inPackage(GoHost.generated(takenInOne, into.resolve("taken"), "example.com/m"),
-                "n")).containsOnlyOnce("type FnIntToInt struct {");
+                "n")).containsOnlyOnce("type F_Fn1_Int_Int struct {");
     }
 
     private static BindingInput with(BindingInput input, String module,
