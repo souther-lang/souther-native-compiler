@@ -313,8 +313,8 @@ What a host has no way to reach is not written, as in the PHP and the Rust bindi
 says so where it is missing: a behavior, a value or a field the manifest says nothing reaches; a
 type Go has no way to hold here (a tuple of more than eight members, a list, a set or a map the
 library gives no way to build where it is handed over or to read where it is handed back, a union
-with a member the language gives, such as `NotADate`); and a type or a function a name of the
-binding's own would have to be, where that name is another's in the package.
+with a member the language gives, such as `NotADate`). A name is never a reason: where a name of
+the binding's own is another's in the package, the binding is refused with both named.
 
 ## The protocol and the ABI generation
 
