@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /** A library {@link SoutherBindingTest#compile} built: what a generator is handed, and what a host loads. */
 public final class TestLibrary {
@@ -79,15 +80,25 @@ public final class TestLibrary {
             BindingInput input, String module,
             Function<Manifest.Module, List<Manifest.Behavior>> behaviors,
             Function<Manifest.Module, List<Manifest.Construction>> constructions) {
-        Manifest manifest = input.manifest();
-        List<Manifest.Module> modules = manifest.modules().stream()
+        return restated(input, modules -> modules.stream()
                 .map(it -> !it.name().equals(module) ? it
                         : new Manifest.Module(it.name(), behaviors.apply(it),
                                 constructions.apply(it), it.injections(), it.values(),
                                 it.declarations(), it.lists(), it.functions()))
-                .toList();
+                .toList());
+    }
+
+    /**
+     * {@code input} with its modules restated as {@code restating} says, for what no source a test
+     * can write says: a function value, which no source publishes, beside a type of some name, or
+     * said by two modules. A {@link BindingInput} with no library beside it, as above.
+     */
+    public static BindingInput restated(BindingInput input,
+                                        UnaryOperator<List<Manifest.Module>> restating) {
+        Manifest manifest = input.manifest();
         return new BindingInput(Manifest.of(manifest.statuses(), manifest.outcomes(),
-                manifest.cases(), modules), input.declarations(), input.fingerprint());
+                manifest.cases(), restating.apply(manifest.modules())), input.declarations(),
+                input.fingerprint());
     }
 
     /** The shared library a host of the binding loads. */

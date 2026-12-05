@@ -70,6 +70,53 @@ class ATypeWrittenForAUnionIsNamedWhereSomethingWrittenHoldsItTest {
     }
 
     /**
+     * A union belongs to the module that says it, so what one module's enum would be called is
+     * held to that module's names alone. Here {@code a.first} answers the union and is out of a
+     * host's reach, since what it requires has no call, and {@code a} has a type of the enum's
+     * name: {@code b.second}, answering the same union, is written with an enum of {@code b}'s.
+     */
+    @Test
+    void aModuleOutOfReachSaysNothingOfAnotherModulesEnum(@TempDir Path into) throws Exception {
+        TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), """
+                module t exposing ( Owed, Settled )
+
+                data Owed = Int
+                data Settled
+                """, """
+                module a exposing ( OwedOrSettled, inner, first )
+
+                import t ( Owed, Settled )
+
+                data OwedOrSettled = Bool
+
+                behavior rate : (paid: Int) -> Int
+
+                behavior inner : (paid: Int) -> Int
+                    depends on rate
+                let inner (paid, rate) = rate(paid)
+
+                behavior first : (paid: Int) -> Owed | Settled
+                    depends on inner
+                let first (paid, inner) = if inner(paid) > 0 then Settled else Owed(paid)
+                """, """
+                module b exposing ( second )
+
+                import t ( Owed, Settled )
+
+                behavior second : (paid: Int) -> Owed | Settled
+                let second (paid) = if paid > 0 then Settled else Owed(paid)
+                """);
+
+        Generated generated = RustHost.generated(library.withNoCallTo("a", "inner"),
+                into.resolve("binding"), "m-binding");
+
+        assertThat(Files.readString(generated.root().resolve("src/b/mod.rs")))
+                .contains("pub enum OwedOrSettled", "pub fn second<");
+        assertThat(Files.readString(generated.root().resolve("src/a/mod.rs")))
+                .doesNotContain("pub enum OwedOrSettled", "First");
+    }
+
+    /**
      * A union first held by what is written inside a block, the call of a behavior bound to what
      * it requires, has its enum written as an item of the module all the same.
      */

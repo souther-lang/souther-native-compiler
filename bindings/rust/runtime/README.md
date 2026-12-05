@@ -172,7 +172,10 @@ nothing of; written in the external form (`encode`), a set's members and a map's
 ascending order, as [the coverage document](../../../docs/language-coverage.md) says. A union no
 declaration names is an enum with a variant for each member, named after them in the manifest's
 order (`FreeOrInt`), handed over by reference and handed back where the library says its case, as a
-behavior's answer.
+behavior's answer. A union, like a function type, belongs to the module that says it: two modules
+that say one alike each have their own type, in their own module, and a name of its that another
+of the module already has refuses the binding, since what holds it is reached through that type
+alone.
 
 A function value is a type of its own (`FnIntToInt`), made by the library or by `FnIntToInt::host`
 of a `'static` Rust closure, which is handed the run and what the function takes and answers a

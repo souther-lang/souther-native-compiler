@@ -344,7 +344,8 @@ public final class GoBindings {
         written(takes, answers);
         for (String it : List.of(name, name + "Host", "Host" + name, name + "Word__",
                 "hosted" + name, "dispatch" + name)) {
-            at.names.claim(it, "what is written for the function type `" + name + "`");
+            at.names.claim(it, "what is written for the function type `" + spelt(value.type())
+                    + "`");
         }
 
         Body.Imports imports = at.imports;
@@ -570,13 +571,38 @@ public final class GoBindings {
         }
         String name = members.stream().map(Crossing.OneOf.Member::variant)
                 .collect(java.util.stream.Collectors.joining("Or"));
-        String what = union.cases().stream().map(it -> switch (it) {
-            case Case.Declared d -> d.module() + "." + d.name();
-            case Case.Primitive p -> p.primitive().spelt();
-            case Case.Language l -> l.name();
-        }).collect(java.util.stream.Collectors.joining(" | "));
+        String what = spelt(union);
         return new UnionType(at.importPath, name, members,
                 new Written(() -> write(at, name, what, members, twice)));
+    }
+
+    /**
+     * {@code type} as a model writes it, each declared type with its module: what a name this
+     * generator makes up is said to be of, since two types can come to one such name.
+     */
+    private static String spelt(Type type) {
+        return switch (type) {
+            case Type.Primitive it -> it.primitive().spelt();
+            case Type.Declared it -> it.module() + "." + it.name();
+            case Type.Union it -> it.cases().stream().map(each -> switch (each) {
+                case Case.Declared d -> d.module() + "." + d.name();
+                case Case.Primitive p -> p.primitive().spelt();
+                case Case.Language l -> l.name();
+            }).collect(java.util.stream.Collectors.joining(" | "));
+            case Type.Option it -> spelt(it.of()) + "?";
+            case Type.Tuple it -> spelt(it.of());
+            case Type.Function it -> spelt(it.takes()) + " -> " + spelt(it.answers());
+            case Type.ListOf it -> "List<" + spelt(it.of()) + ">";
+            case Type.SetOf it -> "Set<" + spelt(it.of()) + ">";
+            case Type.MapOf it -> "Map<" + spelt(it.key()) + ", " + spelt(it.value()) + ">";
+            case Type.Never it -> "Never";
+            case Type.Nothing it -> "Nothing";
+        };
+    }
+
+    private static String spelt(List<Type> types) {
+        return "(" + types.stream().map(GoBindings::spelt)
+                .collect(java.util.stream.Collectors.joining(", ")) + ")";
     }
 
     /**

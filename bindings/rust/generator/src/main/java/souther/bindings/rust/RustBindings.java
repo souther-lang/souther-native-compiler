@@ -292,8 +292,13 @@ public final class RustBindings {
         return oneOf(module, union, told);
     }
 
-    /** The enum each union no declaration names is written as, by its members, once it is asked for. */
-    private final Map<List<Case>, UnionEnum> unions = new LinkedHashMap<>();
+    /**
+     * The enum each union no declaration names is written as, by the module that says it and its
+     * members, once it is asked for. A union belongs to the module that says it, and two modules
+     * that say one alike each have their own enum: whose it is, and so whose names it is held to,
+     * is then nothing that the order the modules are asked in decides.
+     */
+    private final Map<List<Object>, UnionEnum> unions = new LinkedHashMap<>();
 
     /** A union's enum: where it stands, and its members. */
     private record UnionEnum(String type, List<Crossing.OneOf.Member> members, Written written) {
@@ -309,7 +314,8 @@ public final class RustBindings {
      */
     private Crossing.@Nullable OneOf oneOf(Manifest.Module module, Type.Union union,
                                            Manifest.@Nullable UnionAnswer told) {
-        UnionEnum made = unions.computeIfAbsent(union.cases(), cases -> unionEnum(module, union));
+        UnionEnum made = unions.computeIfAbsent(List.of(module.name(), union.cases()),
+                key -> unionEnum(module, union));
         if (made == null) {
             return null;
         }
@@ -357,6 +363,34 @@ public final class RustBindings {
         return null;
     }
 
+    /**
+     * {@code type} as a model writes it, each declared type with its module: what a name this
+     * generator makes up is said to be of, since two types can come to one such name.
+     */
+    private static String spelt(Type type) {
+        return switch (type) {
+            case Type.Primitive it -> it.primitive().spelt();
+            case Type.Declared it -> it.module() + "." + it.name();
+            case Type.Union it -> it.cases().stream().map(each -> switch (each) {
+                case Case.Declared d -> d.module() + "." + d.name();
+                case Case.Primitive p -> p.primitive().spelt();
+                case Case.Language l -> l.name();
+            }).collect(Collectors.joining(" | "));
+            case Type.Option it -> spelt(it.of()) + "?";
+            case Type.Tuple it -> spelt(it.of());
+            case Type.Function it -> spelt(it.takes()) + " -> " + spelt(it.answers());
+            case Type.ListOf it -> "List<" + spelt(it.of()) + ">";
+            case Type.SetOf it -> "Set<" + spelt(it.of()) + ">";
+            case Type.MapOf it -> "Map<" + spelt(it.key()) + ", " + spelt(it.value()) + ">";
+            case Type.Never it -> "Never";
+            case Type.Nothing it -> "Nothing";
+        };
+    }
+
+    private static String spelt(List<Type> types) {
+        return "(" + types.stream().map(RustBindings::spelt).collect(Collectors.joining(", ")) + ")";
+    }
+
     private @Nullable UnionEnum unionEnum(Manifest.Module module, Type.Union union) {
         List<Crossing.OneOf.Member> members = new ArrayList<>();
         Set<String> variants = new java.util.HashSet<>();
@@ -393,11 +427,7 @@ public final class RustBindings {
         RustModule at = moduleAt(path);
         boolean holds = members.stream().anyMatch(it -> it.whole().kind() == Crossing.Whole.Kind.HANDLE);
         String lifetime = holds ? "<'run>" : "";
-        String what = union.cases().stream().map(it -> switch (it) {
-            case Case.Declared d -> d.module() + "." + d.name();
-            case Case.Primitive p -> p.primitive().spelt();
-            case Case.Language l -> l.name();
-        }).collect(Collectors.joining(" | "));
+        String what = spelt(union);
         return new UnionEnum("crate::" + String.join("::", path) + "::" + name + lifetime, members,
                 new Written(() -> {
                     String of = "the enum of the union `" + what + "`";
@@ -429,7 +459,10 @@ public final class RustBindings {
     private record FunctionEnum(String type, boolean called, boolean hosted, Written written) {
     }
 
-    /** Each function type's enum, by the type and the shape it crosses in, once it is asked for. */
+    /**
+     * Each function type's enum, by the module that says it, the type and the shape it crosses in,
+     * once it is asked for: a function type belongs to the module that says it, as a union does.
+     */
     private final Map<List<Object>, FunctionEnum> functions = new LinkedHashMap<>();
 
     /**
@@ -446,7 +479,7 @@ public final class RustBindings {
      */
     private @Nullable FunctionEnum functionEnum(Manifest.Module module,
                                                 ValueCrossing.FunctionValue value) {
-        List<Object> key = List.of(value.type(), value.shape());
+        List<Object> key = List.of(module.name(), value.type(), value.shape());
         if (functions.containsKey(key)) {
             return functions.get(key);
         }
@@ -491,7 +524,7 @@ public final class RustBindings {
         RustModule at = moduleAt(RustNames.modulePath(module.name()));
         Manifest.FunctionCrossing crossing = value.crossing();
         written(takes, answers);
-        String of = "the function type `" + name + "`";
+        String of = "the function type `" + spelt(value.type()) + "`";
         if (!RustNames.takes(name)) {
             throw new NotBindable("the enum of " + of + " would be `" + name
                     + "`, which Rust takes for no type's name");
@@ -507,7 +540,7 @@ public final class RustBindings {
                 .mapToObj(it -> "input" + it).toList();
         String host = name + "Host";
         String kind = name + "Kind";
-        at.types.claim(host, "the type of a host's function of " + name);
+        at.types.claim(host, "the type of a host's function of " + of);
         String signed = "dyn for<'x> Fn(&mut crate::Run<'x>" + takes.stream()
                 .map(it -> ", " + it.owned().replace("'run", "'x")).collect(Collectors.joining())
                 + ") -> Result<" + answers.owned().replace("'run", "'x") + ", crate::HostError>";
