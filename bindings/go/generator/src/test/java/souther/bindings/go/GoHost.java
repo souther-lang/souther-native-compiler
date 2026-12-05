@@ -126,8 +126,14 @@ final class GoHost extends HostSuite {
     /** The binding of {@code library} generated into {@code into} as the package {@code importPath}. */
     static Generated generated(TestLibrary library, Path into, String importPath)
             throws IOException {
+        return generated(library.bindingInput(), into, importPath);
+    }
+
+    /** What the generator writes from {@code input}, which may be no library's: nothing loads it. */
+    static Generated generated(BindingInput input, Path into, String importPath)
+            throws IOException {
         Files.createDirectories(into);
-        GoBindings.generate(library.bindingInput(), into, importPath);
+        GoBindings.generate(input, into, importPath);
         return Generated.of(into);
     }
 

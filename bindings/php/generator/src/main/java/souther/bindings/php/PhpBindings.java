@@ -249,12 +249,22 @@ public final class PhpBindings {
      * generator's: the behavior's, made capital. So a name PHP will not take for it, or one that is
      * one class with another the module's binding writes, leaves the behavior with no class rather
      * than refusing the binding. The behavior is still a function on {@code Behaviors}, and what
-     * requires it has no class either. What the model itself names is refused where PHP will not
-     * take it, as before; this never is.
+     * requires it has no class either: a host implements a behavior through {@code Injections} and
+     * calls one through {@code Behaviors} with no class at all. What the model itself names is
+     * refused where PHP will not take it, as before.
+     *
+     * <p>The rows a behavior a host implements is held to are read through its class and nowhere
+     * else. So the class of such a behavior with rows stands as a type's does: a class that only
+     * adds to what a host can do gives way to it, and where its name is one PHP will not take, or
+     * another that stands has it, the binding is refused, saying the name and what else has it,
+     * rather than written with the rows out of a host's reach.
+     *
+     * @throws NotBindable where the class of a behavior with rows cannot be named
      */
     private void classes() {
         Map<String, BehaviorClass> candidates = new LinkedHashMap<>();
         Map<String, List<Manifest.Required>> requires = new LinkedHashMap<>();
+        Set<String> heldToRows = new HashSet<>();
         for (Manifest.Module module : manifest.modules()) {
             String namespace = PhpNames.moduleNamespace(root, module.name());
             for (Manifest.Injection injection : module.injections()) {
@@ -263,6 +273,9 @@ public final class PhpBindings {
                             PhpNames.capitalized(injection.name()), true);
                     candidates.put(it.key(), it);
                     requires.put(it.key(), List.of());
+                    if (!injection.examples().isEmpty()) {
+                        heldToRows.add(it.key());
+                    }
                 }
             }
             Crossings crossings = in(module.name());
@@ -281,25 +294,82 @@ public final class PhpBindings {
             }
         }
 
-        // One class to PHP or to a file system is one file, whichever two claim it.
-        Map<String, Set<String>> written = new LinkedHashMap<>();
-        for (Manifest.Module module : manifest.modules()) {
-            written.put(module.name(), coreClasses(module).stream()
-                    .map(it -> PhpNames.asAFile(it.getKey())).collect(Collectors.toSet()));
-        }
-        Map<String, Long> spelt = candidates.values().stream().collect(Collectors.groupingBy(
-                it -> it.module() + "\n" + PhpNames.asAFile(it.className()), Collectors.counting()));
-        candidates.values().removeIf(it -> !PhpNames.takesAsClass(it.className())
-                || written.get(it.module()).contains(PhpNames.asAFile(it.className()))
-                || spelt.get(it.module() + "\n" + PhpNames.asAFile(it.className())) > 1);
+        // What requires a behavior with no class has none, so its name is not one to give way to.
+        onlyWhatHasWhatItRequires(candidates, requires);
 
-        // A behavior requiring one with no class has none either, and so on up what requires it.
+        // One class to PHP or to a file system is one file, whichever two claim it.
+        Map<String, List<Claim>> claims = new LinkedHashMap<>();
+        for (Manifest.Module module : manifest.modules()) {
+            for (Map.Entry<String, String> core : coreClasses(module)) {
+                claims.computeIfAbsent(module.name() + "\n" + PhpNames.asAFile(core.getKey()),
+                        key -> new ArrayList<>()).add(new Claim(core.getValue(), null, true));
+            }
+        }
+        Set<String> withoutAClass = new HashSet<>();
+        for (BehaviorClass it : candidates.values()) {
+            String what = "the class of behavior `" + it.key() + "`";
+            boolean stands = heldToRows.contains(it.key());
+            if (PhpNames.takesAsClass(it.className())) {
+                claims.computeIfAbsent(it.module() + "\n" + PhpNames.asAFile(it.className()),
+                        key -> new ArrayList<>())
+                        .add(new Claim(what + ", `" + it.className() + "`", it, stands));
+            } else if (stands) {
+                throw new NotBindable(what + " would be `" + it.className()
+                        + "`, which PHP takes for no class's name" + readThroughItsClass(it));
+            } else {
+                withoutAClass.add(it.key());
+            }
+        }
+        for (List<Claim> ofOneName : claims.values()) {
+            if (ofOneName.size() == 1) {
+                continue;
+            }
+            List<Claim> standing = ofOneName.stream().filter(Claim::stands).toList();
+            for (Claim it : standing) {
+                if (it.behavior() != null && standing.size() > 1) {
+                    Claim other = standing.get(standing.getFirst() == it ? 1 : 0);
+                    throw new NotBindable(it.what() + ", and " + other.what()
+                            + " are one class in namespace " + it.behavior().namespace()
+                            + readThroughItsClass(it.behavior()));
+                }
+            }
+            for (Claim it : ofOneName) {
+                if (!it.stands()) {
+                    withoutAClass.add(Objects.requireNonNull(it.behavior()).key());
+                }
+            }
+        }
+        candidates.keySet().removeAll(withoutAClass);
+        onlyWhatHasWhatItRequires(candidates, requires);
+        behaviorClasses.putAll(candidates);
+    }
+
+    /**
+     * One the binding would write under a class's name.
+     *
+     * @param what     what it is, as a refusal says it
+     * @param behavior the behavior whose class it is, or null where it is not a behavior's
+     * @param stands   whether the binding cannot go without it: a class every binding writes or a
+     *                 type's, or the class the rows of a behavior are read through. One that does
+     *                 not stand is left out where another has its name.
+     */
+    private record Claim(String what, @Nullable BehaviorClass behavior, boolean stands) {
+    }
+
+    /** Why the binding cannot go without the class of {@code it}, as the end of a refusal. */
+    private static String readThroughItsClass(BehaviorClass it) {
+        return "; the rows behavior `" + it.key()
+                + "` is held to are read through that class and nowhere else";
+    }
+
+    /** Leaves out of {@code candidates} each that requires one not among them, and so on up. */
+    private static void onlyWhatHasWhatItRequires(Map<String, BehaviorClass> candidates,
+                                                  Map<String, List<Manifest.Required>> requires) {
         boolean dropped = true;
         while (dropped) {
             dropped = candidates.values().removeIf(it -> requires.get(it.key()).stream()
                     .anyMatch(required -> !candidates.containsKey(required.key())));
         }
-        behaviorClasses.putAll(candidates);
     }
 
     /**

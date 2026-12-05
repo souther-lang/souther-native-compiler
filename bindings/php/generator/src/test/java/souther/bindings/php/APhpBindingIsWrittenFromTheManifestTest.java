@@ -400,6 +400,99 @@ class APhpBindingIsWrittenFromTheManifestTest {
     }
 
     /**
+     * The rows a behavior a host implements is held to are read through its class and nowhere else:
+     * {@code Injections} takes an implementation and holds it to nothing. So a behavior with rows
+     * whose class cannot be named refuses the binding, where one with no rows only has no class.
+     */
+    @Test
+    void aBehaviorWithRowsWhoseClassCannotBeNamedIsRefused(@TempDir Path into) {
+        assertThatThrownBy(() -> generated(into, """
+                module m exposing ( charged )
+
+                behavior print : (n: Int) -> Int
+
+                example print
+                    | "as it was handed" : (1) -> 1
+
+                behavior charged : (n: Int) -> Int
+                    depends on print
+                let charged (n, print) = print(n)
+                """))
+                .isInstanceOf(NotBindable.class)
+                .hasMessageContaining("behavior `m.print`")
+                .hasMessageContaining("`Print`")
+                .hasMessageContaining("rows");
+    }
+
+    private static final String A_CLASS_THAT_IS_A_TYPES_CODEC = """
+            module m exposing ( Red, Blue, Color, charged )
+
+            data Red
+            data Blue
+            data Color = Red | Blue
+
+            behavior colorCodec : (n: Int) -> Int
+            %s
+            behavior charged : (n: Int) -> Int
+                depends on colorCodec
+            let charged (n, colorCodec) = colorCodec(n)
+            """;
+
+    /**
+     * A class the binding writes for a type stands, and so does the class a behavior's rows are
+     * read through: the two under one name are refused, saying both. With no rows the behavior's
+     * class only adds to what {@code Injections} does, and gives way.
+     */
+    @Test
+    void aBehaviorsClassThatIsATypesIsRefusedOnlyWhereItsRowsAreReadThroughIt(@TempDir Path into)
+            throws Exception {
+        assertThatThrownBy(() -> generated(into.resolve("rows"),
+                A_CLASS_THAT_IS_A_TYPES_CODEC.formatted("""
+
+                        example colorCodec
+                            | "as it was handed" : (1) -> 1
+                        """)))
+                .isInstanceOf(NotBindable.class)
+                .hasMessageContaining("behavior `m.colorCodec`")
+                .hasMessageContaining("the codec of `m.Color`")
+                .hasMessageContaining("rows");
+
+        Generated generated = generated(into.resolve("none"),
+                A_CLASS_THAT_IS_A_TYPES_CODEC.formatted(""));
+
+        assertThat(Files.readString(generated.root().resolve("M").resolve("ColorCodec.php")))
+                .doesNotContain("examples");
+        assertThat(Files.readString(generated.root().resolve("M").resolve("Injections.php")))
+                .contains("colorCodec");
+    }
+
+    /**
+     * The class a behavior's rows are read through stands where another behavior's class has its
+     * name: that one only adds to what {@code Behaviors} does, and gives way.
+     */
+    @Test
+    void aClassRowsAreReadThroughIsWrittenWhereAnotherBehaviorsHasItsName(@TempDir Path into)
+            throws Exception {
+        Generated generated = generated(into, """
+                module m exposing ( itema )
+
+                behavior itemA : (n: Int) -> Int
+
+                example itemA
+                    | "as it was handed" : (1) -> 1
+
+                behavior itema : (n: Int) -> Int
+                let itema (n) = n
+                """);
+
+        assertThat(generated.files()).extracting(it -> generated.root().relativize(it).toString())
+                .contains("M/ItemA.php").doesNotContain("M/Itema.php");
+        assertThat(Files.readString(generated.root().resolve("M").resolve("ItemA.php")))
+                .contains("examples");
+        assertThat(behaviors(generated)).contains("function itema(");
+    }
+
+    /**
      * What a class a host implements takes is named as the model names it where PHP takes that,
      * and by its place where it does not: nothing else publishes the names, and an override is not
      * held to them, so none of them is a reason to refuse the binding.

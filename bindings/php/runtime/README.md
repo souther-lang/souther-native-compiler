@@ -161,8 +161,12 @@ A name the model gives that PHP will not take is refused with the name, rather t
 way, and the binding is not written: a reserved word, `this` or a superglobal for a parameter, two
 parameters of one function under one name, a field named as a method the binding writes, and two
 names that are one where they are looked up. A name the binding makes for what it adds, a behavior's
-class or what `bind` and an implementation's `apply` take, is never refused: it is made another way,
-or the class is left out. Two methods are one where they differ in the case of ASCII letters, as PHP
+class or what `bind` and an implementation's `apply` take, is made another way, or the class is left
+out: the behavior is still called through `Behaviors` and implemented through `Injections`. The one
+thing only the class gives is the rows a behavior a host implements is held to, so the class of such
+a behavior with rows is kept: another behavior's class of the same name is the one left out, and
+where the name is one PHP will not take, or a type's class or another such behavior's has it, the
+binding is refused. Two methods are one where they differ in the case of ASCII letters, as PHP
 compares them. Two classes or namespaces are one where they differ in the case of any letter, since
 each is also a file or a directory, and the file systems macOS and Windows use by default do not tell
 those apart.
