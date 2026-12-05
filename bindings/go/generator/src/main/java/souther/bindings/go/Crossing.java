@@ -117,7 +117,7 @@ sealed interface Crossing {
                 case TIME -> imports.souther() + ".Time";
                 case DATETIME -> imports.souther() + ".DateTime";
                 case INSTANT -> imports.souther() + ".Instant";
-                case HANDLE -> imports.module(declared.importPath()) + declared.name();
+                case HANDLE -> imports.named(declared.importPath(), declared.name());
             };
         }
 
@@ -484,7 +484,7 @@ sealed interface Crossing {
 
         @Override
         public String type(Body.Imports imports) {
-            return imports.module(importPath) + name;
+            return imports.named(importPath, name);
         }
 
         @Override
@@ -563,7 +563,7 @@ sealed interface Crossing {
 
         @Override
         public String type(Body.Imports imports) {
-            return imports.module(importPath) + name;
+            return imports.named(importPath, name);
         }
 
         @Override

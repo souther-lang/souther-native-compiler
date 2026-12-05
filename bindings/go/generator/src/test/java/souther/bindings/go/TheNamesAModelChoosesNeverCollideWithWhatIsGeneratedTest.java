@@ -59,7 +59,11 @@ class TheNamesAModelChoosesNeverCollideWithWhatIsGeneratedTest {
             	"os"
 
             	"example.com/hygiene"
-            	"example.com/hygiene/names"
+            	"example.com/hygiene/names/behavior/pickIt"
+            	"example.com/hygiene/names/behavior/probe"
+            	"example.com/hygiene/names/behavior/useIt"
+            	"example.com/hygiene/names/behavior/wrap"
+            	"example.com/hygiene/names/data/declared/Box"
 
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             )
@@ -86,13 +90,13 @@ class TheNamesAModelChoosesNeverCollideWithWhatIsGeneratedTest {
             func main() {
             	library := made(hygiene.Load(os.Args[1]))
             	made(0, library.Run(func(r *hygiene.Run) error {
-            		fmt.Printf("probe: %d\\n", made(names.Probe(r, []int64{1, 2}, []string{"a"}, [][]int64{{1}, {2, 3}},
+            		fmt.Printf("probe: %d\\n", made(probe.Call(r, []int64{1, 2}, []string{"a"}, [][]int64{{1}, {2, 3}},
             			1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, "t", 12, 13, 14, 15, 16, 17, 18, 19, 20)))
-            		box := made(names.NewBox(r, []int64{1}, []string{"a", "b"}, souther.None[string](),
+            		box := made(Box.New(r, []int64{1}, []string{"a", "b"}, souther.None[string](),
             			1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, "t", 12))
             		fmt.Printf("box: %d %d %d\\n", len(box.Count0()), len(box.Column1()), box.At0())
-            		fmt.Printf("wrapped: %d\\n", made(names.Wrap(r, 5)).N())
-            		fmt.Printf("hosted: %d\\n", made(names.BindUseIt(r, names.ImplementPickIt(r, sum{})).Call(r, 3)))
+            		fmt.Printf("wrapped: %d\\n", made(wrap.Call(r, 5)).N())
+            		fmt.Printf("hosted: %d\\n", made(useIt.Bind(r, pickIt.Implement(r, sum{})).Call(r, 3)))
             		return nil
             	}))
             }

@@ -23,7 +23,7 @@ class AFunctionOfTheHostAsksItsRunLikeAnyOtherTest {
             	"sync"
 
             	"example.com/askingrun"
-            	"example.com/askingrun/m"
+            	"example.com/askingrun/m/data/shape"
 
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             )
@@ -53,7 +53,7 @@ class AFunctionOfTheHostAsksItsRunLikeAnyOtherTest {
             func main() {
             	library := made(askingrun.Load(os.Args[1]))
             	// One that asks nothing of the run it is called in, and makes nothing in it.
-            	plain := m.HostFnIntToInt(func(r *askingrun.Run, x int64) (int64, error) { return x + 1, nil })
+            	plain := shape.Fn1_Int_Int_Of(func(r *askingrun.Run, x int64) (int64, error) { return x + 1, nil })
 
             	var ended *askingrun.Run
             	made(0, library.Run(func(r *askingrun.Run) error {

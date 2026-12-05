@@ -38,7 +38,11 @@ class AGoHostHandsOverAndReadsBackADecimalTest {
             	"os"
 
             	"example.com/pricingbinding"
-            	"example.com/pricingbinding/pricing"
+            	"example.com/pricingbinding/pricing/behavior/orNought"
+            	"example.com/pricingbinding/pricing/behavior/taxed"
+            	"example.com/pricingbinding/pricing/behavior/total"
+            	"example.com/pricingbinding/pricing/data/declared/Discount"
+            	"example.com/pricingbinding/pricing/data/declared/Priced"
 
             	"github.com/raoh-project/raoh-go"
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
@@ -63,20 +67,20 @@ class AGoHostHandsOverAndReadsBackADecimalTest {
             	err = library.Run(func(r *pricingbinding.Run) error {
             		amount := raoh.MustDecimal("19.99")
             		rate := raoh.MustDecimal("1.08")
-            		fmt.Printf("taxed: %s\\n", shown(made(pricing.Taxed(r, amount, rate))))
+            		fmt.Printf("taxed: %s\\n", shown(made(taxed.Call(r, amount, rate))))
             		xs := []raoh.Decimal{raoh.MustDecimal("1.5"), raoh.MustDecimal("1.50"), raoh.MustDecimal("-3")}
-            		fmt.Printf("total: %s\\n", shown(made(pricing.Total(r, xs))))
+            		fmt.Printf("total: %s\\n", shown(made(total.Call(r, xs))))
 
-            		priced := made(pricing.NewPriced(r, raoh.MustDecimal("-0.150"), "back"))
+            		priced := made(Priced.New(r, raoh.MustDecimal("-0.150"), "back"))
             		fmt.Printf("priced: %s %s\\n", shown(priced.Amount()), priced.Note())
-            		fmt.Printf("priced encoded: %s\\n", priced.Encode())
+            		fmt.Printf("priced encoded: %s\\n", Priced.Encode(priced))
 
-            		some := made(pricing.NewDiscount(r, souther.Some(rate)))
-            		none := made(pricing.NewDiscount(r, souther.None[raoh.Decimal]()))
+            		some := made(Discount.New(r, souther.Some(rate)))
+            		none := made(Discount.New(r, souther.None[raoh.Decimal]()))
             		given, present := some.Rate().Get()
             		_, absent := none.Rate().Get()
             		fmt.Printf("rate: %s %v %v\\n", shown(given), present, absent)
-            		fmt.Printf("or nought: %s %s\\n", shown(made(pricing.OrNought(r, some))), shown(made(pricing.OrNought(r, none))))
+            		fmt.Printf("or nought: %s %s\\n", shown(made(orNought.Call(r, some))), shown(made(orNought.Call(r, none))))
             		return nil
             	})
             	if err != nil {

@@ -7,9 +7,11 @@ import souther.bindings.Manifest.Declaration;
  *
  * @param module     the module of the model it is declared in
  * @param importPath the import path of the package that module is written as
- * @param name       what Go calls it
+ * @param name       what the package that defines it calls it
+ * @param offered    what a host is offered it by, in the package of its module
  */
-record Declared(String module, Declaration declaration, String importPath, String name) {
+record Declared(String module, Declaration declaration, String importPath, String name,
+                String offered) {
 
     /** The handle {@code value} holds, asked of the package that defines the type. */
     String ref(Body.Imports imports, String value) {

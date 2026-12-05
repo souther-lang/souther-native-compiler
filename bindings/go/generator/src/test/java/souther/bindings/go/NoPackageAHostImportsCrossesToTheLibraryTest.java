@@ -69,7 +69,8 @@ class NoPackageAHostImportsCrossesToTheLibraryTest {
         // is asking about a binding that has a boundary to keep out of sight.
         assertThat(defined).anySatisfy(file -> assertThat(read(file)).contains("//export "));
         assertThat(offered).anySatisfy(file -> assertThat(read(file))
-                .contains("func ImplementDiscountFor(").contains("type Line = "));
+                .contains("func Implement("));
+        assertThat(offered).anySatisfy(file -> assertThat(read(file)).contains("type Line = "));
 
         for (Path file : offered) {
             String name = file.getFileName().toString();
