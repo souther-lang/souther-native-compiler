@@ -140,7 +140,7 @@ public final class GoBindings {
             defined.addAll(path);
             this.path = List.copyOf(defined);
             this.importPath = GoBindings.this.importPath + "/" + String.join("/", this.path);
-            this.imports = new Body.Imports(GoBindings.this.importPath, importPath);
+            this.imports = new Body.Imports(GoBindings.this.importPath + BINDING, importPath);
             this.names = new Claimed("the package of module `" + module.name() + "`");
         }
 
@@ -179,6 +179,13 @@ public final class GoBindings {
      * package uses no cgo.
      */
     private static final List<String> DEFINED = List.of("internal", "model");
+
+    /**
+     * The package, under the binding's root, that defines the binding's run and what is made in
+     * one. What defines a module names them there, and the binding's own package names them for a
+     * host, so nothing a host cannot import depends on a package it can.
+     */
+    private static final String BINDING = "/internal/binding";
 
     /** One parameter of a function a host is offered: its name, and its type for a file's imports. */
     private record Taken(String name, java.util.function.Function<Body.Imports, String> type) {
@@ -1939,20 +1946,20 @@ public final class GoBindings {
                 + " which loads the library and gives the runs its functions are called in.\n"
                 + "package " + pkg + "\n\n"
                 + "import (\n\tsouther \"" + runtime.path() + "\"\n\n\t\"" + importPath
-                + "/internal/binding\"\n)\n\n"
+                + BINDING + "\"\n)\n\n"
                 + "// Library is the library this binding was generated for, loaded from a path.\n"
-                + "type Library = souther.Library[binding.Tag]\n\n"
+                + "type Library = binding.Library\n\n"
                 + "// Run is a run of the library, as every function of the binding takes one. It"
                 + " belongs to the\n// goroutine that opened it, and a run of another binding is"
                 + " another type.\n"
-                + "type Run = souther.Run[binding.Tag]\n\n"
+                + "type Run = binding.Run\n\n"
                 + "// Ref is a value of the library and the run it was made in.\n"
-                + "type Ref = souther.Ref[binding.Tag]\n\n"
+                + "type Ref = binding.Ref\n\n"
                 + "// Capability stands for a behavior another requires, made in a run.\n"
-                + "type Capability = souther.Capability[binding.Tag]\n\n"
+                + "type Capability = binding.Capability\n\n"
                 + "// Row is a row of a behavior a host implements, of the behavior I is the interface"
                 + " of.\n"
-                + "type Row[I any] = souther.Row[binding.Tag, I]\n\n"
+                + "type Row[I any] = binding.Row[I]\n\n"
                 + "// Load opens the library file at path.\n//\n"
                 + "// It refuses a library of another ABI generation, and one linked beside another"
                 + " manifest and\n// declarations than this binding was generated from, and checks"
@@ -1973,6 +1980,16 @@ public final class GoBindings {
                 + "var _ = [1]struct{}{}[souther.Protocol-" + RUNTIME_PROTOCOL + "]\n\n"
                 + "// Tag is this binding's: a run of another generated binding is not a run of this"
                 + " one.\ntype Tag struct{}\n\n"
+                + "// Library is the library this binding was generated for.\n"
+                + "type Library = souther.Library[Tag]\n\n"
+                + "// Run is a run of the library.\n"
+                + "type Run = souther.Run[Tag]\n\n"
+                + "// Ref is a value of the library and the run it was made in.\n"
+                + "type Ref = souther.Ref[Tag]\n\n"
+                + "// Capability stands for a behavior another requires, made in a run.\n"
+                + "type Capability = souther.Capability[Tag]\n\n"
+                + "// Row is a row of a behavior a host implements, of the behavior I is the interface"
+                + " of.\ntype Row[I any] = souther.Row[Tag, I]\n\n"
                 + "// Spec is what this binding needs of a library.\n"
                 + "var Spec = souther.Spec{\n\tSurface: \"" + input.fingerprint().hex() + "\",\n"
                 + "\tLayout:  layout,\n"

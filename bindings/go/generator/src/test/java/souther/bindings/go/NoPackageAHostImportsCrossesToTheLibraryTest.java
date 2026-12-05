@@ -49,7 +49,7 @@ class NoPackageAHostImportsCrossesToTheLibraryTest {
     private static final String IMPORT_PATH = "example.com/shop";
 
     private static final Pattern IMPORTED = Pattern.compile("\"(" + Pattern.quote(IMPORT_PATH)
-            + "/[^\"]*)\"");
+            + "(?:/[^\"]*)?)\"");
 
     private static final Pattern TYPE = Pattern.compile("(?m)^type (\\w+)(?:\\[[^\\]]*\\])?(.*)$");
 

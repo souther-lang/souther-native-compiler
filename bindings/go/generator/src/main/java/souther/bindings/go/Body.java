@@ -21,7 +21,7 @@ final class Body {
 
         static final String RAOH = "github.com/raoh-project/raoh-go";
 
-        private final String root;
+        private final String runs;
         private boolean unsafe;
         private boolean souther;
         private boolean lib;
@@ -30,11 +30,13 @@ final class Body {
         private final String own;
 
         /**
-         * @param root the import path of the package the binding is written as
+         * @param runs the import path of the package this file names the binding's run, and what
+         *             is made in one, by: the binding's own package for what a host imports,
+         *             and the package those are defined in for what no host does
          * @param own  the import path of the package this file is in
          */
-        Imports(String root, String own) {
-            this.root = root;
+        Imports(String runs, String own) {
+            this.runs = runs;
             this.own = own;
         }
 
@@ -81,7 +83,7 @@ final class Body {
                 others.put(runtime, "\tsouther \"" + runtime + "\"\n");
             }
             if (lib) {
-                others.put(root, "\tlib \"" + root + "\"\n");
+                others.put(runs, "\tlib \"" + runs + "\"\n");
             }
             if (raoh) {
                 others.put(RAOH, "\t\"" + RAOH + "\"\n");
