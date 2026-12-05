@@ -209,12 +209,13 @@ public final class GoBindings {
                     ? new Crossing.Listed(element, it.crossing().construct(), it.crossing().read())
                     : null;
             case ValueCrossing.FunctionValue it -> {
-                FunctionType written = functionType(module, it);
+                FunctionType function = functionType(module, it);
                 // Handed to Go, a function value is one the library made, which is called through
                 // the library; handed over, it may be one of the host's, which the library calls.
-                yield written == null
-                        || !(way == Manifest.Way.HANDED ? written.called() : written.hosted())
-                        ? null : new Crossing.FunctionValue(written.importPath(), written.name(), it.shape());
+                yield function == null
+                        || !(way == Manifest.Way.HANDED ? function.called() : function.hosted())
+                        ? null : new Crossing.FunctionValue(function.importPath(), function.name(),
+                                it.shape(), function.written());
             }
         };
         if (made != null && !made.shape().equals(value.shape())) {
@@ -222,6 +223,19 @@ public final class GoBindings {
                     + " as what crosses as " + made.shape());
         }
         return made;
+    }
+
+    /**
+     * Writes each type the generator names for what {@code takes} and {@code answers} hold that is
+     * not written yet. Whatever writes a function of them asks this first, and nothing that only
+     * asks whether they can be held does: so the name of such a type is claimed where a host
+     * reaches something through it, and nowhere else.
+     *
+     * @throws NotBindable where a name such a type would have is another's in its package
+     */
+    private static void written(List<Crossing> takes, Crossing answers) {
+        takes.forEach(Crossing::write);
+        answers.write();
     }
 
     /** How Go holds each of {@code values}, or null where it has no way to hold any of them. */
@@ -259,17 +273,19 @@ public final class GoBindings {
      * The type a function type is written as: where it stands, and whether a value the library made
      * can be called ({@code called}) and a host's own function handed over ({@code hosted}).
      */
-    private record FunctionType(String importPath, String name, boolean called, boolean hosted) {
+    private record FunctionType(String importPath, String name, boolean called, boolean hosted,
+                                Written written) {
     }
 
     /** Each function type's Go type, by its module, the type and the shape it crosses in, once it is asked for. */
     private final Map<List<Object>, @Nullable FunctionType> functions = new LinkedHashMap<>();
 
     /**
-     * {@code type} crossing as {@code shape} as the type generated for it, written in {@code
-     * module}'s package the first time it is asked for; or null where a value of it can be neither
-     * called nor made: what it takes or answers has no way to cross either way it would, or its name
-     * is one another name of the package already is.
+     * {@code type} crossing as {@code shape} as the type generated for it in {@code module}'s
+     * package, written where something written holds a value of it; or null where a value of it
+     * can be neither called nor made: what it takes or answers has no way to cross either way it
+     * would. Its name is no reason for null: one another of the package already has refuses the
+     * binding where the type is written.
      *
      * <p>Calling one the library made hands over what it takes and is handed what it answers; a
      * host's own is handed what it takes and hands back what it answers. The two are asked apart,
@@ -303,14 +319,28 @@ public final class GoBindings {
         GoModule at = modules.get(module.name());
         String name = "Fn" + takes.stream().map(Crossing::label)
                 .collect(java.util.stream.Collectors.joining("And")) + "To" + answers.label();
-        List<String> generated = List.of(name, name + "Host", "Host" + name, name + "Word__",
-                "hosted" + name, "dispatch" + name);
-        if (generated.stream().anyMatch(at.names::has)) {
-            return null;
-        }
-        generated.forEach(it -> at.names.claim(it, "what is written for the function type " + name));
-        FunctionType made = new FunctionType(at.importPath, name, called, hosted);
+        FunctionType made = new FunctionType(at.importPath, name, called, hosted, new Written(
+                () -> write(module, value, name, called, hosted, takes, answers, handed, answering)));
         functions.put(key, made);
+        return made;
+    }
+
+    /**
+     * Writes the type of the function type {@code value}, {@code name}, in {@code module}'s
+     * package, with the types generated for what it takes and answers.
+     *
+     * @throws NotBindable where a name written for it is another's in the package
+     */
+    private void write(Manifest.Module module, ValueCrossing.FunctionValue value, String name,
+                       boolean called, boolean hosted, List<Crossing> takes, Crossing answers,
+                       @Nullable List<Crossing> handed, @Nullable Crossing answering) {
+        GoModule at = modules.get(module.name());
+        Manifest.FunctionCrossing crossing = value.crossing();
+        written(takes, answers);
+        for (String it : List.of(name, name + "Host", "Host" + name, name + "Word__",
+                "hosted" + name, "dispatch" + name)) {
+            at.names.claim(it, "what is written for the function type `" + name + "`");
+        }
 
         Body.Imports imports = at.imports;
         String lib = imports.lib();
@@ -403,7 +433,6 @@ public final class GoBindings {
                     .append(" of a host's own function\")\n}\n");
             at.items.append(out);
         }
-        return made;
     }
 
     /**
@@ -413,6 +442,7 @@ public final class GoBindings {
      */
     private String callOfWhatCannotBeCalled(GoModule at, Receiver receiver, List<String> inputs,
                                             List<Crossing> takes, Crossing answers, Before host) {
+        written(takes, answers);
         Body.Imports imports = at.imports;
         Names scope = new Names(inputs);
         String self = scope.fixed(receiver.name());
@@ -440,15 +470,17 @@ public final class GoBindings {
     }
 
     /** A union's interface: where it stands, and its members. */
-    private record UnionType(String importPath, String name, List<Crossing.OneOf.Member> members) {
+    private record UnionType(String importPath, String name, List<Crossing.OneOf.Member> members,
+                             Written written) {
     }
 
     /**
-     * {@code union} as the interface generated for it, written in {@code module}'s package the
-     * first time it is asked for, and told its case as {@code told} says where it is handed to Go.
-     * Null where a member has no way to be held: a declared type with no handle, a primitive Go
-     * holds no way, a case the language gives, or two members that would be one type or an
-     * interface whose name another name of the package already is.
+     * {@code union} as the interface generated for it in {@code module}'s package, written where
+     * something written holds a value of it, and told its case as {@code told} says where it is
+     * handed to Go. Null where a member has no way to be held: a declared type with no handle, a
+     * primitive Go holds no way, a case the language gives. What the interface and its members
+     * would be called is no reason for null: a name that cannot be written refuses the binding
+     * where the interface is written.
      */
     private Crossing.@Nullable OneOf oneOf(Manifest.Module module, Type.Union union,
                                            Manifest.@Nullable UnionAnswer told) {
@@ -460,7 +492,8 @@ public final class GoBindings {
             return null;
         }
         if (told == null) {
-            return new Crossing.OneOf(made.importPath(), made.name(), made.members(), null);
+            return new Crossing.OneOf(made.importPath(), made.name(), made.members(), null,
+                    made.written());
         }
         List<Crossing.OneOf.Arm> arms = new ArrayList<>();
         for (Case of : told.cases()) {
@@ -471,7 +504,8 @@ public final class GoBindings {
             arms.add(new Crossing.OneOf.Arm(member));
         }
         return new Crossing.OneOf(made.importPath(), made.name(), made.members(),
-                new Crossing.OneOf.Told(Objects.requireNonNull(told.which()), arms));
+                new Crossing.OneOf.Told(Objects.requireNonNull(told.which()), arms),
+                made.written());
     }
 
     /**
@@ -500,6 +534,7 @@ public final class GoBindings {
     private @Nullable UnionType unionType(GoModule at, Type.Union union) {
         List<Crossing.OneOf.Member> members = new ArrayList<>();
         Set<String> variants = new java.util.HashSet<>();
+        List<String> twice = new ArrayList<>();
         for (Case each : union.cases()) {
             Crossing.OneOf.Member member = switch (each) {
                 case Case.Declared d -> {
@@ -520,24 +555,41 @@ public final class GoBindings {
                 }
                 case Case.Language l -> null;
             };
-            if (member == null || !variants.add(member.variant())) {
+            if (member == null) {
                 return null;
+            }
+            if (!variants.add(member.variant())) {
+                twice.add(member.variant());
             }
             members.add(member);
         }
         String name = members.stream().map(Crossing.OneOf.Member::variant)
                 .collect(java.util.stream.Collectors.joining("Or"));
-        if (at.names.has(name)) {
-            return null;
-        }
-        at.names.claim(name, "the interface of a union");
-                String marker = "is" + name;
-        StringBuilder out = new StringBuilder();
         String what = union.cases().stream().map(it -> switch (it) {
             case Case.Declared d -> d.module() + "." + d.name();
             case Case.Primitive p -> p.primitive().spelt();
             case Case.Language l -> l.name();
         }).collect(java.util.stream.Collectors.joining(" | "));
+        return new UnionType(at.importPath, name, members,
+                new Written(() -> write(at, name, what, members, twice)));
+    }
+
+    /**
+     * Writes the interface of the union {@code what}, {@code name}, and a type for each member
+     * that is not a value of it as it is.
+     *
+     * @throws NotBindable where two members would be one type, or a name written for the union is
+     *                     another's in the package
+     */
+    private void write(GoModule at, String name, String what, List<Crossing.OneOf.Member> members,
+                       List<String> twice) {
+        if (!twice.isEmpty()) {
+            throw new NotBindable("the union `" + what + "` has two members that would both be `"
+                    + twice.getFirst() + "` in the package of module `" + at.module.name() + "`");
+        }
+        at.names.claim(name, "the interface of the union `" + what + "`");
+        String marker = "is" + name;
+        StringBuilder out = new StringBuilder();
         out.append("\n// ").append(name).append(" is a value of `").append(what)
                 .append("`: one of its members. A type switch tells them apart: a member declared in\n")
                 .append("// this package is a value of it as it is, and any other is held by a type of its own.\n")
@@ -558,7 +610,6 @@ public final class GoBindings {
                     .append("\n}\n\n").append(noBody(variant, marker));
         }
         at.items.append(out);
-        return new UnionType(at.importPath, name, members);
     }
 
     private Crossing.@Nullable Whole handle(String module, String name) {
@@ -643,10 +694,12 @@ public final class GoBindings {
     private static final String KEPT = "Kept";
 
     /**
-     * Each case of {@code sum} in the order its {@code which} counts them, or null where a case has
-     * no variant this binding can write: where nothing says which case a value is, or two cases
-     * that would be one variant. A case the model keeps, a declared type
-     * it does not publish, is {@value #KEPT}, holding the value as the sum.
+     * Each case of {@code sum} in the order its {@code which} counts them, or null where nothing
+     * says which case a value is. A case the model keeps, a declared type it does not publish, is
+     * {@value #KEPT}, holding the value as the sum.
+     *
+     * @throws NotBindable where two cases would be one variant: which case a value is has no other
+     *                     way to a host
      */
     private @Nullable List<Arm> arms(GoModule at, Declared of, Declaration.Sum sum) {
         if (sum.which() == null) {
@@ -661,13 +714,15 @@ public final class GoBindings {
                     at.imports.module(it.importPath()) + it.name(),
                     it.importPath().equals(at.importPath));
             if (!variants.add(arm.variant()) && arm != kept) {
-                return null;
+                throw new NotBindable("two cases of `" + of.key() + "` would both be `"
+                        + arm.variant() + "` where a host is told which case a value is");
             }
             arms.add(arm);
         }
         if (arms.contains(kept)
                 && arms.stream().anyMatch(it -> it != kept && !it.itself() && it.variant().equals(KEPT))) {
-            return null;
+            throw new NotBindable("a case of `" + of.key() + "` is called `" + KEPT
+                    + "`, which is what a case the model keeps is told to a host as");
         }
         return arms;
     }
@@ -849,6 +904,7 @@ public final class GoBindings {
         if (crossing == null) {
             return;
         }
+        crossing.write();
         Body body = new Body(at.imports, at::shim, new Names(List.of()), "run", "return", 1);
         body.line("value := v.Ref__.Read()");
         body.line("run := v.Ref__.Run()");
@@ -959,6 +1015,7 @@ public final class GoBindings {
     private String function(GoModule at, String doc, String name, @Nullable Receiver receiver,
                             List<String> names, List<Crossing> takes, Crossing answers,
                             Function function, @Nullable Before before, boolean constructed) {
+        written(takes, answers);
         Body.Imports imports = at.imports;
         String souther = imports.souther();
         // The model's names first, so that whatever the function writes of its own yields to them.
@@ -1140,6 +1197,7 @@ public final class GoBindings {
         Manifest.Module module = at.module;
         List<Crossing> takes = Objects.requireNonNull(helds(module, injection.crossings().takes(), Manifest.Way.HANDED));
         Crossing answers = Objects.requireNonNull(held(module, injection.crossings().answers(), Manifest.Way.GIVEN));
+        written(takes, answers);
         String what = "behavior `" + it.key() + "`";
         List<String> names = parameterNames(new Manifest.Parameters.Named(injection.parameters()),
                 what);
@@ -1282,6 +1340,7 @@ public final class GoBindings {
                               String call, Manifest.Implementation implementation, String implement,
                               boolean function, List<Crossing> takes, Crossing answers,
                               List<String> names) {
+        written(takes, answers);
         Body.Imports imports = at.imports;
         String souther = imports.souther();
         String lib = imports.lib();

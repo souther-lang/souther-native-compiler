@@ -69,6 +69,13 @@ sealed interface Crossing {
      */
     String label();
 
+    /**
+     * Writes each type the generator names for this that is not written yet. Asked of what
+     * something the binding writes holds, before it is written.
+     */
+    default void write() {
+    }
+
     /** What Rust calls one word, as it stands in a function's parameters and in room. */
     static String word(Word word) {
         // A number is the type its representation is, as the ABI records it; an address is named
@@ -282,6 +289,11 @@ sealed interface Crossing {
         }
 
         @Override
+        public void write() {
+            of.write();
+        }
+
+        @Override
         public String owned() {
             return "Option<" + of.owned() + ">";
         }
@@ -344,6 +356,11 @@ sealed interface Crossing {
         @Override
         public Shape shape() {
             return new Shape.Product(members.stream().map(Crossing::shape).toList());
+        }
+
+        @Override
+        public void write() {
+            members.forEach(Crossing::write);
         }
 
         @Override
@@ -420,6 +437,11 @@ sealed interface Crossing {
         @Override
         public Shape shape() {
             return new Shape.ListOf(element.shape());
+        }
+
+        @Override
+        public void write() {
+            element.write();
         }
 
         @Override
@@ -512,7 +534,13 @@ sealed interface Crossing {
      * @param told    how each case the library counts is made, in its order, and what counts it;
      *                null where the library says nothing of which case a value is
      */
-    record OneOf(String type, List<Member> members, @Nullable Told told) implements Crossing {
+    record OneOf(String type, List<Member> members, @Nullable Told told, Written written)
+            implements Crossing {
+
+        @Override
+        public void write() {
+            written.now();
+        }
 
         /**
          * One member: the variant it is, how Rust holds its value, and where it is a primitive, the
@@ -595,9 +623,15 @@ sealed interface Crossing {
      * the run it is handed over in. Handed over as a reference to one, and handed to Rust as one
      * the library made.
      *
-     * @param type the enum, as {@code crate::m::Name<'run>}
+     * @param type    the enum, as {@code crate::m::Name<'run>}
+     * @param written the enum, written where something written holds a value of it
      */
-    record Function(String type, Shape.FunctionOf shape) implements Crossing {
+    record Function(String type, Shape.FunctionOf shape, Written written) implements Crossing {
+
+        @Override
+        public void write() {
+            written.now();
+        }
 
         @Override
         public String owned() {

@@ -53,6 +53,13 @@ sealed interface Crossing {
     /** What a type named after this one calls it. */
     String label();
 
+    /**
+     * Writes each type the generator names for this that is not written yet. Asked of what
+     * something the binding writes holds, before it is written.
+     */
+    default void write() {
+    }
+
     /** The type of the local a word is held in. */
     static String local(Word word, Body.Imports imports) {
         return switch (word) {
@@ -211,6 +218,11 @@ sealed interface Crossing {
         }
 
         @Override
+        public void write() {
+            of.write();
+        }
+
+        @Override
         public String type(Body.Imports imports) {
             return imports.souther() + ".Option[" + of.type(imports) + "]";
         }
@@ -257,6 +269,11 @@ sealed interface Crossing {
                 throw new IllegalArgumentException("a tuple of " + members.size() + " members has"
                         + " no type");
             }
+        }
+
+        @Override
+        public void write() {
+            members.forEach(Crossing::write);
         }
 
         @Override
@@ -318,6 +335,11 @@ sealed interface Crossing {
         @Override
         public Shape shape() {
             return new Shape.ListOf(element.shape());
+        }
+
+        @Override
+        public void write() {
+            element.write();
         }
 
         @Override
@@ -404,9 +426,15 @@ sealed interface Crossing {
      * @param members each member, in the order the union names them
      * @param told    how each case the library counts is made, in its order, and what counts it;
      *                null where the library says nothing of which case a value is
+     * @param written the interface, written where something written holds a value of it
      */
-    record OneOf(String importPath, String name, List<Member> members, @Nullable Told told)
-            implements Crossing {
+    record OneOf(String importPath, String name, List<Member> members, @Nullable Told told,
+                 Written written) implements Crossing {
+
+        @Override
+        public void write() {
+            written.now();
+        }
 
         /**
          * One member: the type it is, how Go holds its value, and where it is a primitive, what
@@ -523,8 +551,15 @@ sealed interface Crossing {
      *
      * @param importPath the package the type is written in
      * @param name       what the type is called there
+     * @param written    the type, written where something written holds a value of it
      */
-    record FunctionValue(String importPath, String name, Shape.FunctionOf shape) implements Crossing {
+    record FunctionValue(String importPath, String name, Shape.FunctionOf shape, Written written)
+            implements Crossing {
+
+        @Override
+        public void write() {
+            written.now();
+        }
 
         @Override
         public String type(Body.Imports imports) {

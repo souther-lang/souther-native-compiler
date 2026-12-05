@@ -185,6 +185,7 @@ public final class RustBindings {
         for (Manifest.Module module : manifest.modules()) {
             module(module);
         }
+        typesThatOnlyAdd();
         library();
         ffi();
         for (Map.Entry<List<String>, RustModule> it : tree.entrySet()) {
@@ -226,12 +227,13 @@ public final class RustBindings {
                         read == null ? null : symbol(read.at()));
             }
             case ValueCrossing.FunctionValue it -> {
-                FunctionEnum written = functionEnum(module, it);
+                FunctionEnum function = functionEnum(module, it);
                 // Handed to Rust, a function value is one the library made, which is called through
                 // the library; handed over, it may be one of the host's, which the library calls.
-                yield written == null
-                        || !(way == Manifest.Way.HANDED ? written.called() : written.hosted())
-                        ? null : new Crossing.Function(written.type(), it.shape());
+                yield function == null
+                        || !(way == Manifest.Way.HANDED ? function.called() : function.hosted())
+                        ? null : new Crossing.Function(function.type(), it.shape(),
+                                function.written());
             }
         };
         if (made != null && !made.shape().equals(value.shape())) {
@@ -239,6 +241,19 @@ public final class RustBindings {
                     + " as what crosses as " + made.shape());
         }
         return made;
+    }
+
+    /**
+     * Writes each type the generator names for what {@code takes} and {@code answers} hold that is
+     * not written yet. Whatever writes a function of them asks this first, and nothing that only
+     * asks whether they can be held does: so the name of such a type is claimed where a host
+     * reaches something through it, and nowhere else.
+     *
+     * @throws NotBindable where such a type cannot be named
+     */
+    private static void written(List<Crossing> takes, Crossing answers) {
+        takes.forEach(Crossing::write);
+        answers.write();
     }
 
     /** How Rust holds each of {@code values}, or null where it has no way to hold any of them. */
@@ -276,15 +291,16 @@ public final class RustBindings {
     private final Map<List<Case>, UnionEnum> unions = new LinkedHashMap<>();
 
     /** A union's enum: where it stands, and its members. */
-    private record UnionEnum(String type, List<Crossing.OneOf.Member> members) {
+    private record UnionEnum(String type, List<Crossing.OneOf.Member> members, Written written) {
     }
 
     /**
-     * {@code union} as the enum generated for it, written in {@code module}'s module the first time
-     * it is asked for, and told its case as {@code told} says where it is handed to Rust. Null where
-     * a member has no way to be held: a declared type with no handle, a primitive Rust holds no way,
-     * a case the language gives, or two members that would be one variant or an enum whose name
-     * another type of the module already is.
+     * {@code union} as the enum generated for it in {@code module}'s module, written where
+     * something written holds a value of it, and told its case as {@code told} says where it is
+     * handed to Rust. Null where a member has no way to be held: a declared type with no handle, a
+     * primitive Rust holds no way, a case the language gives. What the enum and its variants would
+     * be called is no reason for null: a name that cannot be written refuses the binding where the
+     * enum is written.
      */
     private Crossing.@Nullable OneOf oneOf(Manifest.Module module, Type.Union union,
                                            Manifest.@Nullable UnionAnswer told) {
@@ -293,7 +309,7 @@ public final class RustBindings {
             return null;
         }
         if (told == null) {
-            return new Crossing.OneOf(made.type(), made.members(), null);
+            return new Crossing.OneOf(made.type(), made.members(), null, made.written());
         }
         List<Crossing.OneOf.Arm> arms = new ArrayList<>();
         for (Case of : told.cases()) {
@@ -304,7 +320,8 @@ public final class RustBindings {
             arms.add(arm);
         }
         return new Crossing.OneOf(made.type(), made.members(),
-                new Crossing.OneOf.Told(symbol(Objects.requireNonNull(told.which())), arms));
+                new Crossing.OneOf.Told(symbol(Objects.requireNonNull(told.which())), arms),
+                made.written());
     }
 
     /**
@@ -338,6 +355,7 @@ public final class RustBindings {
     private @Nullable UnionEnum unionEnum(Manifest.Module module, Type.Union union) {
         List<Crossing.OneOf.Member> members = new ArrayList<>();
         Set<String> variants = new java.util.HashSet<>();
+        List<String> twice = new ArrayList<>();
         for (Case each : union.cases()) {
             Crossing.OneOf.Member member = switch (each) {
                 case Case.Declared d -> {
@@ -356,8 +374,11 @@ public final class RustBindings {
                 }
                 case Case.Language l -> null;
             };
-            if (member == null || !variants.add(member.variant())) {
+            if (member == null) {
                 return null;
+            }
+            if (!variants.add(member.variant())) {
+                twice.add(member.variant());
             }
             members.add(member);
         }
@@ -365,34 +386,42 @@ public final class RustBindings {
                 .collect(Collectors.joining("Or"));
         List<String> path = RustNames.modulePath(module.name());
         RustModule at = moduleAt(path);
-        if (!RustNames.takes(name) || at.types.has(name)) {
-            return null;
-        }
-        at.types.claim(name, "the enum of a union");
         boolean holds = members.stream().anyMatch(it -> it.whole().kind() == Crossing.Whole.Kind.HANDLE);
         String lifetime = holds ? "<'run>" : "";
-        String written = members.stream().map(it -> "    " + it.variant() + "(" + it.whole().owned()
-                + "),\n").collect(Collectors.joining());
         String what = union.cases().stream().map(it -> switch (it) {
             case Case.Declared d -> d.module() + "." + d.name();
             case Case.Primitive p -> p.primitive().spelt();
             case Case.Language l -> l.name();
         }).collect(Collectors.joining(" | "));
-        at.items.append("""
+        return new UnionEnum("crate::" + String.join("::", path) + "::" + name + lifetime, members,
+                new Written(() -> {
+                    String of = "the enum of the union `" + what + "`";
+                    if (!twice.isEmpty()) {
+                        throw new NotBindable(of + " would have two variants called `"
+                                + twice.getFirst() + "`");
+                    }
+                    if (!RustNames.takes(name)) {
+                        throw new NotBindable(of + " would be `" + name
+                                + "`, which Rust takes for no type's name");
+                    }
+                    at.types.claim(name, of);
+                    at.items.append("""
 
-                /// A value of `%s`: one of its members.
-                #[derive(Clone)]
-                pub enum %s%s {
-                %s}
-                """.formatted(what, name, lifetime, written));
-        return new UnionEnum("crate::" + String.join("::", path) + "::" + name + lifetime, members);
+                            /// A value of `%s`: one of its members.
+                            #[derive(Clone)]
+                            pub enum %s%s {
+                            %s}
+                            """.formatted(what, name, lifetime, members.stream()
+                            .map(it -> "    " + it.variant() + "(" + it.whole().owned() + "),\n")
+                            .collect(Collectors.joining())));
+                }));
     }
 
     /**
      * The enum a function type is written as: where it stands, and whether a value the library made
      * can be called ({@code called}) and a host's own function handed over ({@code hosted}).
      */
-    private record FunctionEnum(String type, boolean called, boolean hosted) {
+    private record FunctionEnum(String type, boolean called, boolean hosted, Written written) {
     }
 
     /** Each function type's enum, by the type and the shape it crosses in, once it is asked for. */
@@ -400,9 +429,10 @@ public final class RustBindings {
 
     /**
      * {@code type} crossing as {@code shape} as the enum generated for it, written in {@code module}'s
-     * module the first time it is asked for; or null where a value of it can be neither called nor
-     * made: what it takes or answers has no way to cross either way it would, or its name is one
-     * another type of the module already is.
+     * module where something written holds a value of it; or null where a value of it can be
+     * neither called nor made: what it takes or answers has no way to cross either way it would.
+     * Its name is no reason for null: one Rust will not take, or another type of the module
+     * already is, refuses the binding where the enum is written.
      *
      * <p>Calling one the library made hands over what it takes and is handed what it answers;
      * a host's own is handed what it takes and hands back what it answers. The two are asked
@@ -435,16 +465,38 @@ public final class RustBindings {
         String name = "Fn" + takes.stream().map(Crossing::label).collect(Collectors.joining("And"))
                 + "To" + answers.label();
         List<String> path = RustNames.modulePath(module.name());
-        RustModule at = moduleAt(path);
-        if (!RustNames.takes(name) || at.types.has(name)) {
-            return null;
-        }
-        at.types.claim(name, "the enum of a function type");
-        at.types.claim(name + "Kind", "the private enum of a function type");
-        int before = at.items.length();
-        String typed = "crate::" + String.join("::", path) + "::" + name + "<'run>";
-        FunctionEnum made = new FunctionEnum(typed, called, hosted);
+        FunctionEnum made = new FunctionEnum(
+                "crate::" + String.join("::", path) + "::" + name + "<'run>", called, hosted,
+                new Written(() -> write(module, value, name, called, hosted, takes, answers,
+                        handed, answering)));
         functions.put(key, made);
+        return made;
+    }
+
+    /**
+     * Writes the enum of the function type {@code value}, {@code name}, in {@code module}'s
+     * module, with the types generated for what it takes and answers.
+     *
+     * @throws NotBindable where a name written for it is one Rust will not take or another type
+     *                     of the module already is
+     */
+    private void write(Manifest.Module module, ValueCrossing.FunctionValue value, String name,
+                       boolean called, boolean hosted, List<Crossing> takes, Crossing answers,
+                       @Nullable List<Crossing> handed, @Nullable Crossing answering) {
+        RustModule at = moduleAt(RustNames.modulePath(module.name()));
+        Manifest.FunctionCrossing crossing = value.crossing();
+        written(takes, answers);
+        String of = "the function type `" + name + "`";
+        if (!RustNames.takes(name)) {
+            throw new NotBindable("the enum of " + of + " would be `" + name
+                    + "`, which Rust takes for no type's name");
+        }
+        at.types.claim(name, "the enum of " + of);
+        at.types.claim(name + "Kind", "the private enum of " + of);
+        // Where a value the library made is called, these are what is handed over and answered.
+        List<Crossing> handedOver = takes;
+        Crossing answered = answers;
+        int before = at.items.length();
 
         List<String> inputs = java.util.stream.IntStream.range(0, takes.size())
                 .mapToObj(it -> "input" + it).toList();
@@ -637,7 +689,6 @@ public final class RustBindings {
         // The one name the private enum has, filled into everything written above.
         at.items.replace(before, at.items.length(),
                 at.items.substring(before).replace("@KIND@", kind));
-        return made;
     }
 
     /**
@@ -804,6 +855,7 @@ public final class RustBindings {
         if (takes == null) {
             return;
         }
+        takes.forEach(Crossing::write);
         Claimed claimed = new Claimed("the parameters of `" + it.key()
                 + "::new`");
         claimed.claim("run", "the run it is made in");
@@ -910,6 +962,7 @@ public final class RustBindings {
         if (crossing == null) {
             return;
         }
+        crossing.write();
         StringBuilder body = new StringBuilder("        let (library, value) = self.held.own();\n");
         List<String> rooms = rooms(body, "        ", crossing.words());
         List<String> handed = new ArrayList<>(List.of("value"));
@@ -1009,11 +1062,14 @@ public final class RustBindings {
     private static final String KEPT = "Kept";
 
     /**
-     * Each case of {@code sum} in the order its {@code which} counts them, or null where a case has
-     * no variant this binding can write: where nothing says which case a value is, or two cases
-     * that would be one variant. A case the model keeps, a
-     * declared type it does not publish, is {@value #KEPT}, holding the value as the sum, as the
-     * PHP binding holds one as the sum's own class.
+     * Each case of {@code sum} in the order its {@code which} counts them, or null where nothing
+     * says which case a value is. A case the model keeps, a declared type it does not publish, is
+     * {@value #KEPT}, holding the value as the sum, as the PHP binding holds one as the sum's own
+     * class.
+     *
+     * @throws NotBindable where a case has no variant this binding can write, a name Rust will not
+     *                     take or one two cases share: which case a value is has no other way to a
+     *                     host
      */
     private @Nullable List<CaseArm> arms(Declared of, Declaration.Sum sum) {
         if (sum.which() == null) {
@@ -1026,15 +1082,20 @@ public final class RustBindings {
             Declared it = declared.get(each.module() + "." + each.name());
             CaseArm arm = it == null ? kept : new CaseArm(it.name(), it.type() + "<'run>",
                     "unsafe { " + it.type() + "::__held(library, value) }");
-            if (!RustNames.takes(arm.variant())
-                    || !variants.add(arm.variant()) && arm != kept) {
-                return null;
+            if (!RustNames.takes(arm.variant())) {
+                throw new NotBindable("a case of `" + of.key() + "` would be the variant `"
+                        + arm.variant() + "`, which Rust takes for no name");
+            }
+            if (!variants.add(arm.variant()) && arm != kept) {
+                throw new NotBindable("two cases of `" + of.key() + "` would both be `"
+                        + arm.variant() + "` where a host is told which case a value is");
             }
             arms.add(arm);
         }
         boolean keeps = arms.contains(kept);
         if (keeps && arms.stream().anyMatch(it -> it != kept && it.variant().equals(KEPT))) {
-            return null;
+            throw new NotBindable("a case of `" + of.key() + "` is called `" + KEPT
+                    + "`, which is what a case the model keeps is told to a host as");
         }
         return arms;
     }
@@ -1143,6 +1204,7 @@ public final class RustBindings {
     private String call(String doc, String indent, String declared, String receiver,
                         String preamble, List<String> names, List<Crossing> takes, Crossing answers,
                         Function function, @Nullable String requirements) {
+        written(takes, answers);
         List<String> parameters = new ArrayList<>(List.of(receiver + "run: &mut crate::Run<'run>"));
         for (int at = 0; at < takes.size(); at++) {
             parameters.add(names.get(at) + ": " + takes.get(at).view());
@@ -1236,9 +1298,10 @@ public final class RustBindings {
      * <p>What is required is asked of the behaviors that have a type so far, not of the manifest: a
      * behavior out of a host's reach requires nothing a host has to hand over. A behavior that
      * requires nothing and that none of those requires is called as a function of its
-     * module, and its type adds nothing a host cannot do with that: where its type's name is one
-     * Rust will not take, or another type of the module already is, it has no type and the binding
-     * is written. Every other behavior is implemented, bound, handed over or called through its
+     * module, and its type adds nothing a host cannot do with that: it is set aside here and named
+     * last ({@link #typesThatOnlyAdd}), and where its type's name is one Rust will not take, or
+     * another type of the module has, it has no type and the binding is written. Every other
+     * behavior is implemented, bound, handed over or called through its
      * type alone, so there the binding is refused, saying the name and what else has it, rather
      * than written with the behavior out of a host's reach.
      *
@@ -1273,19 +1336,18 @@ public final class RustBindings {
                     .anyMatch(each -> !candidates.containsKey(each.key())));
         }
         Set<String> required = new LinkedHashSet<>();
-        Map<String, Long> spelt = new LinkedHashMap<>();
         for (BehaviorType it : candidates.values()) {
             requires.get(it.key()).forEach(each -> required.add(each.key()));
-            for (String name : names(it)) {
-                spelt.merge(String.join("::", it.path()) + "::" + name, 1L, Long::sum);
-            }
         }
-        // Nothing requires what is left out here, so nothing else goes with it.
-        candidates.values().removeIf(it -> !it.injected() && requires.get(it.key()).isEmpty()
-                && !required.contains(it.key())
-                && names(it).stream().anyMatch(name -> !aTypeName(name)
-                        || moduleAt(it.path()).types.has(name)
-                        || spelt.get(String.join("::", it.path()) + "::" + name) > 1));
+        // Nothing requires what is set aside here, so nothing else goes with it.
+        candidates.values().removeIf(it -> {
+            boolean adds = !it.injected() && requires.get(it.key()).isEmpty()
+                    && !required.contains(it.key());
+            if (adds) {
+                onlyAdding.add(it);
+            }
+            return adds;
+        });
         for (BehaviorType it : candidates.values()) {
             String what = "the type of behavior `" + it.key() + "`";
             for (String name : names(it)) {
@@ -1297,6 +1359,36 @@ public final class RustBindings {
             }
         }
         behaviorTypes.putAll(candidates);
+    }
+
+    /**
+     * The types of behaviors that are functions of their module whatever becomes of their type, in
+     * the order the manifest lists them. Named once everything a host cannot go without is.
+     */
+    private final List<BehaviorType> onlyAdding = new ArrayList<>();
+
+    /**
+     * Writes the type of each behavior whose type only adds to what a host can do, where its name
+     * is one Rust takes and nothing else of the module has: asked once every module is written,
+     * so that whatever a host reaches something through has its name first, and one of these
+     * gives way to it in whatever order the two are come to.
+     */
+    private void typesThatOnlyAdd() {
+        Map<String, Long> spelt = new LinkedHashMap<>();
+        for (BehaviorType it : onlyAdding) {
+            spelt.merge(String.join("::", it.path()) + "::" + it.type(), 1L, Long::sum);
+        }
+        for (BehaviorType it : onlyAdding) {
+            RustModule at = moduleAt(it.path());
+            if (!aTypeName(it.type()) || at.types.has(it.type())
+                    || spelt.get(String.join("::", it.path()) + "::" + it.type()) > 1) {
+                continue;
+            }
+            at.types.claim(it.type(), "the type of behavior `" + it.key() + "`");
+            Manifest.Module module = modules.get(it.module());
+            bound(at, module, module.behaviors().stream()
+                    .filter(each -> each.name().equals(it.name())).findFirst().orElseThrow(), it);
+        }
     }
 
     /** Whether Rust takes {@code name} for a type as it is written, with nothing before it. */
@@ -1351,6 +1443,7 @@ public final class RustBindings {
                           BehaviorType it) {
         List<Crossing> takes = Objects.requireNonNull(helds(module, injection.crossings().takes(), Manifest.Way.HANDED));
         Crossing answers = Objects.requireNonNull(held(module, injection.crossings().answers(), Manifest.Way.GIVEN));
+        written(takes, answers);
         String what = "behavior `" + it.key() + "`";
         List<String> names = parameterNames(new Manifest.Parameters.Named(injection.parameters()),
                 what, "run", "self");

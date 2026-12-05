@@ -208,7 +208,9 @@ A union no declaration names is an interface named after its members in the mani
 A member declared in the union's own package is a value of it as it is (`Free`); any other, a
 primitive or a type of another package, is held by a type of the union's (`FreeOrIntInt{Value:
 n}`). A union, like a function type, belongs to the module that says it: two modules that say one
-alike each have their own type, so that a package imports only what its module depends on.
+alike each have their own type, so that a package imports only what its module depends on. Each
+is written where something the binding writes holds a value of it, and a name of its that another
+of the package already has refuses the binding: what holds it is reached through that type alone.
 
 Every interface a union or a sum's cases is ends its doc comment with `//sumtype:decl`, so
 [go-check-sumtype](https://github.com/alecthomas/go-check-sumtype), or golangci-lint's
