@@ -29,7 +29,7 @@ final class LibraryBinding {
      * build wrote, or builds from a document no checked program writes: neither is anything the
      * testkit hands over, since the manifest's form is the compiler's own.
      */
-    static Generated generated(NativeCompiler.Library library, Path into, String namespace)
+    static Generated generated(NativeCompiler.Surface library, Path into, String namespace)
             throws IOException {
         return fromInput(ManifestReader.input(library.manifest(), library.declarations()), into,
                 namespace);
@@ -51,13 +51,13 @@ final class LibraryBinding {
      * was changed from; a binding generated from the changed bytes would be refused there, as it is
      * of another manifest than the library was linked beside.
      */
-    static Generated changed(Path manifest, NativeCompiler.Library library, Path into,
+    static Generated changed(Path manifest, NativeCompiler.Surface library, Path into,
                              String namespace) throws IOException {
         return fromInput(changed(manifest, library), into, namespace);
     }
 
-    /** What {@link #changed(Path, NativeCompiler.Library, Path, String)} generates a binding from. */
-    static BindingInput changed(Path manifest, NativeCompiler.Library library) throws IOException {
+    /** What {@link #changed(Path, NativeCompiler.Surface, Path, String)} generates a binding from. */
+    static BindingInput changed(Path manifest, NativeCompiler.Surface library) throws IOException {
         byte[] declarations = Files.readAllBytes(library.declarations());
         return new BindingInput(ManifestReader.read(manifest), Declarations.of(declarations),
                 SurfaceFingerprint.of(Files.readAllBytes(library.manifest()), declarations));

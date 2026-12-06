@@ -71,13 +71,16 @@ class WhatARecordHoldsIsItsOwnTest {
             let counter: (Set<Int>) -> Int = s -> Set.size(s)
             """;
 
-    /** The library of {@link #EVERYTHING}, built once for the class: no test changes it. */
-    private static final Fixture<NativeCompiler.Library> EVERYTHING_BUILT =
-            Checked.fixture(EVERYTHING).map(program -> NativeCompiler.library(program,
+    /**
+     * What a build of {@link #EVERYTHING} writes for a binding, once for the class: no test
+     * changes it.
+     */
+    private static final Fixture<NativeCompiler.Surface> EVERYTHING_BUILT =
+            Checked.fixture(EVERYTHING).map(program -> NativeCompiler.surface(program,
                     souther.nativecode.Fixture.directory("everything")));
 
-    private static final Fixture<NativeCompiler.Library> FUNCTIONS = Fixture.of(() ->
-            Documents.library(Documents.FUNCTIONS,
+    private static final Fixture<NativeCompiler.Surface> FUNCTIONS = Fixture.of(() ->
+            Documents.surface(Documents.FUNCTIONS,
                     souther.nativecode.Fixture.directory("functions").resolve("functions")));
 
     @Test

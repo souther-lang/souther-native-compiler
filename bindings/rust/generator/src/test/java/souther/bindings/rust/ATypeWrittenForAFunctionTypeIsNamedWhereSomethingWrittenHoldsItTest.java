@@ -38,7 +38,7 @@ class ATypeWrittenForAFunctionTypeIsNamedWhereSomethingWrittenHoldsItTest {
 
     @BeforeAll
     static void built(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = Documents.library(Documents.FUNCTIONS, into);
+        NativeCompiler.Surface library = Documents.surface(Documents.FUNCTIONS, into);
         functions = ManifestReader.input(library.manifest(), library.declarations());
     }
 

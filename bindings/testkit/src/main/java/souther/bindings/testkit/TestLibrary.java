@@ -6,6 +6,7 @@ import souther.bindings.Manifest;
 import souther.bindings.SurfaceFingerprint;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -19,13 +20,19 @@ import java.util.function.UnaryOperator;
 public final class TestLibrary {
 
     private final BindingInput bindingInput;
-    private final Path library;
     private final Path header;
+    private final Linking linking;
+    private Path library;
 
-    TestLibrary(BindingInput bindingInput, Path library, Path header) {
+    /** How the library is had, the first time it is asked for. */
+    interface Linking {
+        Path linked() throws IOException;
+    }
+
+    TestLibrary(BindingInput bindingInput, Path header, Linking linking) {
         this.bindingInput = bindingInput;
-        this.library = library;
         this.header = header;
+        this.linking = linking;
     }
 
     /** What the command hands a generator for this library. */
@@ -120,8 +127,18 @@ public final class TestLibrary {
                 Declarations.of(nothing), SurfaceFingerprint.of(nothing, nothing));
     }
 
-    /** The shared library a host of the binding loads. */
-    public Path library() {
+    /**
+     * The shared library a host of the binding loads, linked the first time it is asked for. A
+     * build writes what the binding was generated from again, the same bytes, beside it.
+     */
+    public synchronized Path library() {
+        if (library == null) {
+            try {
+                library = linking.linked();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
         return library;
     }
 
@@ -138,14 +155,14 @@ public final class TestLibrary {
      */
     public TestLibrary copiedTo(Path into) throws IOException {
         Files.createDirectories(into);
-        Path copiedLibrary = into.resolve(library.getFileName());
+        Path copiedLibrary = into.resolve(library().getFileName());
         Path copiedHeader = into.resolve(header.getFileName());
-        Files.copy(library, copiedLibrary, StandardCopyOption.COPY_ATTRIBUTES);
+        Files.copy(library(), copiedLibrary, StandardCopyOption.COPY_ATTRIBUTES);
         Files.copy(header, copiedHeader, StandardCopyOption.COPY_ATTRIBUTES);
         // The header includes the declarations from beside it.
         Path declarations = header.resolveSibling("souther.ffi.h");
         Files.copy(declarations, into.resolve(declarations.getFileName()),
                 StandardCopyOption.COPY_ATTRIBUTES);
-        return new TestLibrary(bindingInput, copiedLibrary, copiedHeader);
+        return new TestLibrary(bindingInput, copiedHeader, () -> copiedLibrary);
     }
 }

@@ -166,7 +166,7 @@ final class RustHost extends HostSuite {
      * From a library the compiler built from a document no checked program writes, which is nothing
      * the testkit builds.
      */
-    static Generated generated(NativeCompiler.Library library, Path into, String crate)
+    static Generated generated(NativeCompiler.Surface library, Path into, String crate)
             throws IOException {
         Files.createDirectories(into);
         RustBindings.generate(ManifestReader.input(library.manifest(),

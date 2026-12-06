@@ -261,13 +261,32 @@ pub struct Library {
     /// The same functions described in the model's terms, for a binding to be written from.
     pub manifest: PathBuf,
     /// The object and the runtime linked into one shared library, exporting what the header
-    /// declares and nothing else.
-    pub library: PathBuf,
+    /// declares and nothing else; none where the build was handed no runtime
+    /// ([`Linking::runtime`]).
+    pub library: Option<PathBuf>,
     /// What there is to say of a build that wrote all of the above: what the linker remarked on
     /// its way to making the library, and anything of the build's own it could not remove once
     /// the build stood in place. None of it changes what was written, so it is no error, and it
     /// is for whoever asked for the build to read, so it is not dropped either.
     pub noted: Vec<String>,
+}
+
+impl Library {
+    /// The build whose files are `written`, in the order a build writes them, the library last
+    /// where there is one, with nothing noted.
+    fn at(written: &[PathBuf]) -> Library {
+        let [object, header, declarations, manifest, library @ ..] = written else {
+            panic!("a build writes at least four files, and was said to write {written:?}");
+        };
+        Library {
+            object: object.clone(),
+            header: header.clone(),
+            declarations: declarations.clone(),
+            manifest: manifest.clone(),
+            library: library.first().cloned(),
+            noted: Vec::new(),
+        }
+    }
 }
 
 /// What the declarations are called beside the header, which includes them by this name.
@@ -347,8 +366,10 @@ pub struct Linking {
     /// whether they have a body or a host answers them, or whose types it builds and reads. Each
     /// carries its own surface, and one that does not is refused.
     pub builds: Vec<PathBuf>,
-    /// The runtime's static archive.
-    pub runtime: PathBuf,
+    /// The runtime's static archive, or none: then nothing is linked, and the build writes what a
+    /// host reads of a library and not the library. What it writes is what a build linking the
+    /// library writes, as everything a host reads is written before the link and from the objects.
+    pub runtime: Option<PathBuf>,
 }
 
 /// The object for a document, and beside it what a host needs to call it: a header and the
@@ -361,45 +382,29 @@ pub struct Linking {
 pub fn library_for(document: &str, linking: &Linking, into: &Path) -> Result<Library> {
     let linker = link::Linker::of_this_host()?;
     let object = object_for(document)?;
-    let library = linker.library();
-    let replacing = replaced::Replacing::beside(
-        into,
-        &[
-            "souther.o",
-            "souther.h",
-            DECLARATIONS,
-            "souther.json",
-            library,
-        ],
-    )?;
-    let staged = replacing.staging();
-    let written = Library {
-        object: staged.join("souther.o"),
-        header: staged.join("souther.h"),
-        declarations: staged.join(DECLARATIONS),
-        manifest: staged.join("souther.json"),
-        library: staged.join(library),
-        noted: Vec::new(),
-    };
+    // What a build may find in the directory it replaces is what any build writes, linked or not.
+    let names = [
+        "souther.o",
+        "souther.h",
+        DECLARATIONS,
+        "souther.json",
+        linker.library(),
+    ];
+    let replacing = replaced::Replacing::beside(into, &names)?;
+    let writing = if linking.runtime.is_some() { 5 } else { 4 };
+    let staged: Vec<PathBuf> = names[..writing]
+        .iter()
+        .map(|it| replacing.staging().join(it))
+        .collect();
+    let written = Library::at(&staged);
     match build(&written, &object, linking, &linker) {
         Ok(mut noted) => {
-            let placed = replacing.commit(&[
-                &written.object,
-                &written.header,
-                &written.declarations,
-                &written.manifest,
-                &written.library,
-            ])?;
+            let placed =
+                replacing.commit(&staged.iter().map(PathBuf::as_path).collect::<Vec<_>>())?;
             noted.extend(placed.left);
-            let [object, header, declarations, manifest, library] =
-                <[PathBuf; 5]>::try_from(placed.at).expect("five were handed over");
             Ok(Library {
-                object,
-                header,
-                declarations,
-                manifest,
-                library,
                 noted,
+                ..Library::at(&placed.at)
             })
         }
         Err(problem) => {
@@ -470,20 +475,20 @@ fn build(
     files::write(&written.header, header())?;
     files::write(&written.declarations, &declarations)?;
     files::write(&written.manifest, &described)?;
-    // What the library says it was linked beside is the digest of the two strings just written,
-    // and of nothing read back: the object saying it is linked with the rest and removed after.
-    let surface = staged.join(".surface.o");
-    let digest = surface::digest(described.as_bytes(), declarations.as_bytes());
-    files::write(&surface, surface::object(&digest)?)?;
-    objects.push(surface.clone());
-    let objects: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
-    let noted = linker.shared_library(
-        &objects,
-        &linking.runtime,
-        &interface::exported(&manifest),
-        &written.library,
-    )?;
-    files::remove(&surface)?;
+    let mut noted = Vec::new();
+    if let (Some(runtime), Some(library)) = (&linking.runtime, &written.library) {
+        // What the library says it was linked beside is the digest of the two strings just
+        // written, and of nothing read back: the object saying it is linked with the rest and
+        // removed after.
+        let surface = staged.join(".surface.o");
+        let digest = surface::digest(described.as_bytes(), declarations.as_bytes());
+        files::write(&surface, surface::object(&digest)?)?;
+        objects.push(surface.clone());
+        let objects: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
+        noted =
+            linker.shared_library(&objects, runtime, &interface::exported(&manifest), library)?;
+        files::remove(&surface)?;
+    }
     if !linking.builds.is_empty() {
         files::remove_all(&held)?;
     }

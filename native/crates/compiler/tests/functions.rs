@@ -385,7 +385,7 @@ int main(void) {
 fn linking(builds: Vec<PathBuf>) -> Linking {
     Linking {
         builds,
-        runtime: support::runtime().to_path_buf(),
+        runtime: Some(support::runtime().to_path_buf()),
     }
 }
 
@@ -400,7 +400,7 @@ fn ran(document: &Value, builds: Vec<PathBuf>, program: &str, into: &Path) -> St
         .arg(&source)
         .arg("-I")
         .arg(into.join("built"))
-        .arg(&built.library)
+        .arg(built.library.as_ref().unwrap())
         .arg(format!("-Wl,-rpath,{}", into.join("built").display()))
         .output()
         .unwrap();

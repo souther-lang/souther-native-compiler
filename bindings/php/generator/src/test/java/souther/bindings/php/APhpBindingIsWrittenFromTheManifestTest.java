@@ -35,20 +35,20 @@ class APhpBindingIsWrittenFromTheManifestTest {
     @TempDir
     static Path built;
 
-    /** The library of each source, built once for the class. */
-    private static final Once<String, NativeCompiler.Library> LIBRARIES = new Once<>();
+    /** What a build of each source writes for a binding, once for the class; nothing is linked. */
+    private static final Once<String, NativeCompiler.Surface> LIBRARIES = new Once<>();
 
     private static final java.util.concurrent.atomic.AtomicInteger PLACES =
             new java.util.concurrent.atomic.AtomicInteger();
 
-    /** The library of {@code source}, built once for the class. */
-    private static NativeCompiler.Library library(String source) throws Exception {
-        return LIBRARIES.of(source, () -> NativeCompiler.library(Checked.of(List.of(source)),
+    /** What a build of {@code source} writes for a binding, once for the class. */
+    private static NativeCompiler.Surface library(String source) throws Exception {
+        return LIBRARIES.of(source, () -> NativeCompiler.surface(Checked.of(List.of(source)),
                 built.resolve(String.valueOf(PLACES.getAndIncrement()))));
     }
 
     private static Generated generated(Path into, String source) throws Exception {
-        NativeCompiler.Library library = library(source);
+        NativeCompiler.Surface library = library(source);
         return LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
     }
 
@@ -108,7 +108,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
      */
     @Test
     void aTypeInAShapeThisBindingCannotHoldIsNotWritten(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = NativeCompiler.library(Checked.of(List.of("""
+        NativeCompiler.Surface library = NativeCompiler.surface(Checked.of(List.of("""
                 module m exposing ( pair, other )
 
                 let pair: (Int, Bool) = (3, true)
@@ -132,7 +132,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
      */
     @Test
     void aTemporalIsWrittenAsAnyOtherPrimitiveIs(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = NativeCompiler.library(Checked.of(List.of("""
+        NativeCompiler.Surface library = NativeCompiler.surface(Checked.of(List.of("""
                 module m exposing ( twice, shifted, clockOf, seen, moment )
 
                 behavior twice : (n: Int) -> Int
@@ -173,7 +173,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
      */
     @Test
     void aLeafThisBindingCannotHoldIsNotWritten(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = NativeCompiler.library(Checked.of(List.of("""
+        NativeCompiler.Surface library = NativeCompiler.surface(Checked.of(List.of("""
                 module m exposing ( Box, Found, Missing, Free, twice, find, quantityOf, kept )
 
                 data Box = { n: Int }
@@ -246,7 +246,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
     }
 
     /** Generates from the library's manifest after {@code changing} the whole of it. */
-    private static void generatedWholeAfter(Path into, NativeCompiler.Library library,
+    private static void generatedWholeAfter(Path into, NativeCompiler.Surface library,
                                             Consumer<ObjectNode> changing) throws Exception {
         ObjectNode manifest = (ObjectNode) JSON.readTree(library.manifest().toFile());
         changing.accept(manifest);
@@ -258,7 +258,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
     /** Where the manifest gives a behavior no way in, nothing is written that a caller could call. */
     @Test
     void aBehaviorTheManifestGivesNoCallIsNotWritten(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = NativeCompiler.library(Checked.of(List.of("""
+        NativeCompiler.Surface library = NativeCompiler.surface(Checked.of(List.of("""
                 module m exposing ( half, twice )
 
                 behavior half : (n: Int) -> Int
@@ -477,7 +477,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
      */
     @Test
     void aBehaviorRequiringWhatNoHostCanImplementIsNotBound(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = NativeCompiler.library(Checked.of(List.of("""
+        NativeCompiler.Surface library = NativeCompiler.surface(Checked.of(List.of("""
                 module m exposing ( charge, charged, twice )
 
                 behavior rate : (n: Int) -> Int
@@ -527,7 +527,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
      */
     @Test
     void twoRequirementsOfOneNameAreTakenByTheirPlaces(@TempDir Path into) throws Exception {
-        Generated generated = LibraryBinding.generated(NativeCompiler.library(
+        Generated generated = LibraryBinding.generated(NativeCompiler.surface(
                 Checked.of(List.of("""
                         module a exposing ( load )
 
@@ -611,7 +611,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
 
     @Test
     void aNamespaceIsTheBindingsOwnAndMustBeOne(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = NativeCompiler.library(Checked.of(List.of("""
+        NativeCompiler.Surface library = NativeCompiler.surface(Checked.of(List.of("""
                 module m exposing ( Box )
 
                 data Box = Bool
@@ -674,7 +674,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
      */
     @Test
     void twoParametersUnderOneNameAreRefused(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = NativeCompiler.library(Checked.of(List.of("""
+        NativeCompiler.Surface library = NativeCompiler.surface(Checked.of(List.of("""
                 module m exposing ( f )
 
                 behavior f : (a: Int, b: Int) -> Int
@@ -723,7 +723,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 data Kept = Int
                 """), php, "Acme\\Billing");
         String before = Files.readString(php.resolve("M").resolve("Kept.php"));
-        NativeCompiler.Library refused = library("""
+        NativeCompiler.Surface refused = library("""
                 module m exposing ( Kept, f )
 
                 data Kept = Bool
@@ -747,7 +747,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
         Path php = Files.createDirectories(into.resolve("php"));
         Files.writeString(php.resolve("mine.php"), "<?php\n", StandardCharsets.UTF_8);
 
-        assertThatThrownBy(() -> LibraryBinding.generated(NativeCompiler.library(
+        assertThatThrownBy(() -> LibraryBinding.generated(NativeCompiler.surface(
                 Checked.of(List.of("""
                         module m exposing ( Kept )
 
@@ -773,15 +773,15 @@ class APhpBindingIsWrittenFromTheManifestTest {
             data Bin = { parts: List<Part> }
             """;
 
-    private static NativeCompiler.Library twoModules(Path into) throws Exception {
-        return NativeCompiler.library(Checked.of(List.of(TWO_MODULES_OF_LISTS,
+    private static NativeCompiler.Surface twoModules(Path into) throws Exception {
+        return NativeCompiler.surface(Checked.of(List.of(TWO_MODULES_OF_LISTS,
                 SECOND_MODULE_OF_LISTS)), into.resolve("native"));
     }
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** Generates from the library's manifest after {@code changing} the module named {@code module}. */
-    private static void generatedAfter(Path into, NativeCompiler.Library library, String module,
+    private static void generatedAfter(Path into, NativeCompiler.Surface library, String module,
                                        Consumer<ObjectNode> changing) throws Exception {
         JsonNode manifest = JSON.readTree(library.manifest().toFile());
         for (JsonNode it : manifest.get("modules")) {
