@@ -101,9 +101,9 @@ sealed interface Crossing {
                     throw new IllegalStateException(word + " is a number");
             case BYTES -> "*const u8";
             case VALUE, STRING, DECIMAL, DATE, TIME, DATETIME, INSTANT, DECODED, ISSUE, LIST,
-                 FUNCTION -> "rt::Word";
-            case REQUIREMENTS -> "*const *const rt::Capability";
-            case CAPABILITY -> "rt::Capability";
+                 FUNCTION -> "__rt::Word";
+            case REQUIREMENTS -> "*const *const __rt::Capability";
+            case CAPABILITY -> "__rt::Capability";
             case USERDATA -> "*mut std::ffi::c_void";
         };
     }
@@ -186,11 +186,11 @@ sealed interface Crossing {
                 case INT -> "i64";
                 case BOOL -> "bool";
                 case STRING -> "String";
-                case DECIMAL -> "rt::Decimal";
-                case DATE -> "rt::Date";
-                case TIME -> "rt::Time";
-                case DATETIME -> "rt::DateTime";
-                case INSTANT -> "rt::Instant";
+                case DECIMAL -> "__rt::Decimal";
+                case DATE -> "__rt::Date";
+                case TIME -> "__rt::Time";
+                case DATETIME -> "__rt::DateTime";
+                case INSTANT -> "__rt::Instant";
                 case HANDLE -> throw new IllegalStateException("a primitive is no handle");
             };
             return new Whole(new Shape.Leaf(word), kind, type, reads);
@@ -211,7 +211,7 @@ sealed interface Crossing {
             return switch (kind) {
                 case INT, BOOL, DATE, TIME, DATETIME, INSTANT -> type;
                 case STRING -> "&str";
-                case DECIMAL -> "&rt::Decimal";
+                case DECIMAL -> "&__rt::Decimal";
                 case HANDLE -> owned();
             };
         }
@@ -455,7 +455,7 @@ sealed interface Crossing {
             for (int column = 0; column < words.size(); column++) {
                 block.append(", column").append(column).append(".as_ptr()");
             }
-            block.append(", &mut list) }; rt::made(made, list)? }");
+            block.append(", &mut list) }; __rt::made(made, list)? }");
             return List.of(block.toString());
         }
 

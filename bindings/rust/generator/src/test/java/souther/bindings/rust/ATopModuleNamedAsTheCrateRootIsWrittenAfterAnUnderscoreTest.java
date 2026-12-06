@@ -18,9 +18,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * declares there. A top module called what the root declares is written after a {@code _}, which
  * begins no name of a model's: a host reaches it at that path, beside the root's own of the name,
  * and the crate is one rustc builds. A module of that name under another is written as it is
- * called. The runtime is one of the root's names, {@code rt}, which every generated module's code
- * calls through: a model's {@code rt} at the top and one under a module whose code calls it leave
- * that code calling the runtime.
+ * called. What the root names for the crate's own code begins with {@code __}, so a top module
+ * is never written apart for it: a host reaches a model's {@code rt}, at the top and under a module
+ * whose generated code calls the runtime, at the path the model gives it.
  */
 class ATopModuleNamedAsTheCrateRootIsWrittenAfterAnUnderscoreTest {
 
@@ -39,6 +39,9 @@ class ATopModuleNamedAsTheCrateRootIsWrittenAfterAnUnderscoreTest {
             use rooted::_Decoding::data::declared::Quantity;
             use rooted::raoh::json::prelude::*;
             use rooted::{Decoding, Library};
+
+            /// A model's `rt`, at the top and under `Decoding`, where the model puts them.
+            fn _reached(_: rooted::rt::Tag<'_>, _: rooted::_Decoding::rt::Mark<'_>) {}
 
             fn main() {
                 let path = std::env::args().nth(1).expect("the library's path");

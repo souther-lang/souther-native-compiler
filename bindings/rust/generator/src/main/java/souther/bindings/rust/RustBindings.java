@@ -58,15 +58,17 @@ public final class RustBindings {
     static final String RUST_VERSION = "1.88";
 
     /**
-     * Every name the root of the crate declares beside the model's top modules, which a top module
-     * of one of these names is written apart from ({@link #path}). A test holds every crate it
-     * generates to this: a name its {@code lib.rs} declares and this leaves out fails there, before
-     * a model named so fails in rustc.
+     * Every name the root of the crate offers a host beside the model's top modules, which a top
+     * module of one of these names is written apart from ({@link #path}): both are a host's to
+     * write, so one of them has to move. What the root declares for the crate's own code begins
+     * with {@code __}, which begins no name of a model's, so no top module moves for it. A test
+     * holds every crate it generates to this: a name its {@code lib.rs} declares that is in neither
+     * fails there, before a model named so fails in rustc.
      */
     static final List<String> ROOT = List.of("Library", "Run", "Scope", "Decoding", "AlreadyRunning",
             "Construction", "Date", "DateTime", "Decimal", "Failure", "HostError", "Instant",
             "LoadError", "NotADecimal", "NotATemporal", "NotRun", "Reading", "Row", "RowIdentity",
-            "RowKind", "RowOutcome", "Time", "raoh", "rt", "__ffi", "__library");
+            "RowKind", "RowOutcome", "Time", "raoh");
 
     /** Rust's own {@code Result}, written so that a place naming a {@code Result} of its own reads it. */
     private static final String RESULT = "std::result::Result";
@@ -603,7 +605,7 @@ public final class RustBindings {
         String function = name + "_hosted";
         if (hosted) {
             Manifest.FunctionMaking making = Objects.requireNonNull(crossing.make());
-            String implement = reads.call(reads.ask(making.implement(), "rt::FunctionImplementFn"));
+            String implement = reads.call(reads.ask(making.implement(), "__rt::FunctionImplementFn"));
             wordArm.append("""
                             %s::Host(function) => {
                                 let library = run.library();
@@ -655,10 +657,10 @@ public final class RustBindings {
                         // library it points at.
                         let hosted = unsafe { &*userdata.cast::<%s>() };
                         let library = unsafe { &*hosted.library };
-                        rt::implemented(library, |run| {
+                        __rt::implemented(library, |run| {
                             let run: &mut crate::Run<'_> = run;
                     %s        let answer = (hosted.function)(run%s)
-                                .map_err(|error| Box::new(rt::CallbackFailure::Host(error)) as rt::HostError)?;
+                                .map_err(|error| Box::new(__rt::CallbackFailure::Host(error)) as __rt::HostError)?;
                     %s        Ok(())
                         })
                     }
@@ -687,7 +689,7 @@ public final class RustBindings {
                 #[derive(Clone)]
                 enum @KIND@<'run> {
                     /// One the library made, called through the library.
-                    Library(rt::Held<'run, crate::Library>),
+                    Library(__rt::Held<'run, crate::Library>),
                     /// A function of the host's own, which the library calls in the run of the call
                     /// reaching it. Kept by the run it is handed over in until that run ends.
                     Host(std::rc::Rc<%s>),
@@ -718,16 +720,16 @@ public final class RustBindings {
                     /// `at` is a function value of this type `library` answered that is good for
                     /// `'run`.
                     #[doc(hidden)]
-                    pub unsafe fn __held(library: &'run crate::Library, at: rt::Word) -> Self {
+                    pub unsafe fn __held(library: &'run crate::Library, at: __rt::Word) -> Self {
                         // SAFETY: what the caller says.
-                        %s(@KIND@::Library(unsafe { rt::Held::new(library, at) }))
+                        %s(@KIND@::Library(unsafe { __rt::Held::new(library, at) }))
                     }
 
                     /// The value, as the library of `run` is handed it: one another library made is
                     /// refused, and a host's function is made into one there the first time it is
                     /// handed over.
                     #[doc(hidden)]
-                    pub fn __word(&self, run: &mut crate::Run<'_>) -> Result<rt::Word, crate::Failure> {
+                    pub fn __word(&self, run: &mut crate::Run<'_>) -> Result<__rt::Word, crate::Failure> {
                         match &self.0 {
                             @KIND@::Library(held) => held.word_in(run),
                 %s        }
@@ -745,12 +747,12 @@ public final class RustBindings {
      * words of it, and each written through the room the library handed over, in order.
      */
     private static String answer(Crossing answers, List<String> rooms, String indent) {
-        // Handed to rt::crossing rather than declared and called where it stands (clippy's
+        // Handed to __rt::crossing rather than declared and called where it stands (clippy's
         // redundant_closure_call refuses a bare `(|| { ... })()`): a String, Date, Time, DateTime,
         // Instant or declared-type handle among what is answered can fail crossing back into the
         // library (souther-native-compiler#109's REQUIRED_FORM_HAS_NO_PLACE among them), and
-        // rt::crossing boxes that as rt::CallbackFailure::Crossing so `answered` can tell it apart
-        // from rt::CallbackFailure::Host, the host implementation's own error boxed the same way
+        // __rt::crossing boxes that as __rt::CallbackFailure::Crossing so `answered` can tell it apart
+        // from __rt::CallbackFailure::Host, the host implementation's own error boxed the same way
         // just above this in the surrounding template: a host may legitimately answer a `Failure`
         // as its own error, so which happened cannot be told apart by the payload's type alone.
         StringBuilder body = new StringBuilder();
@@ -771,7 +773,7 @@ public final class RustBindings {
                     .append(" = given").append(place).append(" };\n");
         }
         body.append(indent).append("    Ok(())\n");
-        return indent + "rt::crossing(|| {\n" + body + indent + "})?;\n";
+        return indent + "__rt::crossing(|| {\n" + body + indent + "})?;\n";
     }
 
     /** The handle of the declared type {@code module.name}, or null where it has none. */
@@ -856,7 +858,7 @@ public final class RustBindings {
                 /// %s
                 #[derive(Clone, Copy)]
                 pub struct Type<'run> {
-                    pub(crate) held: rt::Held<'run, crate::Library>,
+                    pub(crate) held: __rt::Held<'run, crate::Library>,
                 }
 
                 impl<'run> Type<'run> {
@@ -866,9 +868,9 @@ public final class RustBindings {
                     ///
                     /// `at` is a value of this type `library` answered that is good for `'run`.
                     #[doc(hidden)]
-                    pub unsafe fn __held(library: &'run crate::Library, at: rt::Word) -> Self {
+                    pub unsafe fn __held(library: &'run crate::Library, at: __rt::Word) -> Self {
                         // SAFETY: what the caller says.
-                        Type { held: unsafe { rt::Held::new(library, at) } }
+                        Type { held: unsafe { __rt::Held::new(library, at) } }
                     }
 
                     /// Where the value stands, as a computation started in `run` is handed it: one
@@ -878,7 +880,7 @@ public final class RustBindings {
                     ///
                     /// [`crate::Failure::Foreign`] where another library made it.
                     #[doc(hidden)]
-                    pub fn __word(self, run: &crate::Run<'_>) -> Result<rt::Word, crate::Failure> {
+                    pub fn __word(self, run: &crate::Run<'_>) -> Result<__rt::Word, crate::Failure> {
                         self.held.word_in(run)
                     }
                 """.formatted(doc));
@@ -916,7 +918,7 @@ public final class RustBindings {
         String function = symbol(construct.function());
         StringBuilder body = new StringBuilder("    let library = run.library();\n");
         List<String> handed = given(body, "    ", names, takes);
-        body.append("    let mut reading: rt::Word = std::ptr::null();\n");
+        body.append("    let mut reading: __rt::Word = std::ptr::null();\n");
         handed.add("&mut reading");
         body.append("    run.call(|| unsafe { (").append(reads.call(function))
                 .append(")(").append(String.join(", ", handed)).append(") })?;\n");
@@ -958,7 +960,7 @@ public final class RustBindings {
                     -> Result<crate::Reading<%s<'run>>, crate::Failure> {
                     let library = run.library();
                     let length = i64::try_from(json.len()).expect("text's length is a 64-bit count");
-                    let mut reading: rt::Word = std::ptr::null();
+                    let mut reading: __rt::Word = std::ptr::null();
                     run.call(|| unsafe {
                         (%s)(json.as_ptr(), length, &mut reading)
                     })?;
@@ -1409,7 +1411,7 @@ public final class RustBindings {
         List<String> names = RustNames.parameters(injection.parameters().stream()
                 .map(Manifest.NamedParameter::name).toList(), "a parameter of " + what);
         result(at, it.key(), answers);
-        String implement = reads.ask(injection.implement(), "rt::ImplementFn");
+        String implement = reads.ask(injection.implement(), "__rt::ImplementFn");
 
         List<String> parameters = new ArrayList<>();
         for (int place = 0; place < takes.size(); place++) {
@@ -1464,7 +1466,7 @@ public final class RustBindings {
 
                 /// An implementation of `%s`, made into a capability the library calls it through.
                 pub struct Implementation<'a> {
-                    implemented: rt::Implemented<Dispatch<'a>>,
+                    implemented: __rt::Implemented<Dispatch<'a>>,
                 }
 
                 /// `implementation`, as `library` calls it.
@@ -1473,8 +1475,8 @@ public final class RustBindings {
                     // SAFETY: the function is the library's making a capability of `%s`, and the
                     // entry below is of the type its implementation is, reading the dispatch.
                     let implemented = unsafe {
-                        rt::Implemented::new(
-                            rt::Loaded::runtime(library),
+                        __rt::Implemented::new(
+                            __rt::Loaded::runtime(library),
                             %s,
                             entry as *const std::ffi::c_void,
                             dispatch,
@@ -1486,13 +1488,13 @@ public final class RustBindings {
                 impl Implementation<'_> {%s}
 
                 // SAFETY: the capability and the runtime are those of what it wraps.
-                unsafe impl rt::Requirement for Implementation<'_> {
-                    fn capability(&self) -> std::ptr::NonNull<rt::Capability> {
-                        rt::Requirement::capability(&self.implemented)
+                unsafe impl __rt::Requirement for Implementation<'_> {
+                    fn capability(&self) -> std::ptr::NonNull<__rt::Capability> {
+                        __rt::Requirement::capability(&self.implemented)
                     }
 
-                    fn made(&self) -> Option<rt::Made> {
-                        rt::Requirement::made(&self.implemented)
+                    fn made(&self) -> Option<__rt::Made> {
+                        __rt::Requirement::made(&self.implemented)
                     }
                 }
 
@@ -1501,9 +1503,9 @@ public final class RustBindings {
                     // dispatch, which lives for as long as the capability may be called.
                     let dispatch = unsafe { &*userdata.cast::<Dispatch<'_>>() };
                     let library = dispatch.library;
-                    rt::implemented(library, |run| {
+                    __rt::implemented(library, |run| {
                 %s        let answer = dispatch.implementation.apply(run%s)
-                            .map_err(|error| Box::new(rt::CallbackFailure::Host(error)) as rt::HostError)?;
+                            .map_err(|error| Box::new(__rt::CallbackFailure::Host(error)) as __rt::HostError)?;
                 %s        Ok(())
                     })
                 }
@@ -1528,7 +1530,7 @@ public final class RustBindings {
      * {@code BoundExamples} leaves it.
      *
      * <p>A row is run through its function with the implementation's own capability first, laid
-     * out as a behavior bound to it lays it out ({@code rt::Bound}), which refuses one another
+     * out as a behavior bound to it lays it out ({@code __rt::Bound}), which refuses one another
      * runtime made. Whether the answer keeps the row is the library's to say; what comes back of
      * the answer is its external form, for a report, and nothing here compares it.
      */
@@ -1560,7 +1562,7 @@ public final class RustBindings {
                         arms.append("""
                                     %s => {
                                         let mut kept = crate::RowOutcome::UNWRITTEN;
-                                        let mut answer: rt::Word = std::ptr::null();
+                                        let mut answer: __rt::Word = std::ptr::null();
                                         // SAFETY: the function is the row's, handed what it takes.
                                         let called = run.call(|| unsafe {
                                             (%s)(capabilities, &mut kept, &mut answer)
@@ -1576,7 +1578,7 @@ public final class RustBindings {
                                 reads.words()));
                 case Manifest.Row.Owed(Function run) -> arms.append("""
                                     %s => {
-                                        let mut answer: rt::Word = std::ptr::null();
+                                        let mut answer: __rt::Word = std::ptr::null();
                                         // SAFETY: the function is the row's, handed what it takes.
                                         let called = run.call(|| unsafe {
                                             (%s)(capabilities, &mut answer)
@@ -1601,11 +1603,11 @@ public final class RustBindings {
                             return crate::RowOutcome::not_run(row);
                         }
                         let library = run.library();
-                        let runtime = rt::Loaded::runtime(library);
-                        let handed: [&dyn rt::Requirement; 1] = [self];
+                        let runtime = __rt::Loaded::runtime(library);
+                        let handed: [&dyn __rt::Requirement; 1] = [self];
                         // SAFETY: nothing is bound, and what is laid out is this implementation's own
                         // capability, first, as a row's function takes it.
-                        let bound = unsafe { rt::Bound::new(runtime, None, &handed) };
+                        let bound = unsafe { __rt::Bound::new(runtime, None, &handed) };
                         let capabilities = match bound.requirements(runtime) {
                             Ok(capabilities) => capabilities,
                             Err(failure) => return crate::RowOutcome::Ended(failure),
@@ -1680,15 +1682,15 @@ public final class RustBindings {
                 /// `%s` as an application holds it: bound to what stands for each behavior it
                 /// requires, which each call is made with.
                 pub struct Bound<'a> {
-                    bound: rt::Bound<'a>,
+                    bound: __rt::Bound<'a>,
                 }
 
                 /// `%s`, bound to what stands for each behavior it requires, in order.
                 pub fn bind<'a>(library: &'a crate::Library%s) -> Bound<'a> {
-                    let requires: [&'a dyn rt::Requirement; %s] = [%s];
+                    let requires: [&'a dyn __rt::Requirement; %s] = [%s];
                     // SAFETY: the function is the library's making the capability of `%s`, and
                     // what is handed stands for what it requires, in order.
-                    let bound = unsafe { rt::Bound::new(rt::Loaded::runtime(library), %s, &requires) };
+                    let bound = unsafe { __rt::Bound::new(__rt::Loaded::runtime(library), %s, &requires) };
                     Bound { bound }
                 }
 
@@ -1697,19 +1699,19 @@ public final class RustBindings {
                 String.join(", ", requirementNames), it.key(), bind));
         at.items.append(call("Calls `" + it.key() + "` with what this was bound to.", "    ",
                 "pub fn call<'run>", "&self, ",
-                "let requirements = self.bound.requirements(rt::Loaded::runtime(library))?;",
+                "let requirements = self.bound.requirements(__rt::Loaded::runtime(library))?;",
                 names, takes, answers, call.function(), "requirements"));
         at.items.append("""
                 }
 
                 // SAFETY: the capability and the runtime are those of what it wraps.
-                unsafe impl rt::Requirement for Bound<'_> {
-                    fn capability(&self) -> std::ptr::NonNull<rt::Capability> {
-                        rt::Requirement::capability(&self.bound)
+                unsafe impl __rt::Requirement for Bound<'_> {
+                    fn capability(&self) -> std::ptr::NonNull<__rt::Capability> {
+                        __rt::Requirement::capability(&self.bound)
                     }
 
-                    fn made(&self) -> Option<rt::Made> {
-                        rt::Requirement::made(&self.bound)
+                    fn made(&self) -> Option<__rt::Made> {
+                        __rt::Requirement::made(&self.bound)
                     }
                 }
                 """);
@@ -1751,9 +1753,10 @@ public final class RustBindings {
 
                 pub use self::__library::{Decoding, Library, Run, Scope};
 
-                // The runtime, as every module's code names it: a name the root declares is one no
-                // module of the crate holds, so `rt::` is the runtime's wherever it is written.
-                extern crate souther_binding_runtime as rt;
+                // The runtime, as every module's code names it. `__` begins no name of a model's, so
+                // no module of the crate holds this name and `__rt::` is the runtime's wherever it is
+                // written.
+                extern crate souther_binding_runtime as __rt;
 
                 mod __ffi;
                 mod __library;
@@ -1894,7 +1897,7 @@ public final class RustBindings {
                     ///
                     /// `library` is the one the binding was generated from, and stays loaded for as
                     /// long as anything here is called.
-                    pub(crate) unsafe fn load(%s: &rt::NativeLibrary) -> Result<Self, rt::LoadError> {
+                    pub(crate) unsafe fn load(%s: &__rt::NativeLibrary) -> Result<Self, __rt::LoadError> {
                 %s    }
                 }
                 """.formatted(fields, loads.isEmpty() ? "_library" : "library", loads.isEmpty()

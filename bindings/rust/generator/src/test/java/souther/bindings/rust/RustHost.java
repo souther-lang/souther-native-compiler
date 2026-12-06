@@ -244,7 +244,8 @@ final class RustHost extends HostSuite {
 
     /** A name the root of a generated crate declares in the namespace its modules are in. */
     private static final java.util.regex.Pattern ROOT_ITEM = java.util.regex.Pattern.compile(
-            "(?m)^(?<pub>pub )?(?<kind>type|struct|enum|trait|union|mod) (?<name>\\w+)");
+            "(?m)^(?<pub>pub )?(?:(?<kind>type|struct|enum|trait|union|mod) |extern crate \\w+ as )"
+                    + "(?<name>\\w+)");
 
     /**
      * What the root of a generated crate offers that is not a module of the model's: a
@@ -261,7 +262,7 @@ final class RustHost extends HostSuite {
      * own or the runtime's.
      */
     private static final java.util.regex.Pattern NO_CODE = java.util.regex.Pattern.compile(
-            "|//.*|#!?\\[.*|\\)\\]|mod __\\w+;|extern crate souther_binding_runtime as rt;"
+            "|//.*|#!?\\[.*|\\)\\]|mod __\\w+;|extern crate souther_binding_runtime as __rt;"
                     + "|pub mod (behavior|data) \\{|\\}"
                     + "|pub use (::souther_binding_runtime::\\{|self::__library::\\{.*\\};"
                     + "|self::data::declared::(r#)?\\w+::Type as (r#)?\\w+;)|\\};");
@@ -339,8 +340,9 @@ final class RustHost extends HostSuite {
 
     /**
      * Refuses a name the root of a generated crate declares that {@link RustBindings#ROOT} does not
-     * reserve: a top module of a model named so passes the generator and fails in rustc. A
-     * {@code pub mod} alone is the model's own, one of its top modules.
+     * reserve and that does not begin with {@code __}, which begins no name of a model's: a top
+     * module of a model named so passes the generator and fails in rustc. A {@code pub mod} alone
+     * is the model's own, one of its top modules.
      */
     private static void reservesEveryRootName(Generated binding) throws IOException {
         Path lib = binding.root().resolve("src").resolve("lib.rs");
@@ -348,7 +350,7 @@ final class RustHost extends HostSuite {
         List<String> declared = new ArrayList<>();
         java.util.regex.Matcher item = ROOT_ITEM.matcher(written);
         while (item.find()) {
-            if (!(item.group("pub") != null && item.group("kind").equals("mod"))) {
+            if (!(item.group("pub") != null && "mod".equals(item.group("kind")))) {
                 declared.add(item.group("name"));
             }
         }
@@ -366,7 +368,7 @@ final class RustHost extends HostSuite {
             throw new AssertionError(lib + " offers what is its own in another form than this reads");
         }
         List<String> unreserved = declared.stream()
-                .filter(it -> !RustBindings.ROOT.contains(it)).toList();
+                .filter(it -> !RustBindings.ROOT.contains(it) && !it.startsWith("__")).toList();
         if (!unreserved.isEmpty()) {
             throw new AssertionError(lib + " declares at its root what no top module is kept from: "
                     + unreserved);
