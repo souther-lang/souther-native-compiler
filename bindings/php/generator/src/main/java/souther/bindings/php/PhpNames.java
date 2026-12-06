@@ -167,7 +167,7 @@ final class PhpNames {
     static String place(String name) {
         identifier(name, "behavior `" + name + "`");
         String capital = capitalized(name);
-        return RESERVED.contains(asciiLower(capital)) || Output.namesNoWindowsFile(capital)
+        return RESERVED.contains(asciiLower(capital)) || !Output.takesAsAName(capital)
                 ? "_" + capital : capital;
     }
 

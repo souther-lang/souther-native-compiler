@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -23,42 +24,76 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Microsoft's page apart from this repository: {@code windows-reserved-names.txt} is what it
  * answered for every device in three cases with every ending the rule reads, the names beside
  * them, and every ASCII character between two letters ({@code scripts/windows-reserved-names.py}
- * writes it again).
+ * writes it again). That rule is Windows' alone; which names are an entry of their own in a
+ * directory at all is this repository's, and held here apart from it.
  */
 class NoNameWindowsKeepsNoFileOfIsWrittenTest {
+
+    /**
+     * The names of the table Windows does not reserve and no directory holds an entry of: the
+     * directory itself and the one above it.
+     */
+    private static final Set<String> IN_A_PATH = Set.of(".", "..");
 
     @Test
     void everyNameIsAnsweredAsCPythonAnswersIt() throws IOException {
         List<String> missed = new ArrayList<>();
         List<String> needless = new ArrayList<>();
         int reserved = 0;
-        for (String line : table()) {
+        List<String> table = table();
+        assertThat(table.getFirst()).as("which CPython wrote the table").startsWith("# CPython ");
+        for (String line : table.subList(1, table.size())) {
             String name = unescaped(line.substring(2));
             boolean expected = line.charAt(0) == '1';
             reserved += expected ? 1 : 0;
-            if (Output.namesNoWindowsFile(name) != expected) {
+            if (Output.takesAsAName(name) == expected && !IN_A_PATH.contains(name)) {
                 (expected ? missed : needless).add(line.substring(2));
             }
         }
+        assertThat(IN_A_PATH).noneMatch(Output::takesAsAName);
         assertThat(reserved).as("names the table says Windows reserves").isPositive();
         assertThat(missed).as("reserved, and taken").isEmpty();
         assertThat(needless).as("not reserved, and refused").isEmpty();
     }
 
+    /**
+     * A name is taken only where it is an entry of its own in its directory: not the directory
+     * itself or the one above it, which Windows does not reserve and no disk keeps a file of, and
+     * not a short name Windows may have given another file there. A name beside those is taken.
+     * Which names are short ones is as Go's {@code module.CheckImportPath} answered for each.
+     */
     @Test
-    void aReservedNameIsTakenForNoFileOrDirectoryAtAnyDepth() {
+    void aNameThatIsNoEntryOfItsOwnIsNotTaken() {
+        assertThat(List.of("", ".", "..", "ORDERS~1.PHP", "orders~12", "a~0.tar.gz", "~1", "x~1"))
+                .noneMatch(Output::takesAsAName);
+        assertThat(List.of("...x", ".a", "a.b", "a~", "a~1b", "a~b1", "a.b~1", "Order.php"))
+                .allMatch(Output::takesAsAName);
+    }
+
+    /**
+     * Every name of a path is asked, whether a generator takes its directory itself or it is under
+     * one thing's, so what is written stays under the directory it is written into and no two
+     * things are one file there.
+     */
+    @Test
+    void aNameNotTakenIsRefusedAtAnyDepthAndUnderOneThingsDirectory() {
         Output output = new Output();
         output.shared(List.of("M"), "module `m`");
+        output.owned(List.of("M"), "Line", "the type `Line`");
 
-        assertThatThrownBy(() -> output.file(List.of("M", "Con.php"), "x"))
-                .isInstanceOf(NotBindable.class).hasMessageContaining("M/Con.php")
-                .hasMessageContaining("Windows");
-        assertThatThrownBy(() -> output.shared(List.of("M", "aux"), "module `m.aux`"))
-                .isInstanceOf(NotBindable.class).hasMessageContaining("module `m.aux`");
+        for (String name : List.of("", ".", "..", "ORDER~1.PHP", "Con.php", "Order.")) {
+            assertThatThrownBy(() -> output.file(List.of("M", name), "x")).as(name)
+                    .isInstanceOf(NotBindable.class).hasMessageContaining("M/" + name);
+            assertThatThrownBy(() -> output.shared(List.of("M", name), "module `m.x`")).as(name)
+                    .isInstanceOf(NotBindable.class).hasMessageContaining("module `m.x`");
+            assertThatThrownBy(() -> output.owned(List.of("M"), name, "something")).as(name)
+                    .isInstanceOf(NotBindable.class);
+            assertThatThrownBy(() -> output.file(List.of("M", "Line", name, "a.php"), "x"))
+                    .as(name).isInstanceOf(NotBindable.class)
+                    .hasMessageContaining("M/Line/" + name);
+        }
         assertThatThrownBy(() -> output.owned(List.of("M"), "LPT².d", "something"))
-                .isInstanceOf(NotBindable.class);
-        assertThatThrownBy(() -> output.file(List.of("M", "Order."), "x"))
-                .isInstanceOf(NotBindable.class);
+                .isInstanceOf(NotBindable.class).hasMessageContaining("Windows");
     }
 
     private static List<String> table() throws IOException {

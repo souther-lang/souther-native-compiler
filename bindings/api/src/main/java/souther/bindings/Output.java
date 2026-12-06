@@ -23,9 +23,10 @@ import java.util.Set;
  * are one where they are the same letters once case is folded ({@code toUpperCase} and then
  * {@code toLowerCase}, of no locale) and they are composed the one way (NFC). It is what keeps a
  * binding the same on a disk that tells case apart and on one that does not. For the same reason
- * no name is taken that Windows keeps no file of as it is spelt ({@link #namesNoWindowsFile}),
- * wherever this runs. Any other name a tool takes for no file is for the generator that knows its
- * tools to ask.
+ * a name is taken only where it is an entry of its own in its directory on every disk, and one
+ * Windows keeps a file of as it is spelt ({@link #takesAsAName}), wherever this runs. So what is
+ * written is under the directory it is written into, and no two things taken here are one file
+ * there. Any other name a tool takes for no file is for the generator that knows its tools to ask.
  *
  * <p>Three questions are asked of every place, at each directory on the way to it and not of the
  * path as a whole. Whether the name is another's there by that rule: two spellings of one such
@@ -79,16 +80,40 @@ public final class Output {
     private final Directory root = new Directory(null);
 
     /**
+     * Whether {@code name} is taken for a file or a directory here: one that is an entry of its own
+     * in a directory and that Windows keeps a file of as it is spelt. Not taken are the empty name,
+     * {@code .} and {@code ..}, which name the directory or the one above it; one Windows may have
+     * given another file as its short name, a {@code ~} and digits ending what comes before the
+     * first dot ({@code ORDERS~1.PHP}), as Go refuses in an import path; a device's name before
+     * the first dot, spaces before the dot taken off, in any case ({@code CON}, {@code nul .php},
+     * {@code CONIN$}, a port with its number in superscript); one holding a character Windows reserves; and one ending in a
+     * dot or a space. A generator that chooses a name itself asks this to choose another.
+     */
+    public static boolean takesAsAName(String name) {
+        return !name.isEmpty() && !name.equals(".") && !name.equals("..") && !mayBeAShortName(name)
+                && !namesNoWindowsFile(name);
+    }
+
+    private static boolean mayBeAShortName(String name) {
+        int dot = name.indexOf('.');
+        String stem = dot < 0 ? name : name.substring(0, dot);
+        int tilde = stem.lastIndexOf('~');
+        return tilde >= 0 && tilde < stem.length() - 1
+                && stem.substring(tilde + 1).chars().allMatch(it -> it >= '0' && it <= '9');
+    }
+
+    /**
      * Whether Windows keeps no file or directory of {@code name} as it is spelt: one ending in a
      * dot or a space, which it takes off and so names another, but {@code .} and {@code ..}; one
      * holding a control character, a quotation mark, a slash or a backslash, or one of
      * {@code * : < > ? |}; and one that is a device's name before its first dot, spaces before the
      * dot taken off, in any case ({@code nul .php}).
-     * Never taken here; a generator that chooses a name itself asks this to choose another.
      *
-     * <p>As CPython's {@code ntpath} states it from the same page, which the tests hold this to.
+     * <p>As CPython's {@code ntpath} states it from the same page, which the tests hold
+     * {@link #takesAsAName} to: {@code .} and {@code ..} are no names Windows reserves, and are
+     * refused there for what they are in a path.
      */
-    public static boolean namesNoWindowsFile(String name) {
+    private static boolean namesNoWindowsFile(String name) {
         if (name.endsWith(".") || name.endsWith(" ")) {
             return !name.equals(".") && !name.equals("..");
         }
@@ -202,10 +227,13 @@ public final class Output {
     /** What is under {@code name} in {@code in}: what was there, or what is put there now. */
     private Entry take(Directory in, List<String> under, String name, String what,
                        @Nullable Directory directory, @Nullable Content content) {
-        if (namesNoWindowsFile(name)) {
-            throw new NotBindable(what + " would be written as " + shown(under, name)
-                    + ", which Windows keeps no file of as it is spelt (a device's name, a"
-                    + " character it reserves, or a dot or a space at the end)");
+        if (!takesAsAName(name)) {
+            throw new NotBindable(what + " would be written as " + shown(under, name) + ", "
+                    + (namesNoWindowsFile(name) ? "which Windows keeps no file of as it is spelt (a"
+                            + " device's name, a character it reserves, or a dot or a space at the"
+                            + " end)"
+                            : "which is no entry of its own in a directory (empty, `.`, `..`, or a"
+                            + " short name Windows may have given another file)"));
         }
         Entry taken = new Entry(name, what, directory, content);
         Entry held = in.entries.putIfAbsent(folded(name), taken);

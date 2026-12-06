@@ -82,12 +82,13 @@ final class GoNames {
 
     /**
      * Whether Go takes {@code part} as one part of the import path of a module, as its own check of
-     * a path does: letters and digits of ASCII and {@code -._~}, not ending in a dot nor starting
-     * with one, and not a device's name before its first dot.
+     * a path does: letters and digits of ASCII and {@code -._~}, not starting with a dot, and a
+     * name a directory may be called on every disk ({@link Output#takesAsAName}): not ending in a
+     * dot, no device's name before its first dot, and no short name such as {@code x~1}.
      */
     static boolean isPathPart(String part) {
-        return !part.isEmpty() && !part.startsWith(".") && !part.endsWith(".")
-                && part.codePoints().allMatch(GoNames::inAPath) && !Output.namesNoWindowsFile(part);
+        return !part.startsWith(".") && part.codePoints().allMatch(GoNames::inAPath)
+                && Output.takesAsAName(part);
     }
 
     /**
@@ -174,7 +175,8 @@ final class GoNames {
     static String importPath(String path) {
         if (path.startsWith("-") || !Arrays.stream(path.split("/", -1)).allMatch(GoNames::isPathPart)) {
             throw new NotBindable("a package is named by an import path of letters, digits and"
-                    + " `._~-` in parts between `/`, none of them the name of a device, and not `"
+                    + " `._~-` in parts between `/`, each one a directory may be called on every"
+                    + " disk (no device's name, no short name such as `x~1`), and not `"
                     + path + "`");
         }
         if (!path.split("/")[0].contains(".")) {
