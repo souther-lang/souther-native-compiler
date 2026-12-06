@@ -82,6 +82,7 @@
                             <goal>exec</goal>
                         </goals>
                         <configuration>
+                            <skip>${souther.skipChecks}</skip>
                             <executable>cargo</executable>
                             <workingDirectory>${maven.multiModuleProjectDirectory}/bindings/rust/runtime</workingDirectory>
                             <arguments>
@@ -97,6 +98,7 @@
                             <goal>exec</goal>
                         </goals>
                         <configuration>
+                            <skip>${souther.skipChecks}</skip>
                             <executable>cargo</executable>
                             <workingDirectory>${maven.multiModuleProjectDirectory}/bindings/rust/runtime</workingDirectory>
                             <arguments>
@@ -119,7 +121,7 @@
                             <goal>exec</goal>
                         </goals>
                         <configuration>
-                            <skip>${skipTests}</skip>
+                            <skip>${souther.skipChecks}</skip>
                             <executable>cargo</executable>
                             <workingDirectory>${maven.multiModuleProjectDirectory}/bindings/rust/runtime</workingDirectory>
                             <arguments>

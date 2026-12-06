@@ -43,10 +43,13 @@
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <!-- What surefire reads, and what each module's exec of a test runner reads too: a build
-             with -DskipTests (scripts/souther-native's) runs no tests, Rust's and Go's no more than
-             Java's. A runner bound to the test phase without it ran on every command a clone ran. -->
         <skipTests>false</skipTests>
+        <!-- Whether the checks outside surefire are skipped: each module's exec of Cargo, Go or
+             gofmt that tests or lints what it is held to. As surefire's tests are, so a build with
+             -DskipTests (scripts/souther-native's) checks nothing, Rust and Go no more than Java,
+             and one that names its tests with -Dtest runs those and nothing else (the profile
+             `named` below). -->
+        <souther.skipChecks>${skipTests}</souther.skipChecks>
         <!-- What else the test JVM is started with, and nothing unless a run says: a JFR recording
              (-Dsouther.measure=-XX:StartFlightRecording=filename=...) of where the compiler module's
              tests spend their time, which its test sources write as events. -->
@@ -212,6 +215,20 @@
     </build>
 
     <profiles>
+        <!-- A build that names its tests with -Dtest runs those and checks nothing else: no check
+             outside surefire, and no module fails for holding none of the tests named. -->
+        <profile>
+            <id>named</id>
+            <activation>
+                <property>
+                    <name>test</name>
+                </property>
+            </activation>
+            <properties>
+                <souther.skipChecks>true</souther.skipChecks>
+                <surefire.failIfNoSpecifiedTests>false</surefire.failIfNoSpecifiedTests>
+            </properties>
+        </profile>
         <!-- What Maven Central takes beside each jar, its sources and its Javadoc, attached by the
              release workflow's publication step and by nothing else: `-Ppublication`. A build that
              publishes nothing has no use for them, and Javadoc is the slowest of the two.
