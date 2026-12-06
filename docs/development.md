@@ -63,6 +63,12 @@ the Go runtime in `bindings/go/runtime` under the race detector, and the tests o
 binding build a host of it with the Go toolchain, fetching what the runtime depends on the first
 time.
 
+A run that names its tests runs those and checks nothing else: no Cargo, Go or gofmt that formats,
+lints or tests, and no module fails for holding none of them. Neither does a run with
+`-DskipTests`. Every check runs where nothing is named, as in CI.
+
+    mvn -o test -Dtest=WhatTheCrateLooksUpIsWhatItsCodeCallsTest
+
 The tests are told where the driver is by Maven, through the property `souther.native.driver`,
 which the top-level `pom.xml` sets to the driver Cargo built. A test run from an IDE names it the
 same way (`-Dsouther.native.driver=<clone>/native/target/debug/souther-native-driver`).

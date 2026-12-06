@@ -12,7 +12,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import souther.nativecode.Repository;
 
 /**
@@ -164,7 +166,7 @@ final class RustHost extends HostSuite {
      * From a library the compiler built from a document no checked program writes, which is nothing
      * the testkit builds.
      */
-    static Generated generated(NativeCompiler.Library library, Path into, String crate)
+    static Generated generated(NativeCompiler.Surface library, Path into, String crate)
             throws IOException {
         Files.createDirectories(into);
         RustBindings.generate(ManifestReader.input(library.manifest(),
@@ -242,7 +244,8 @@ final class RustHost extends HostSuite {
 
     /** A name the root of a generated crate declares in the namespace its modules are in. */
     private static final java.util.regex.Pattern ROOT_ITEM = java.util.regex.Pattern.compile(
-            "(?m)^(?<pub>pub )?(?<kind>type|struct|enum|trait|union|mod) (?<name>\\w+)");
+            "(?m)^(?<pub>pub )?(?:(?<kind>type|struct|enum|trait|union|mod) |extern crate \\w+ as )"
+                    + "(?<name>\\w+)");
 
     /**
      * What the root of a generated crate offers that is not a module of the model's: a
@@ -253,12 +256,14 @@ final class RustHost extends HostSuite {
 
     /**
      * What a scope holding a name of the model's is written of, line by line: a comment, an
-     * attribute, a module declared, a name offered from where it is defined, and the two modules
-     * the generated places are under. Nothing that does anything is among them, so no name a model
-     * chooses is read where generated code meant Rust's own or the runtime's.
+     * attribute, a module declared, the runtime named as the places name it, a name offered from
+     * where it is defined, and the two modules the generated places are under. Nothing that does
+     * anything is among them, so no name a model chooses is read where generated code meant Rust's
+     * own or the runtime's.
      */
     private static final java.util.regex.Pattern NO_CODE = java.util.regex.Pattern.compile(
-            "|//.*|#!?\\[.*|\\)\\]|pub mod (r#)?\\w+;|mod __\\w+;|pub mod (behavior|data) \\{|\\}"
+            "|//.*|#!?\\[.*|\\)\\]|mod __\\w+;|extern crate souther_binding_runtime as __rt;"
+                    + "|pub mod (behavior|data) \\{|\\}"
                     + "|pub use (::souther_binding_runtime::\\{|self::__library::\\{.*\\};"
                     + "|self::data::declared::(r#)?\\w+::Type as (r#)?\\w+;)|\\};");
 
@@ -273,13 +278,10 @@ final class RustHost extends HostSuite {
      * and the module of its published values, where each reader may do no more than call a path.
      */
     private static void holdsNoCodeBesideAModelsName(Generated binding) throws IOException {
-        for (Path file : binding.files()) {
-            String name = file.getFileName().toString();
-            if (!name.equals("lib.rs") && !name.equals("mod.rs")) {
-                continue;
-            }
+        for (Map.Entry<List<String>, String> module : modules(binding).entrySet()) {
+            String file = "module `" + String.join("::", module.getKey()) + "`";
             boolean values = false;
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+            for (String line : module.getValue().lines().toList()) {
                 if (line.equals("    pub mod values {")) {
                     values = true;
                 } else if (values && line.equals("    }")) {
@@ -296,10 +298,51 @@ final class RustHost extends HostSuite {
         }
     }
 
+    /** Where a module of the model's begins: {@code behavior} and {@code data} are places. */
+    private static final java.util.regex.Pattern MODULE = java.util.regex.Pattern.compile(
+            "pub mod (?!(?:behavior|data) )(?<name>\\S+) \\{");
+
+    /**
+     * What each module of the model holds in a generated crate, by its path, the root's under the
+     * empty one: the lines of its own scope and of the places in it, as far left as its own scope
+     * is, without the modules under it.
+     */
+    static Map<List<String>, String> modules(Generated binding) throws IOException {
+        Map<List<String>, StringBuilder> texts = new LinkedHashMap<>();
+        List<String> at = new ArrayList<>();
+        texts.put(List.of(), new StringBuilder());
+        boolean place = false;
+        for (String line : Files.readAllLines(binding.root().resolve("src").resolve("lib.rs"),
+                StandardCharsets.UTF_8)) {
+            String margin = "    ".repeat(at.size());
+            String own = line.startsWith(margin) ? line.substring(margin.length()) : line;
+            java.util.regex.Matcher begins = MODULE.matcher(own);
+            if (!place && begins.matches()) {
+                at.add(begins.group("name"));
+                texts.put(List.copyOf(at), new StringBuilder());
+                continue;
+            }
+            if (!place && !at.isEmpty() && line.equals("    ".repeat(at.size() - 1) + "}")) {
+                at.removeLast();
+                continue;
+            }
+            if (own.matches("pub mod (behavior|data) \\{")) {
+                place = true;
+            } else if (place && own.equals("}")) {
+                place = false;
+            }
+            texts.get(at).append(own).append('\n');
+        }
+        Map<List<String>, String> modules = new LinkedHashMap<>();
+        texts.forEach((path, text) -> modules.put(path, text.toString()));
+        return modules;
+    }
+
     /**
      * Refuses a name the root of a generated crate declares that {@link RustBindings#ROOT} does not
-     * reserve: a top module of a model named so passes the generator and fails in rustc. A
-     * {@code pub mod} alone is the model's own, one of its top modules.
+     * reserve and that does not begin with {@code __}, which begins no name of a model's: a top
+     * module of a model named so passes the generator and fails in rustc. A {@code pub mod} alone
+     * is the model's own, one of its top modules.
      */
     private static void reservesEveryRootName(Generated binding) throws IOException {
         Path lib = binding.root().resolve("src").resolve("lib.rs");
@@ -307,7 +350,7 @@ final class RustHost extends HostSuite {
         List<String> declared = new ArrayList<>();
         java.util.regex.Matcher item = ROOT_ITEM.matcher(written);
         while (item.find()) {
-            if (!(item.group("pub") != null && item.group("kind").equals("mod"))) {
+            if (!(item.group("pub") != null && "mod".equals(item.group("kind")))) {
                 declared.add(item.group("name"));
             }
         }
@@ -325,7 +368,7 @@ final class RustHost extends HostSuite {
             throw new AssertionError(lib + " offers what is its own in another form than this reads");
         }
         List<String> unreserved = declared.stream()
-                .filter(it -> !RustBindings.ROOT.contains(it)).toList();
+                .filter(it -> !RustBindings.ROOT.contains(it) && !it.startsWith("__")).toList();
         if (!unreserved.isEmpty()) {
             throw new AssertionError(lib + " declares at its root what no top module is kept from: "
                     + unreserved);

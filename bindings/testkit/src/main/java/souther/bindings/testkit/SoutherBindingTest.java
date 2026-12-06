@@ -26,7 +26,9 @@ import java.util.concurrent.FutureTask;
  *
  * <p>Built by the compiler and the driver of the release this testkit belongs to, as the command of
  * that release would build them, so a generator tested here is tested against what it will be given.
- * The test says where the library is written; the testkit keeps no directory of its own.
+ * The test says where the library is written; the testkit keeps no directory of its own. What a
+ * generator is handed is written first, and the library is linked the first time a test asks for
+ * it, so a test that only generates a binding links nothing.
  *
  * <pre>{@code
  * @Test
@@ -80,9 +82,22 @@ public final class SoutherBindingTest {
             throw new IllegalArgumentException("a library is built from at least one module");
         }
         CheckedProgram program = checked(List.of(sources));
-        NativeCompiler.Library built;
+        NativeCompiler.Surface surface = driven(into,
+                () -> NativeCompiler.surface(program, into, NativeToolchain.driver()));
+        return new TestLibrary(ManifestReader.input(surface.manifest(), surface.declarations()),
+                surface.header(), () -> driven(into, () -> NativeCompiler.library(
+                        program, List.of(), into, NativeToolchain.driver())).library());
+    }
+
+    /** What the driver is asked for. */
+    private interface Driving<T> {
+        T asked() throws IOException, InterruptedException;
+    }
+
+    /** What {@code driving} answers, its failures said as a test reads them. */
+    private static <T> T driven(Path into, Driving<T> driving) throws IOException {
         try {
-            built = NativeCompiler.library(program, List.of(), into, NativeToolchain.driver());
+            return driving.asked();
         } catch (NotLowered e) {
             throw new IllegalArgumentException("the native backend does not write this yet: "
                     + e.getMessage(), e);
@@ -90,8 +105,6 @@ public final class SoutherBindingTest {
             Thread.currentThread().interrupt();
             throw new IOException("interrupted while the driver was building " + into, e);
         }
-        return new TestLibrary(ManifestReader.input(built.manifest(),
-                built.declarations()), built.library(), built.header());
     }
 
     /**

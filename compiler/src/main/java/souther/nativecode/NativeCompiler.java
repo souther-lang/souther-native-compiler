@@ -81,7 +81,48 @@ public final class NativeCompiler {
      * else.
      */
     public record Library(Path object, Path header, Path declarations, Path manifest,
-                          Path library) {}
+                          Path library) implements Surface {}
+
+    /**
+     * What a build for a host writes for it to read: the object, the header, the declarations and
+     * the manifest, which a {@link Library} writes as well, and which are all a binding is
+     * generated from.
+     */
+    public interface Surface {
+        Path object();
+
+        Path header();
+
+        Path declarations();
+
+        Path manifest();
+    }
+
+    /** A build that linked nothing. */
+    private record Unlinked(Path object, Path header, Path declarations, Path manifest)
+            implements Surface {}
+
+    /**
+     * What {@link #library(CheckedProgram, Path)} writes but the library, into {@code into}:
+     * nothing is linked, and every file written is the one a build of the library writes.
+     */
+    public static Surface surface(CheckedProgram program, Path into)
+            throws IOException, InterruptedException {
+        return surface(ProgramWriter.written(program), into);
+    }
+
+    /** As {@link #surface(CheckedProgram, Path)}, handed to {@code driver}. */
+    public static Surface surface(CheckedProgram program, Path into, Path driver)
+            throws IOException, InterruptedException {
+        return surface(ProgramWriter.written(program), into, driver, Environment.ofThisProcess());
+    }
+
+    private static Surface surface(String document, Path into, Path driver,
+                                   Environment environment)
+            throws IOException, InterruptedException {
+        List<Path> written = written(document, List.of(), into, driver, environment, false);
+        return new Unlinked(written.get(0), written.get(1), written.get(2), written.get(3));
+    }
 
     /** The program built for a host, into {@code into}, reaching no other build's object. */
     public static Library library(CheckedProgram program, Path into)
@@ -183,6 +224,12 @@ public final class NativeCompiler {
         return library(document, List.of(), into);
     }
 
+    /** What {@link #library(String, Path)} writes but the library. */
+    static Surface surface(String document, Path into) throws IOException, InterruptedException {
+        Environment process = Environment.ofThisProcess();
+        return surface(document, into, namedDriver(process), process);
+    }
+
     private static Library library(String document, List<byte[]> alongside, Path into)
             throws IOException, InterruptedException {
         Environment process = Environment.ofThisProcess();
@@ -191,6 +238,18 @@ public final class NativeCompiler {
 
     private static Library library(String document, List<byte[]> alongside, Path into,
                                    Path driver, Environment environment)
+            throws IOException, InterruptedException {
+        List<Path> written = written(document, alongside, into, driver, environment, true);
+        return new Library(written.get(0), written.get(1), written.get(2), written.get(3),
+                written.get(4));
+    }
+
+    /**
+     * Where the driver wrote each file of a build into {@code into}, in the order it writes them:
+     * with the shared library last where {@code linked}, and without it where not.
+     */
+    private static List<Path> written(String document, List<byte[]> alongside, Path into,
+                                      Path driver, Environment environment, boolean linked)
             throws IOException, InterruptedException {
         // What the objects are handed over in is this call's own and nothing of what it answers:
         // a directory that would not delete is said, and the library the driver wrote stands.
@@ -201,7 +260,8 @@ public final class NativeCompiler {
             // The place the path reaches, so the driver is handed a name in a directory with no
             // link or `..` in it to be read otherwise.
             List<String> arguments = new ArrayList<>(
-                    List.of("--library", Place.fileReachedBy(into).toString()));
+                    List.of(linked ? "--library" : "--surface",
+                            Place.fileReachedBy(into).toString()));
             for (int at = 0; at < alongside.size(); at++) {
                 Path object = handed.resolve(at + ".o");
                 Files.write(object, alongside.get(at));
@@ -213,11 +273,10 @@ public final class NativeCompiler {
             // called on this host is said by the side that named it.
             List<Path> written =
                     new String(said, StandardCharsets.UTF_8).lines().map(Path::of).toList();
-            if (written.size() != 5) {
+            if (written.size() != (linked ? 5 : 4)) {
                 throw new IOException("the driver said it wrote " + written);
             }
-            return new Library(written.get(0), written.get(1), written.get(2), written.get(3),
-                    written.get(4));
+            return written;
         }
     }
 

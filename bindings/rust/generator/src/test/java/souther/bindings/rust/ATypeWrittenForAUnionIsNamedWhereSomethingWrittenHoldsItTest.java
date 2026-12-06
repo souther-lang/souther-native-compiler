@@ -9,6 +9,7 @@ import souther.nativecode.Generated;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -93,10 +94,10 @@ class ATypeWrittenForAUnionIsNamedWhereSomethingWrittenHoldsItTest {
         Generated generated = RustHost.generated(library.withNoCallTo("a", "inner"),
                 into.resolve("binding"), "m-binding");
 
-        assertThat(Files.readString(generated.root().resolve("src/b/mod.rs")))
+        assertThat(RustHost.modules(generated).get(List.of("b")))
                 .contains("        pub enum OneOf2_In1_1t_4Owed_In1_1t_7Settled<'run> {",
                         "    pub mod second {", "pub fn call<'run>(");
-        assertThat(Files.readString(generated.root().resolve("src/a/mod.rs")))
+        assertThat(RustHost.modules(generated).get(List.of("a")))
                 .doesNotContain("pub enum OneOf2", "pub mod first", "pub mod shape");
     }
 
@@ -160,10 +161,6 @@ class ATypeWrittenForAUnionIsNamedWhereSomethingWrittenHoldsItTest {
     }
 
     private static String written(Generated generated) throws IOException {
-        StringBuilder written = new StringBuilder();
-        for (Path file : generated.files()) {
-            written.append(Files.readString(file));
-        }
-        return written.toString();
+        return String.join("", RustHost.modules(generated).values());
     }
 }

@@ -266,9 +266,6 @@ public final class GoBindings {
         return kind + Structure.counted(name).replaceFirst("^(\\d+)", "$1_");
     }
 
-    private static final java.util.regex.Pattern DEFINED_NAME = java.util.regex.Pattern.compile(
-            "[TBV](\\d+)_");
-
     /** One parameter of a function a host is offered: its name, and its type for a file's imports. */
     private record Taken(String name, java.util.function.Function<Body.Imports, String> type) {
     }
@@ -321,18 +318,6 @@ public final class GoBindings {
     /** Whose the directories the binding generates under {@code module}'s are, as a refusal says it. */
     private static String generatedFor(Manifest.Module module) {
         return "what the binding writes for module `" + module.name() + "`";
-    }
-
-    /** The model's name in {@code name}, a name that says where it ends; and {@code name} where it is none. */
-    private static String model(String name) {
-        java.util.regex.Matcher counted = DEFINED_NAME.matcher(name);
-        return counted.lookingAt() ? name.substring(counted.end()) : name;
-    }
-
-    /** {@code name} as a part of a name spelled from a structure: a declared name after its length. */
-    private static String part(String name) {
-        java.util.regex.Matcher counted = DEFINED_NAME.matcher(name);
-        return counted.lookingAt() ? counted.group(1) + name.substring(counted.end()) : name;
     }
 
     /**
@@ -534,21 +519,24 @@ public final class GoBindings {
         List<Crossing> takes = called ? handedOver : handed;
         Crossing answers = called ? answered : answering;
         GoModule at = modules.get(module.name());
-        String name = "F_" + Structure.of(module.name(), value.type());
+        String spelled = Structure.of(module.name(), value.type());
+        String name = "F_" + spelled;
         FunctionType made = new FunctionType(at.importPath, name, called, hosted, new Written(
-                () -> write(module, value, name, called, hosted, takes, answers, handed, answering)));
+                () -> write(module, value, name, spelled, called, hosted, takes, answers, handed,
+                        answering)));
         functions.put(key, made);
         return made;
     }
 
     /**
      * Writes the type of the function type {@code value}, {@code name}, in {@code module}'s
-     * package, with the types generated for what it takes and answers.
+     * package, with the types generated for what it takes and answers; {@code spelled} is what
+     * the name is made of, which the shape the type is offered under is called.
      *
      * @throws NotBindable where a name written for it is another's in the package
      */
     private void write(Manifest.Module module, ValueCrossing.FunctionValue value, String name,
-                       boolean called, boolean hosted, List<Crossing> takes, Crossing answers,
+                       String spelled, boolean called, boolean hosted, List<Crossing> takes, Crossing answers,
                        @Nullable List<Crossing> handed, @Nullable Crossing answering) {
         GoModule at = modules.get(module.name());
         Manifest.FunctionCrossing crossing = value.crossing();
@@ -575,7 +563,6 @@ public final class GoBindings {
                 .map(it -> it.type(imports)).collect(java.util.stream.Collectors.joining(", ")))
                 + " to " + answers.type(imports);
         String host = name + "Host";
-        String spelled = name.substring(2);
         String said = "a value of the function type `" + spelt(value.type()) + "`";
         at.type(at.shape(spelled), "// " + spelled + " is " + said + ": one the library made, or a"
                 + " function of the host's own.", name);
@@ -798,10 +785,11 @@ public final class GoBindings {
             }
             members.add(member);
         }
-        String name = "U_" + Structure.of(at.module.name(), union);
+        String spelled = Structure.of(at.module.name(), union);
+        String name = "U_" + spelled;
         String what = spelt(union);
         return new UnionType(at.importPath, name, members,
-                new Written(() -> write(at, name, what, members, twice)));
+                new Written(() -> write(at, name, spelled, what, members, twice)));
     }
 
     /**
@@ -835,20 +823,20 @@ public final class GoBindings {
 
     /**
      * Writes the interface of the union {@code what}, {@code name}, and a type for each member
-     * that is not a value of it as it is.
+     * that is not a value of it as it is; {@code spelled} is what the name is made of, which the
+     * shape the union is offered under is called.
      *
      * @throws NotBindable where two members would be one type, or a name written for the union is
      *                     another's in the package
      */
-    private void write(GoModule at, String name, String what, List<Crossing.OneOf.Member> members,
-                       List<String> twice) {
+    private void write(GoModule at, String name, String spelled, String what,
+                       List<Crossing.OneOf.Member> members, List<String> twice) {
         if (!twice.isEmpty()) {
             throw new NotBindable("the union `" + what + "` has two members that would both be `"
                     + twice.getFirst() + "` in the package of module `" + at.module.name() + "`");
         }
         at.claim(name, "the interface of the union `" + what + "`");
         String marker = "is" + name;
-        String spelled = name.substring(2);
         at.type(at.shape(spelled), "// " + spelled + " is a value of `" + what + "`: one of its"
                 + " members, which a type switch tells apart.\n// A member that is a type of this"
                 + " module is a value of it as it is, and any other is held by a type\n// of this"
@@ -868,8 +856,8 @@ public final class GoBindings {
             }
             String variant = at.claim(name + member.variant(), "the member `" + member.variant()
                     + "` of the union `" + what + "`");
-            String held = spelled + "_" + part(member.variant());
-            at.type(at.shape(held), "// " + held + " is the member " + model(member.variant())
+            String held = spelled + "_" + member.part();
+            at.type(at.shape(held), "// " + held + " is the member " + member.model()
                     + " of `" + what + "`.", variant);
             out.append("\n// ").append(variant).append(" is the member ").append(member.variant())
                     .append(" of `").append(what).append("`.\n").append("type ").append(variant)
@@ -1048,10 +1036,11 @@ public final class GoBindings {
             String variant = arm.definedFor(it);
             at.claim(variant, "the case `" + arm.variant() + "` of `" + it.key() + "`");
             boolean kept = arm.kept();
-            String offered = kept ? KEPT : "Case" + model(arm.variant());
+            String offered = kept ? KEPT : "Case" + arm.type().declaration().name();
             at.type(at.of(it, offered), "// " + offered + (kept ? " is a case of `" + it.key()
                     + "` the model does not publish, holding the value as the sum."
-                    : " is the case " + model(arm.variant()) + " of `" + it.key() + "`."), variant);
+                    : " is the case " + arm.type().declaration().name() + " of `" + it.key() + "`."),
+                    variant);
             out.append("\n// ").append(variant).append(" is the case ").append(arm.variant())
                     .append(" of `").append(it.key()).append("`.\n").append("type ").append(variant)
                     .append(" struct");
@@ -1283,9 +1272,9 @@ public final class GoBindings {
                     union.name());
             for (Crossing.OneOf.Member member : union.members()) {
                 if (!member.itself()) {
-                    String held = "Result" + model(member.variant());
+                    String held = "Result" + member.model();
                     at.alias(at.ofBehavior(behavior, held), "// " + held + " is the member "
-                            + model(member.variant()) + " of what `" + at.module.name() + "." + behavior
+                            + member.model() + " of what `" + at.module.name() + "." + behavior
                             + "` answers, holding its value as Value.",
                             union.name() + member.variant());
                 }
@@ -1862,21 +1851,26 @@ public final class GoBindings {
         String lib = imports.lib();
         String souther = imports.souther();
         String unsafe = imports.unsafe();
-        // A requirement is named after the behavior it is where no other is of that name, and
-        // after its place otherwise. Its name, the run's and what the function writes of its own are
-        // one scope: the names of the requirements are claimed first, and the rest yield.
+        // A requirement is named after the behavior it is where no other is of that name and Go
+        // takes the name, and after its place otherwise. Its name, the run's and what the function
+        // writes of its own are one scope: the names that are the model's are taken first, and
+        // whatever is written here yields to them.
         Map<String, Long> counted = requires.stream().collect(java.util.stream.Collectors.groupingBy(
                 Manifest.Required::name, java.util.stream.Collectors.counting()));
-        Names scope = new Names(List.of());
+        List<@Nullable String> modelNames = new ArrayList<>();
+        for (Manifest.Required each : requires) {
+            String local = GoNames.local(each.name(), "requirement `" + each.name() + "`");
+            modelNames.add(counted.get(each.name()) == 1 && local.equals(each.name()) ? local : null);
+        }
+        Names scope = new Names(modelNames.stream().filter(Objects::nonNull).toList());
         scope.fixed(GoNames.RUN);
         List<String> parameters = new ArrayList<>(List.of(GoNames.RUN + " *" + lib + ".Run"));
         List<Taken> bound = new ArrayList<>(List.of(RUN));
         List<String> capabilities = new ArrayList<>();
         for (int place = 0; place < requires.size(); place++) {
             Manifest.Required each = requires.get(place);
-            String preferred = counted.get(each.name()) == 1 ? GoNames.local(each.name(),
-                    "requirement `" + each.name() + "`") : "dependency" + place;
-            String name = scope.fixed(preferred.endsWith("_") ? "dependency" + place : preferred);
+            String modelName = modelNames.get(place);
+            String name = modelName != null ? modelName : scope.fixed("dependency" + place);
             parameters.add(name + " " + behaviorTypes.get(each.key()).requirement(imports));
             bound.add(new Taken(name, behaviorTypes.get(each.key())::requirement));
             capabilities.add(behaviorTypes.get(each.key()).cap(imports, name));

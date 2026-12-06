@@ -8,8 +8,9 @@ import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Generated;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -220,16 +221,14 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
         Generated first = RustHost.generated(before, into.resolve("first"), "hostile");
         Generated second = RustHost.generated(after, into.resolve("second"), "hostile");
 
-        Path names = Path.of("src", "names", "mod.rs");
-        assertThat(first.root().resolve(names)).exists();
-        assertThat(Files.readString(second.root().resolve(names)))
-                .as("the module nothing was added to")
-                .isEqualTo(Files.readString(first.root().resolve(names)));
-        Path std = Path.of("src", "std", "mod.rs");
-        String added = "pub mod core;\n";
-        assertThat(Files.readString(second.root().resolve(std)).replace(added, ""))
+        Map<List<String>, String> before1 = RustHost.modules(first);
+        Map<List<String>, String> after1 = RustHost.modules(second);
+        assertThat(after1.get(List.of("names"))).as("the module nothing was added to")
+                .isNotEmpty().isEqualTo(before1.get(List.of("names")));
+        String added = "\n/// Module `std.core` of the model.\n";
+        assertThat(after1.get(List.of("std")).replace(added, ""))
                 .as("the module a module was added under, but for the line that names it")
-                .isEqualTo(Files.readString(first.root().resolve(std)));
-        assertThat(Files.readString(second.root().resolve(std))).contains(added);
+                .isEqualTo(before1.get(List.of("std")));
+        assertThat(after1).containsKey(List.of("std", "core"));
     }
 }

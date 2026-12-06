@@ -68,7 +68,7 @@ final class RustNames {
                 .toList();
     }
 
-    /** A module segment as a file is named: without the {@code r#} it is written with. */
+    /** A module segment as the model calls it: without the {@code r#} it is written with. */
     static String fileName(String segment) {
         return segment.startsWith("r#") ? segment.substring(2) : segment;
     }

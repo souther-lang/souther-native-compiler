@@ -197,6 +197,7 @@
                             <goal>exec</goal>
                         </goals>
                         <configuration>
+                            <skip>${souther.skipChecks}</skip>
                             <executable>cargo</executable>
                             <workingDirectory>${maven.multiModuleProjectDirectory}/native</workingDirectory>
                             <arguments>
@@ -213,6 +214,7 @@
                             <goal>exec</goal>
                         </goals>
                         <configuration>
+                            <skip>${souther.skipChecks}</skip>
                             <executable>cargo</executable>
                             <workingDirectory>${maven.multiModuleProjectDirectory}/native</workingDirectory>
                             <arguments>
@@ -245,7 +247,7 @@
                             <goal>exec</goal>
                         </goals>
                         <configuration>
-                            <skip>${skipTests}</skip>
+                            <skip>${souther.skipChecks}</skip>
                             <executable>cargo</executable>
                             <workingDirectory>${maven.multiModuleProjectDirectory}/native</workingDirectory>
                             <arguments>

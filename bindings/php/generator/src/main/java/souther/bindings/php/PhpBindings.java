@@ -701,7 +701,7 @@ public final class PhpBindings {
             implemented.add(RUNTIME + "NativeValue");
         }
 
-        StringBuilder php = header(it.namespace());
+        StringBuilder php = new StringBuilder();
         php.append(doc("", "A value of `" + it.key() + "`, held where the library made it. "
                 + it.place() + " makes, reads and writes one."));
         php.append("final readonly class ").append(it.name()).append(" implements ")
@@ -731,7 +731,7 @@ public final class PhpBindings {
         if (functions.isEmpty()) {
             return;
         }
-        StringBuilder php = header(it.placed());
+        StringBuilder php = new StringBuilder();
         php.append(doc("", doc));
         php.append("final class ").append(it.name()).append("\n{\n");
         php.append("""
@@ -829,7 +829,9 @@ public final class PhpBindings {
         given.add("\\FFI::addr($" + made + ")");
         StringBuilder described = new StringBuilder();
         for (int at = 0; at < crossings.size(); at++) {
-            described.append(paramLine(crossings.get(at), names.get(at)));
+            for (String tag : paramTag(crossings.get(at), names.get(at))) {
+                described.append("     * ").append(tag).append("\n");
+            }
         }
         php.append("""
 
@@ -974,7 +976,7 @@ public final class PhpBindings {
         if (extended.isEmpty()) {
             extended.add(RUNTIME + "NativeValue");
         }
-        StringBuilder face = header(it.namespace());
+        StringBuilder face = new StringBuilder();
         face.append(doc("", "A value of `" + it.key() + "`: one of its cases, each a class of its own. "
                 + it.place() + " reads and writes it in the sum's external form."));
         face.append("interface ").append(it.name()).append(" extends ")
@@ -983,7 +985,7 @@ public final class PhpBindings {
 
         boolean opaque = opaque(sum);
         if (opaque) {
-            StringBuilder value = header(it.within());
+            StringBuilder value = new StringBuilder();
             value.append(doc("", "A value of `" + it.key() + "` that is a case no generated class"
                     + " names: one the model keeps, or one a host has no class for."));
             value.append("final readonly class Kept implements ")
@@ -1101,7 +1103,7 @@ public final class PhpBindings {
                     """.formatted(it.key(), String.join(", ", types),
                     Objects.requireNonNull(crossings.given(injection.crossings().answers())).phpDocType(),
                     implementation, implementation));
-            StringBuilder php = header(it.within());
+            StringBuilder php = new StringBuilder();
             php.append(doc("", "An implementation of `" + it.key() + "`, handed to a run."));
             php.append("""
                     final class Implementation extends \\Souther\\Runtime\\Injections
@@ -1121,7 +1123,7 @@ public final class PhpBindings {
     /** The class {@code name} of what is generated for one behavior, holding {@code functions}. */
     private void behavior(String namespace, String name, String doc, CharSequence functions)
             throws IOException {
-        StringBuilder php = header(namespace + BEHAVIOR);
+        StringBuilder php = new StringBuilder();
         php.append(doc("", doc));
         php.append("final class ").append(name).append("\n{\n");
         php.append("""
@@ -1153,7 +1155,7 @@ public final class PhpBindings {
         if (functions.isEmpty()) {
             return;
         }
-        StringBuilder php = header(namespace + DATA);
+        StringBuilder php = new StringBuilder();
         php.append(doc("", "The values `" + module.name() + "` publishes, each read in the innermost"
                 + " run going."));
         php.append("final class Values\n{\n");
@@ -1213,10 +1215,7 @@ public final class PhpBindings {
         body.append("        return ").append(answers.of(read, "$" + session)).append(";\n");
         List<String> described = new ArrayList<>();
         for (int at = 0; at < takes.size(); at++) {
-            String line = paramLine(takes.get(at), names.get(at));
-            if (!line.isEmpty()) {
-                described.add(line.substring("     * ".length(), line.length() - 1));
-            }
+            described.addAll(paramTag(takes.get(at), names.get(at)));
         }
         return "\n" + docLines(List.of("Calls " + what + "."), described, answers) + """
                     %s(%s): %s
@@ -1301,7 +1300,7 @@ public final class PhpBindings {
             parameters.add(takes.get(at).phpType() + " $" + names.get(at));
             described.addAll(paramTag(takes.get(at), names.get(at)));
         }
-        StringBuilder php = header(it.within());
+        StringBuilder php = new StringBuilder();
         php.append(doc("", "What implements `" + it.key() + "`, which the library asks a host to"
                 + " implement. An instance is handed to what is bound to it, and the library calls"
                 + " its `apply` wherever what was bound to it reaches the behavior. `examples` lists"
@@ -1416,7 +1415,7 @@ public final class PhpBindings {
             described.addAll(paramTag(takes.get(at), names.get(at)));
         }
 
-        StringBuilder php = header(it.within());
+        StringBuilder php = new StringBuilder();
         php.append(doc("", "`" + it.key() + "` as an application holds it: bound to an"
                 + " implementation of each behavior it requires, which each call is made with."));
         php.append("final class Bound\n{\n");
@@ -1526,7 +1525,7 @@ public final class PhpBindings {
                         .append(bindOf(key)).append(", ").append(requires).append("],\n");
             }
         }
-        StringBuilder php = header(root);
+        StringBuilder php = new StringBuilder();
         php.append(doc("", "The library this binding was generated for, and the runs a host makes of"
                 + " it."));
         php.append("final class Binding extends \\Souther\\Runtime\\Binding\n{\n");
@@ -1673,33 +1672,16 @@ public final class PhpBindings {
     // ---------------------------------------------------------------------------------------------
     // Writing.
 
-    /**
-     * What every class file of the binding begins with: its namespace. What follows is declared
-     * only once the protocol held, which {@link #file} writes around it.
-     */
-    private static StringBuilder header(String namespace) {
-        return opening(namespace);
-    }
-
-    private static StringBuilder opening(String namespace) {
-        return new StringBuilder("<?php\n\n// Generated by souther-native-compiler from souther.json."
-                + " Written again on every build.\n\ndeclare(strict_types=1);\n\nnamespace ")
-                .append(namespace).append(";\n\n");
+    /** What every class file of the binding begins with: its namespace. */
+    private static String opening(String namespace) {
+        return "<?php\n\n// Generated by souther-native-compiler from souther.json. Written again on"
+                + " every build.\n\ndeclare(strict_types=1);\n\nnamespace " + namespace + ";\n\n";
     }
 
     /** The directories PSR-4 puts the classes of {@code namespace} in, under the binding's. */
     private List<String> directoryOf(String namespace) {
         return namespace.equals(root) ? List.of()
                 : List.of(namespace.substring(root.length() + 1).split("\\\\"));
-    }
-
-    /**
-     * A {@code @param} line of a docblock for {@code crossing} under {@code name}, where the
-     * docblock says more of it than its PHP type does, and nothing where it does not.
-     */
-    private static String paramLine(Crossing crossing, String name) {
-        return crossing.phpDocType().equals(crossing.phpType()) ? ""
-                : "     * @param " + crossing.phpDocType() + " $" + name + "\n";
     }
 
     /**
@@ -1732,9 +1714,10 @@ public final class PhpBindings {
     }
 
     /**
-     * Writes {@code php} where PSR-4 puts {@code namespace\name} under the root namespace, with
-     * everything after its {@link #header} declared under the condition that the runtime speaks the
-     * protocol this binding was generated for ({@link #RUNTIME_PROTOCOL}), and refused otherwise.
+     * Writes {@code php}, the declarations of a class file, where PSR-4 puts {@code namespace\name}
+     * under the root namespace: after the file's {@link #opening}, and declared under the condition
+     * that the runtime speaks the protocol this binding was generated for
+     * ({@link #RUNTIME_PROTOCOL}), and refused otherwise.
      *
      * <p>Every class and interface of the binding is declared here, so none is declared before the
      * runtime is held to the protocol, whatever kind it is. PHP declares a class at the top of a file
@@ -1751,14 +1734,10 @@ public final class PhpBindings {
      * constant a first check defined did (200 class files load in 4.5 ms either way, warm opcache).
      */
     private void file(String namespace, String name, CharSequence php) throws IOException {
-        String opening = opening(namespace).toString();
-        if (!php.toString().startsWith(opening)) {
-            throw new IllegalStateException(namespace + "\\" + name + " is not begun by header()");
-        }
         String speaks = "(\\defined('\\Souther\\Runtime\\Binding::PROTOCOL')"
                 + " ? \\Souther\\Runtime\\Binding::PROTOCOL : 0)";
-        String declared = opening + "if (" + speaks + " === " + RUNTIME_PROTOCOL + ") {\n\n"
-                + php.subSequence(opening.length(), php.length())
+        String declared = opening(namespace) + "if (" + speaks + " === " + RUNTIME_PROTOCOL
+                + ") {\n\n" + php
                 + "} else {\n    throw new \\LogicException('this binding was generated for version "
                 + RUNTIME_PROTOCOL + " of what it calls of souther-lang/php-runtime, and the runtime"
                 + " installed is version ' . " + speaks + ");\n}\n";

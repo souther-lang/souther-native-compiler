@@ -5,6 +5,7 @@ import souther.bindings.Manifest;
 import souther.bindings.Manifest.Function;
 import souther.bindings.Manifest.Shape;
 import souther.bindings.Manifest.Word;
+import souther.bindings.Structure;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -419,6 +420,17 @@ sealed interface Crossing {
          */
         record Member(String variant, Whole whole, @Nullable Function make, @Nullable Function read,
                       boolean itself) {
+
+            /** What the model calls the member: its declared type's name, or the primitive's. */
+            String model() {
+                return whole.declared() == null ? variant : whole.declared().declaration().name();
+            }
+
+            /** The member as a part of a name spelled from a structure: a declared name after its length. */
+            String part() {
+                return whole.declared() == null ? variant
+                        : Structure.counted(whole.declared().declaration().name());
+            }
 
             /** The Go type a value of the union is, where it is this member. */
             String type(Body.Imports imports, String union) {

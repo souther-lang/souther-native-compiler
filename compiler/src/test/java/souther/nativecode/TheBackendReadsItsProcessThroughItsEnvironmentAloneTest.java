@@ -37,6 +37,7 @@ class TheBackendReadsItsProcessThroughItsEnvironmentAloneTest {
                 "souther/nativecode/NativeBundle.platform",
                 "souther/nativecode/NativeCompiler.compile",
                 "souther/nativecode/NativeCompiler.library",
+                "souther/nativecode/NativeCompiler.surface",
                 "souther/nativecode/NativeCompiler.releasedDriver",
                 "souther/nativecode/NativeCompiler.driven");
     }

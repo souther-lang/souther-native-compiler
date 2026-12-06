@@ -29,7 +29,7 @@ const ENSURES: &str = include_str!("ensures.transport.json");
 fn linking(builds: Vec<std::path::PathBuf>) -> Linking {
     Linking {
         builds,
-        runtime: support::runtime().to_path_buf(),
+        runtime: Some(support::runtime().to_path_buf()),
     }
 }
 
@@ -129,7 +129,7 @@ fn the_header_the_manifest_and_the_library_name_one_set_of_functions() {
                 .iter()
                 .map(|it| it.name.to_string()),
         );
-        let exported = defined_in(&built.library, true);
+        let exported = defined_in(built.library.as_ref().unwrap(), true);
 
         assert!(!header.is_empty());
         assert_eq!(header, described, "the header and the manifest");
@@ -250,16 +250,16 @@ struct Ran {
     files: Vec<Vec<u8>>,
 }
 
-/// The five files a build wrote, in the order `Library` names them.
+/// The files a build wrote, in the order `Library` names them.
 fn files_of(built: &souther_native_driver::Library) -> Vec<Vec<u8>> {
     [
         &built.object,
         &built.header,
         &built.declarations,
         &built.manifest,
-        &built.library,
     ]
     .into_iter()
+    .chain(&built.library)
     .map(|file| fs::read(file).unwrap())
     .collect()
 }
@@ -281,7 +281,7 @@ fn ran_as(document: &str, program: &str, compiler: &[&str], named: &str) -> Ran 
         .arg(&source)
         .arg("-I")
         .arg(into.path())
-        .arg(&built.library)
+        .arg(built.library.as_ref().unwrap())
         .arg(format!("-Wl,-rpath,{}", into.path().display()))
         .output()
         .unwrap();
@@ -335,6 +335,18 @@ fn a_host_calls_a_behavior_through_the_header_and_the_library() {
     assert!(
         files_of(&again) == ran.files,
         "a build depends on where it is written"
+    );
+    // A build handed no runtime writes the same files but the library, so a binding generated from
+    // it loads the library a later build links.
+    let unlinked = Linking {
+        builds: vec![],
+        runtime: None,
+    };
+    let surface = library_for(ADDING, &unlinked, elsewhere.path()).unwrap();
+    assert!(surface.library.is_none());
+    assert!(
+        files_of(&surface) == ran.files[..4],
+        "a build that links nothing writes otherwise"
     );
 }
 

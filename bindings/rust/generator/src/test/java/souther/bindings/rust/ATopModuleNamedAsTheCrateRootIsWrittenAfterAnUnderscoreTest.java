@@ -7,8 +7,9 @@ import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Generated;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -17,7 +18,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * declares there. A top module called what the root declares is written after a {@code _}, which
  * begins no name of a model's: a host reaches it at that path, beside the root's own of the name,
  * and the crate is one rustc builds. A module of that name under another is written as it is
- * called.
+ * called. What the root names for the crate's own code begins with {@code __}, so a top module
+ * is never written apart for it: a host reaches a model's {@code rt}, at the top and under a module
+ * whose generated code calls the runtime, at the path the model gives it.
  */
 class ATopModuleNamedAsTheCrateRootIsWrittenAfterAnUnderscoreTest {
 
@@ -37,6 +40,9 @@ class ATopModuleNamedAsTheCrateRootIsWrittenAfterAnUnderscoreTest {
             use rooted::raoh::json::prelude::*;
             use rooted::{Decoding, Library};
 
+            /// A model's `rt`, at the top and under `Decoding`, where the model puts them.
+            fn _reached(_: rooted::rt::Tag<'_>, _: rooted::_Decoding::rt::Mark<'_>) {}
+
             fn main() {
                 let path = std::env::args().nth(1).expect("the library's path");
                 // SAFETY: the library the binding was generated from.
@@ -52,7 +58,15 @@ class ATopModuleNamedAsTheCrateRootIsWrittenAfterAnUnderscoreTest {
             """;
 
     private static final HostSuite.Scenario SCENARIO =
-            RustHost.HOSTS.scenario(HOST, "rooted", DECODING);
+            RustHost.HOSTS.scenario(HOST, "rooted", DECODING, """
+                    module rt exposing ( Tag )
+
+                    data Tag = Int
+                    """, """
+                    module Decoding.rt exposing ( Mark )
+
+                    data Mark = Int
+                    """);
 
     @Test
     void aHostReachesATopModuleNamedAsTheDecodingARunLendsBesideIt() throws Exception {
@@ -84,16 +98,11 @@ class ATopModuleNamedAsTheCrateRootIsWrittenAfterAnUnderscoreTest {
 
         Generated generated = RustHost.generated(library, into.resolve("binding"), "shop-binding");
 
-        Path sources = generated.root().resolve("src");
-        assertThat(Files.readString(sources.resolve("lib.rs")))
-                .contains("pub mod _Run;\n", "pub mod _raoh;\n", "pub mod shop;\n")
-                .doesNotContain("pub mod Run;", "pub mod raoh;");
-        assertThat(sources.resolve("_Run/mod.rs")).exists();
-        assertThat(sources.resolve("Run")).doesNotExist();
-        assertThat(Files.readString(sources.resolve("_raoh/mod.rs")))
+        Map<List<String>, String> modules = RustHost.modules(generated);
+        assertThat(modules).containsOnlyKeys(List.of(), List.of("_Run"), List.of("_raoh"),
+                List.of("shop"), List.of("shop", "Run"));
+        assertThat(modules.get(List.of("_raoh")))
                 .contains("crate::_Run::Quantity<'run>", "crate::_raoh::Line<'run>");
-        assertThat(Files.readString(sources.resolve("shop/mod.rs"))).contains("pub mod Run;\n");
-        assertThat(Files.readString(sources.resolve("shop/Run/mod.rs")))
-                .contains("crate::shop::Run::Price<'run>");
+        assertThat(modules.get(List.of("shop", "Run"))).contains("crate::shop::Run::Price<'run>");
     }
 }

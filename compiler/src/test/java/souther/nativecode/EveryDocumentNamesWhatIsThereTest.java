@@ -55,11 +55,11 @@ class EveryDocumentNamesWhatIsThereTest {
             ROOT.resolve("bindings/api/src/main/java/souther/bindings"),
             ROOT.resolve("compiler/src/main/java/souther/nativecode"));
 
-    private static final Fixture<NativeCompiler.Library> LIBRARY = Checked.fixture("""
+    private static final Fixture<NativeCompiler.Surface> LIBRARY = Checked.fixture("""
                 module m exposing ( one )
 
                 let one: Int = 1
-                """).map(program -> NativeCompiler.library(program,
+                """).map(program -> NativeCompiler.surface(program,
                     Fixture.directory("names").resolve("native")));
 
     @Test
@@ -77,7 +77,7 @@ class EveryDocumentNamesWhatIsThereTest {
 
     @Test
     void everyCNameIsOneALibraryOfThisGenerationHas() throws Exception {
-        NativeCompiler.Library library = LIBRARY.get();
+        NativeCompiler.Surface library = LIBRARY.get();
         // The library is of the generation this command reads, which it refuses to read otherwise;
         // the record of that generation, and not whichever record is there, says what it has.
         ManifestReader.read(library.manifest());

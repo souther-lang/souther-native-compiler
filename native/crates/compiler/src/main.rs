@@ -10,6 +10,10 @@
 //! it. The library is the object; every object another Souther build wrote that `--with <object>`
 //! names, once for each; and the runtime: the static archive the same `cargo build` put beside this executable, or the one
 //! `--runtime <archive>` names.
+//!
+//! `--surface <directory>` writes the same, all but the shared library: what a host reads of one,
+//! for a binding to be generated from where nothing is to load it. It links nothing, so it reads
+//! no runtime.
 
 use souther_native_driver::{Linking, NotLowered, ended, library_for, object_for};
 use std::env;
@@ -21,12 +25,14 @@ use std::process::ExitCode;
 enum Asked {
     /// The object, on stdout.
     Object,
-    /// Everything a host needs, in a directory.
+    /// Everything a host needs, in a directory, or what it reads of a library where `linking`
+    /// names no runtime.
     Library { into: PathBuf, linking: Linking },
 }
 
 fn asked() -> Result<Asked, String> {
     let mut into = None;
+    let mut linked = true;
     let mut runtime = None;
     let mut builds = Vec::new();
     let mut arguments = env::args_os().skip(1);
@@ -36,7 +42,14 @@ fn asked() -> Result<Asked, String> {
         };
         let value = PathBuf::from(value);
         match argument.to_str() {
-            Some("--library") => into = Some(value),
+            Some("--library") => {
+                into = Some(value);
+                linked = true;
+            }
+            Some("--surface") => {
+                into = Some(value);
+                linked = false;
+            }
             Some("--runtime") => runtime = Some(value),
             Some("--with") => builds.push(value),
             _ => {
@@ -50,14 +63,18 @@ fn asked() -> Result<Asked, String> {
         return if runtime.is_none() && builds.is_empty() {
             Ok(Asked::Object)
         } else {
-            Err("--runtime and --with are read only with --library".to_string())
+            Err("--runtime and --with are read only with --library or --surface".to_string())
         };
     };
-    let runtime = match runtime {
-        Some(runtime) => runtime,
-        None => env::current_exe()
-            .map_err(|it| format!("where this driver is: {it}"))?
-            .with_file_name("libsouther_native_runtime.a"),
+    let runtime = match (linked, runtime) {
+        (false, None) => None,
+        (false, Some(_)) => return Err("--runtime is read only with --library".to_string()),
+        (true, Some(runtime)) => Some(runtime),
+        (true, None) => Some(
+            env::current_exe()
+                .map_err(|it| format!("where this driver is: {it}"))?
+                .with_file_name("libsouther_native_runtime.a"),
+        ),
     };
     Ok(Asked::Library {
         into,
@@ -111,8 +128,10 @@ fn main() -> ExitCode {
                     &written.header,
                     &written.declarations,
                     &written.manifest,
-                    &written.library,
-                ] {
+                ]
+                .into_iter()
+                .chain(&written.library)
+                {
                     said.push_str(&format!("{}\n", path.display()));
                 }
                 // On stderr, which is where this says anything that is not what it was asked

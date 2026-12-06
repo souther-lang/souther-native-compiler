@@ -39,12 +39,12 @@ class TheRowsOfABehaviorAHostImplementsAreListedTest {
                 | "doubled" : (1) -> 2
             """;
 
-    private static final Fixture<NativeCompiler.Library> LISTED_BUILT = Checked.fixture(LISTED)
-            .map(program -> NativeCompiler.library(program, Fixture.directory("listed")));
+    private static final Fixture<NativeCompiler.Surface> LISTED_BUILT = Checked.fixture(LISTED)
+            .map(program -> NativeCompiler.surface(program, Fixture.directory("listed")));
 
     @Test
     void eachRowIsListedAsWhatAHostDoesWithIt() throws Exception {
-        NativeCompiler.Library library = LISTED_BUILT.get();
+        NativeCompiler.Surface library = LISTED_BUILT.get();
         Manifest.Module module = ManifestReader.read(library.manifest()).modules().getFirst();
 
         assertThat(module.injections()).extracting(Manifest.Injection::name)

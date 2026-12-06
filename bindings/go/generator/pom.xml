@@ -103,6 +103,7 @@
                             <goal>exec</goal>
                         </goals>
                         <configuration>
+                            <skip>${souther.skipChecks}</skip>
                             <executable>sh</executable>
                             <workingDirectory>${maven.multiModuleProjectDirectory}/bindings/go/runtime</workingDirectory>
                             <arguments>
@@ -118,6 +119,7 @@
                             <goal>exec</goal>
                         </goals>
                         <configuration>
+                            <skip>${souther.skipChecks}</skip>
                             <executable>go</executable>
                             <workingDirectory>${maven.multiModuleProjectDirectory}/bindings/go/runtime</workingDirectory>
                             <arguments>
@@ -133,7 +135,7 @@
                             <goal>exec</goal>
                         </goals>
                         <configuration>
-                            <skip>${skipTests}</skip>
+                            <skip>${souther.skipChecks}</skip>
                             <executable>go</executable>
                             <workingDirectory>${maven.multiModuleProjectDirectory}/bindings/go/runtime</workingDirectory>
                             <arguments>
