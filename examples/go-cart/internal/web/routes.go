@@ -21,6 +21,11 @@ import (
 	"example.com/go-cart/internal/cart"
 	"example.com/go-cart/model"
 	"example.com/go-cart/model/com/example/cart/domain"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/Order"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/OrderId"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/Orderer"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/Quotation"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/QuoteId"
 )
 
 // maxBody is the most a request body may be.
@@ -78,7 +83,7 @@ func checkout(b cart.Behaviors, r *model.Run, req *http.Request, _ *sql.Tx) (car
 		return cart.Outcome{}, err
 	}
 	// An id this host made that the model refuses is the host's fault, and a 500.
-	orderID, err := domain.NewOrderId(r, uuid.NewString())
+	orderID, err := OrderId.New(r, uuid.NewString())
 	if err != nil {
 		return cart.Outcome{}, fmt.Errorf("the model refused an order id this host made: %w", err)
 	}
@@ -89,7 +94,7 @@ func checkout(b cart.Behaviors, r *model.Run, req *http.Request, _ *sql.Tx) (car
 	}
 	switch answer := answer.(type) {
 	case domain.OrderPlaced:
-		return cart.Commit(cart.Created([]byte(answer.Order().Encode()))), nil
+		return cart.Commit(cart.Created([]byte(Order.Encode(answer.Order())))), nil
 	case domain.EmptyCart:
 		return refused("empty_cart")
 	case domain.SaleEnded:
@@ -108,11 +113,11 @@ func quote(b cart.Behaviors, r *model.Run, req *http.Request, _ *sql.Tx) (cart.O
 	}
 	// issueQuote takes a Corporation, and the model says nothing else is quoted: an orderer of any
 	// other case, one the model has now or one it gains, is refused.
-	corporation, ok := args.orderer.Case().(domain.Corporation)
+	corporation, ok := Orderer.Which(args.orderer).(domain.Corporation)
 	if !ok {
 		return refused("quote_for_corporations_only")
 	}
-	quoteID, err := domain.NewQuoteId(r, uuid.NewString())
+	quoteID, err := QuoteId.New(r, uuid.NewString())
 	if err != nil {
 		return cart.Outcome{}, fmt.Errorf("the model refused a quote id this host made: %w", err)
 	}
@@ -129,7 +134,7 @@ func quote(b cart.Behaviors, r *model.Run, req *http.Request, _ *sql.Tx) (cart.O
 	}
 	switch answer := answer.(type) {
 	case domain.Quotation:
-		return cart.Commit(cart.OK([]byte(answer.Encode()))), nil
+		return cart.Commit(cart.OK([]byte(Quotation.Encode(answer)))), nil
 	case domain.EmptyCart:
 		return refused("empty_cart")
 	case domain.SaleEnded:

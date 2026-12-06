@@ -8,7 +8,7 @@
 //! trimmed. Each of those is a raoh decoder, which writes the value in its form and refuses what
 //! cannot be written so, as one step.
 //!
-//! The model's decoders are the binding's, `Quantity::decoder(decoding)`, and a constructor is made
+//! The model's decoders are the binding's, `declared::Quantity::decoder(decoding)`, and a constructor is made
 //! into one with `decoding.of(..)`: each reads in the run the request is read in, which a
 //! [`Decoding`] lends them for one decode. They are composed with the boundary's in two ways, by
 //! what the boundary owns of the value:
@@ -26,6 +26,7 @@
 //! them fails, and with the ways above that makes a request answer every issue it has at once, the
 //! boundary's and the model's.
 
+use model::com::example::cart::domain::data::declared;
 use model::com::example::cart::domain::{Orderer, ProductId, Quantity, UserId};
 use model::{Construction, Decoding, Failure, Run};
 use raoh::Issues;
@@ -44,9 +45,9 @@ pub fn add_item<'run>(
 ) -> Read<(UserId<'run>, ProductId<'run>, Quantity<'run>)> {
     Decoding::read(run, |decoding| {
         let arguments = object((
-            field("userId", id(decoding, UserId::new)),
-            field("productId", id(decoding, ProductId::new)),
-            field("quantity", Quantity::decoder(decoding)),
+            field("userId", id(decoding, declared::UserId::new)),
+            field("productId", id(decoding, declared::ProductId::new)),
+            field("quantity", declared::Quantity::decoder(decoding)),
         ));
         from_str(&arguments, body)
     })
@@ -56,7 +57,7 @@ pub fn add_item<'run>(
 pub fn checkout<'run>(run: &mut Run<'run>, body: &str) -> Read<(UserId<'run>, Orderer<'run>)> {
     Decoding::read(run, |decoding| {
         let arguments = object((
-            field("userId", id(decoding, UserId::new)),
+            field("userId", id(decoding, declared::UserId::new)),
             field(
                 "orderer",
                 boundary::members(
@@ -65,7 +66,7 @@ pub fn checkout<'run>(run: &mut Run<'run>, body: &str) -> Read<(UserId<'run>, Or
                         ("name", text(string().trim())),
                         ("companyName", text(string().trim())),
                     ],
-                    Orderer::decoder(decoding),
+                    declared::Orderer::decoder(decoding),
                 ),
             ),
         ));
@@ -76,7 +77,7 @@ pub fn checkout<'run>(run: &mut Run<'run>, body: &str) -> Read<(UserId<'run>, Or
 /// The `userId` of a query, which is absent where the query has none.
 pub fn user_id<'run>(run: &mut Run<'run>, given: Option<&str>) -> Read<UserId<'run>> {
     let given = given.map_or(Node::Null, |it| Node::String(it.to_owned()));
-    Decoding::read(run, |decoding| id(decoding, UserId::new).decode(&given))
+    Decoding::read(run, |decoding| id(decoding, declared::UserId::new).decode(&given))
 }
 
 /// An id the boundary decodes as a UUID, made into a value of the model by `make`, its

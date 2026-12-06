@@ -7,7 +7,6 @@ import souther.bindings.BindingInput;
 import souther.bindings.Manifest;
 import souther.bindings.Manifest.Declaration;
 import souther.bindings.Manifest.Reach;
-import souther.bindings.NotBindable;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Documents;
 import souther.nativecode.Generated;
@@ -22,14 +21,13 @@ import java.util.List;
 import java.util.function.UnaryOperator;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The types written for a function type are named by the generator, after what the function takes
- * and answers, in the package of the module that says the type. A value of the type is called and
- * made through them and nothing else, so where one of those names is another's the binding is
- * refused, saying the type as the model writes it. The names are asked for where something the
- * binding writes holds a function of the type, so a type nothing a host reaches holds takes none.
+ * The types written for a function type are named by the generator, from what the function takes
+ * and answers, for the module that says the type, and a host is offered them in a package of their
+ * own: a type of the model's called what one of them is called is written beside it. They are
+ * written where something the binding writes holds a function of the type, so a type nothing a
+ * host reaches holds has none.
  *
  * <p>No source publishes a function value, so the manifest is the one of the document the hosts of
  * function values are held to ({@link Documents#FUNCTIONS}), restated.
@@ -46,19 +44,17 @@ class ATypeWrittenForAFunctionTypeIsNamedWhereSomethingWrittenHoldsItTest {
     }
 
     @Test
-    void aNameOfAFunctionTypesThatIsATypesRefusesTheBinding(@TempDir Path into) {
-        assertThatThrownBy(() -> GoHost.generated(with(functions, "m", declaring("FnIntToInt")),
-                into, "example.com/m"))
-                .isInstanceOf(NotBindable.class)
-                .hasMessageContaining("the function type `(Int) -> Int`")
-                .hasMessageContaining("type `m.FnIntToInt`")
-                .hasMessageContaining("`FnIntToInt`");
+    void aTypeCalledWhatAFunctionTypeIsCalledIsWrittenBesideIt(@TempDir Path into) throws Exception {
+        BindingInput input = with(with(with(functions, "m", declaring("Fn1_Int_Int")), "m",
+                declaring("Fn1_Int_Int_Host")), "m", declaring("F_Fn1_Int_Int"));
 
-        assertThatThrownBy(() -> GoHost.generated(with(functions, "m", declaring("FnIntToIntHost")),
-                into, "example.com/m"))
-                .isInstanceOf(NotBindable.class)
-                .hasMessageContaining("the function type `(Int) -> Int`")
-                .hasMessageContaining("type `m.FnIntToIntHost`");
+        Generated generated = GoHost.generated(input, into, "example.com/m");
+
+        assertThat(Files.readString(generated.root().resolve("m/souther.go")))
+                .contains("type Fn1_Int_Int = ", "type Fn1_Int_Int_Host = ", "type F_Fn1_Int_Int = ");
+        assertThat(Files.readString(generated.root().resolve("m/data/shape/souther.go")))
+                .contains("type Fn1_Int_Int = ", "type Fn1_Int_Int_Host = ", "func Fn1_Int_Int_Of(");
+        assertThat(inPackage(generated, "m")).containsOnlyOnce("type F_Fn1_Int_Int struct {");
     }
 
     @Test
@@ -66,16 +62,16 @@ class ATypeWrittenForAFunctionTypeIsNamedWhereSomethingWrittenHoldsItTest {
         BindingInput input = with(with(functions, "m", declaring("FnIntToInt")), "m", unread());
 
         assertThat(written(GoHost.generated(input, into, "example.com/m")))
-                .doesNotContain("FnIntToIntHost", "hostedFnIntToInt");
+                .doesNotContain("F_Fn1_Int_Int", "FnIntToIntHost");
     }
 
     @Test
     void aFunctionTypeAnotherTakesOrAnswersIsWrittenOnce(@TempDir Path into) throws Exception {
         String written = written(GoHost.generated(functions, into, "example.com/m"));
 
-        assertThat(written).containsOnlyOnce("type FnIntToInt struct {")
-                .containsOnlyOnce("type FnFnIntToIntAndIntToInt struct {")
-                .containsOnlyOnce("type FnIntToFnIntToInt struct {");
+        assertThat(written).containsOnlyOnce("type F_Fn1_Int_Int struct {")
+                .containsOnlyOnce("type F_Fn2_Fn1_Int_Int_Int_Int struct {")
+                .containsOnlyOnce("type F_Fn1_Int_Fn1_Int_Int struct {");
     }
 
     /**
@@ -89,12 +85,12 @@ class ATypeWrittenForAFunctionTypeIsNamedWhereSomethingWrittenHoldsItTest {
                 called("n", modules.getFirst())));
 
         Generated generated = GoHost.generated(two, into.resolve("two"), "example.com/m");
-        assertThat(inPackage(generated, "m")).containsOnlyOnce("type FnIntToInt struct {");
-        assertThat(inPackage(generated, "n")).containsOnlyOnce("type FnIntToInt struct {");
+        assertThat(inPackage(generated, "m")).containsOnlyOnce("type F_Fn1_Int_Int struct {");
+        assertThat(inPackage(generated, "n")).containsOnlyOnce("type F_Fn1_Int_Int struct {");
 
         BindingInput takenInOne = with(with(two, "m", declaring("FnIntToInt")), "m", unread());
         assertThat(inPackage(GoHost.generated(takenInOne, into.resolve("taken"), "example.com/m"),
-                "n")).containsOnlyOnce("type FnIntToInt struct {");
+                "n")).containsOnlyOnce("type F_Fn1_Int_Int struct {");
     }
 
     private static BindingInput with(BindingInput input, String module,
@@ -138,7 +134,7 @@ class ATypeWrittenForAFunctionTypeIsNamedWhereSomethingWrittenHoldsItTest {
     private static String inPackage(Generated generated, String name) throws IOException {
         StringBuilder written = new StringBuilder();
         for (Path file : generated.files()) {
-            if (file.getParent().equals(generated.root().resolve(name))) {
+            if (file.getParent().equals(generated.root().resolve("internal/model").resolve(name))) {
                 written.append(Files.readString(file));
             }
         }

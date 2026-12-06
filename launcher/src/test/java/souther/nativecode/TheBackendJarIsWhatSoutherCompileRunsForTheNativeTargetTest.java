@@ -165,7 +165,7 @@ class TheBackendJarIsWhatSoutherCompileRunsForTheNativeTargetTest {
             assertThat(ended).as(printed.toString(StandardCharsets.UTF_8)).isZero();
         }
         assertThat(directory.resolve("out/native/souther.json")).isNotEmptyFile();
-        assertThat(directory.resolve("out/php/Shop/Money/Behaviors.php")).isNotEmptyFile();
+        assertThat(directory.resolve("out/php/Shop/Money/Behavior/Double.php")).isNotEmptyFile();
     }
 
     /**

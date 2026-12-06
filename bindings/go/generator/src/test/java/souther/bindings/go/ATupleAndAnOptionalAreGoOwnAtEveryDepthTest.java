@@ -38,7 +38,8 @@ class ATupleAndAnOptionalAreGoOwnAtEveryDepthTest {
             	"os"
 
             	"example.com/shapes"
-            	"example.com/shapes/shape"
+            	"example.com/shapes/shape/data/declared/Line"
+            	"example.com/shapes/shape/data/values"
 
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             )
@@ -56,23 +57,23 @@ class ATupleAndAnOptionalAreGoOwnAtEveryDepthTest {
             		panic(err)
             	}
             	err = library.Run(func(r *shapes.Run) error {
-            		pair := made(shape.Pair(r))
+            		pair := made(values.Pair(r))
             		fmt.Printf("pair: %v %v\\n", pair.V0, pair.V1)
-            		noted := made(shape.Noted(r))
+            		noted := made(values.Noted(r))
             		outer, some := noted.Get()
             		inner, present := outer.Get()
             		fmt.Printf("noted: %v %v %q\\n", some, present, inner)
-            		blank := made(shape.Blank(r))
+            		blank := made(values.Blank(r))
             		outer, some = blank.Get()
             		_, present = outer.Get()
             		fmt.Printf("blank: %v %v\\n", some, present)
-            		fmt.Printf("beyond: %v\\n", made(shape.Beyond(r)).IsSome())
-            		for _, it := range made(shape.Pairs(r)) {
+            		fmt.Printf("beyond: %v\\n", made(values.Beyond(r)).IsSome())
+            		for _, it := range made(values.Pairs(r)) {
             			fmt.Printf("pairs: %d %s\\n", it.V0, it.V1)
             		}
-            		triple := made(shape.Triple(r))
+            		triple := made(values.Triple(r))
             		fmt.Printf("triple: %d %s %d %v\\n", triple.V0, triple.V1, triple.V2.V0, triple.V2.V1)
-            		line := made(shape.NewLine(r, 2, souther.Some("gift")))
+            		line := made(Line.New(r, 2, souther.Some("gift")))
             		note, _ := line.Note().Get()
             		fmt.Printf("line: %d %q\\n", line.Quantity(), note)
             		return nil

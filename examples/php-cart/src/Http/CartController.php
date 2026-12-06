@@ -5,19 +5,17 @@ declare(strict_types=1);
 namespace App\Http;
 
 use App\Database\Uuid;
-use Model\Com\Example\Cart\Domain\AddItemToCart;
+use Model\Com\Example\Cart\Domain\Behavior\AddItemToCart;
+use Model\Com\Example\Cart\Domain\Behavior\IssueQuote;
+use Model\Com\Example\Cart\Domain\Behavior\PlaceOrder;
 use Model\Com\Example\Cart\Domain\CartFull;
 use Model\Com\Example\Cart\Domain\Corporation;
+use Model\Com\Example\Cart\Domain\Data\Declared;
 use Model\Com\Example\Cart\Domain\EmptyCart;
-use Model\Com\Example\Cart\Domain\Individual;
-use Model\Com\Example\Cart\Domain\IssueQuote;
 use Model\Com\Example\Cart\Domain\ItemAdded;
-use Model\Com\Example\Cart\Domain\OrderId;
 use Model\Com\Example\Cart\Domain\OrderPlaced;
-use Model\Com\Example\Cart\Domain\PlaceOrder;
 use Model\Com\Example\Cart\Domain\ProductNotFound;
 use Model\Com\Example\Cart\Domain\Quotation;
-use Model\Com\Example\Cart\Domain\QuoteId;
 use Model\Com\Example\Cart\Domain\SaleEnded;
 use PDO;
 use Souther\Runtime\Date;
@@ -35,9 +33,9 @@ use Souther\Runtime\Date;
 final readonly class CartController
 {
     public function __construct(
-        private AddItemToCart $addItemToCart,
-        private PlaceOrder $placeOrder,
-        private IssueQuote $issueQuote,
+        private AddItemToCart\Bound $addItemToCart,
+        private PlaceOrder\Bound $placeOrder,
+        private IssueQuote\Bound $issueQuote,
         private PDO $pdo,
     ) {
     }
@@ -66,10 +64,10 @@ final readonly class CartController
             ->decode($request->body)
             ->orElseThrow(BadRequest::of(...));
 
-        $answer = ($this->placeOrder)(OrderId::of(Uuid::v4())->getOrThrow(), $userId, $orderer);
+        $answer = ($this->placeOrder)(Declared\OrderId::new(Uuid::v4())->getOrThrow(), $userId, $orderer);
 
         return match ($answer::class) {
-            OrderPlaced::class => Outcome::commit(Response::created($answer->order()->encode())),
+            OrderPlaced::class => Outcome::commit(Response::created(Declared\Order::encode($answer->order()))),
             EmptyCart::class => Outcome::rollback(Response::unprocessable('empty_cart')),
             SaleEnded::class => Outcome::rollback(Response::unprocessable('sale_ended')),
             ProductNotFound::class => Outcome::rollback(Response::unprocessable('product_not_found')),
@@ -90,10 +88,10 @@ final readonly class CartController
         // What day it is is the host's to say; how long a quotation holds is the model's.
         $today = Date::of(new \DateTimeImmutable('today'));
 
-        $answer = ($this->issueQuote)(QuoteId::of(Uuid::v4())->getOrThrow(), $userId, $orderer, $today);
+        $answer = ($this->issueQuote)(Declared\QuoteId::new(Uuid::v4())->getOrThrow(), $userId, $orderer, $today);
 
         return match ($answer::class) {
-            Quotation::class => Outcome::commit(Response::ok($answer->encode())),
+            Quotation::class => Outcome::commit(Response::ok(Declared\Quotation::encode($answer))),
             EmptyCart::class => Outcome::rollback(Response::unprocessable('empty_cart')),
             SaleEnded::class => Outcome::rollback(Response::unprocessable('sale_ended')),
             ProductNotFound::class => Outcome::rollback(Response::unprocessable('product_not_found')),

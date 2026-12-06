@@ -21,11 +21,10 @@ class APhpHostIsHandedEachValueOfAnIssueAsItsTypeTest {
         StringJoiner rows = new StringJoiner("\n");
         StringJoiner rendered = new StringJoiner("\n");
         for (IssueMetaContract.Row row : IssueMetaContract.ROWS) {
-            String reader = row.type() + (IssueMetaContract.SUMS.contains(row.type()) ? "Codec" : "");
-            rows.add("    $out[] = '%s: ' . said(from_json(\\Acme\\Issues\\Meta\\%s::decoder())->decode('%s'));"
-                    .formatted(row.label(), reader, row.document()));
-            rendered.add("    $out[] = '%s: ' . render(from_json(\\Acme\\Issues\\Meta\\%s::decoder())->decode('%s'));"
-                    .formatted(row.label(), reader, row.document()));
+            rows.add("    $out[] = '%s: ' . said(from_json(\\Acme\\Issues\\Meta\\Data\\Declared\\%s::decoder())->decode('%s'));"
+                    .formatted(row.label(), row.type(), row.document()));
+            rendered.add("    $out[] = '%s: ' . render(from_json(\\Acme\\Issues\\Meta\\Data\\Declared\\%s::decoder())->decode('%s'));"
+                    .formatted(row.label(), row.type(), row.document()));
         }
         return """
                 <?php

@@ -53,12 +53,28 @@ jobs:
       # Go, which a Go binding is built with by cgo, and the Go runtime's tests are run with. The
       # version is the runtime module's own, from its go.mod: the one place it is said, and the one
       # Raoh's need for a Go with generic methods is read from.
+      # What Go built is kept under what the build compiles, as the Rust cache below is and for the
+      # reason it gives: setup-go's own cache is keyed on the go.sum files alone and a key that
+      # matches is not saved again, so the runtime and every package a binding generates, each with
+      # C of its own to compile, were built from nothing on every run beside a cache that held the
+      # packages of the day the sums last changed. A run falls back to the newest cache there is,
+      # which holds most of what it builds, and develop alone saves one.
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: bindings/go/runtime/go.mod
-          cache-dependency-path: |
-            bindings/go/runtime/go.sum
-            examples/go-cart/go.sum
+          cache: false
+      - id: go-caches
+        run: |
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      - id: go-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ steps.go-caches.outputs.build }}
+            ${{ steps.go-caches.outputs.modules }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bindings/go/**', 'bindings/api/src/main/**', 'examples/go-cart/**', 'examples/cart-model/**') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-
 
       # The toolchain comes from rust-toolchain.toml, which rustup reads when cargo is first run
       # in the checkout. Nothing here names a version, so there is one place it is written.
@@ -153,6 +169,14 @@ jobs:
           && scripts/verify-go-runtime-release.sh
           && scripts/publish-go-runtime.sh --check origin HEAD
           && scripts/go-cart-example.sh'
+
+      - if: github.ref == 'refs/heads/develop' && steps.go-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ steps.go-caches.outputs.build }}
+            ${{ steps.go-caches.outputs.modules }}
+          key: ${{ steps.go-cache.outputs.cache-primary-key }}
 
       # PHP at the lowest version the runtime's composer.json takes, read from that file, which is
       # where it is promised: a host may run the runtime and a binding on it, so what a host does is

@@ -50,10 +50,9 @@ class ARustHostHoldsItsImplementationToTheRowsOfABehaviorTest {
             """;
 
     private static final String HOST = """
-            use rows::held::{
-                Counted, CountedImplementation, Found, Looked, LookedImplementation, Missing, Outcome,
-                Price, Priced, PricedImplementation, Tagged, TaggedImplementation, Tags,
-            };
+            use rows::held::behavior::{counted, looked, priced, tagged};
+            use rows::held::data::declared::{Found, Missing, Price, Tags};
+            use rows::held;
             use rows::{Decimal, HostError, Library, Run, RowKind};
             use std::panic::{self, AssertUnwindSafe};
 
@@ -70,73 +69,73 @@ class ARustHostHoldsItsImplementationToTheRowsOfABehaviorTest {
                 issue.code().to_owned().into()
             }
 
-            impl Priced for Right {
-                fn apply<'run>(&self, run: &mut Run<'run>, n: i64) -> Result<Price<'run>, HostError> {
+            impl priced::Behavior for Right {
+                fn apply<'run>(&self, run: &mut Run<'run>, n: i64) -> Result<held::Price<'run>, HostError> {
                     // 1.5 and 2, where the rows state 1.50 and 2.00.
                     let amount = if n == 1 { Decimal::of(15, 1) } else { Decimal::of(2, 0) };
                     Price::new(run, &amount)?.into_result().map_err(issue)
                 }
             }
 
-            impl Tagged for Right {
-                fn apply<'run>(&self, run: &mut Run<'run>, _n: i64) -> Result<Tags<'run>, HostError> {
+            impl tagged::Behavior for Right {
+                fn apply<'run>(&self, run: &mut Run<'run>, _n: i64) -> Result<held::Tags<'run>, HostError> {
                     Tags::new(run, &[2, 1])?.into_result().map_err(issue)
                 }
             }
 
-            impl Looked for Right {
-                fn apply<'run>(&self, run: &mut Run<'run>, n: i64) -> Result<Outcome<'run>, HostError> {
+            impl looked::Behavior for Right {
+                fn apply<'run>(&self, run: &mut Run<'run>, n: i64) -> Result<held::Outcome<'run>, HostError> {
                     Ok(Found::new(run, n + 6)?.into_result().map_err(issue)?.into())
                 }
             }
 
-            impl Counted for Right {
+            impl counted::Behavior for Right {
                 fn apply<'run>(&self, _run: &mut Run<'run>, n: i64) -> Result<i64, HostError> {
                     Ok(if n == 1 { 3 } else { 5 })
                 }
             }
 
-            impl Priced for Wrong {
-                fn apply<'run>(&self, run: &mut Run<'run>, n: i64) -> Result<Price<'run>, HostError> {
+            impl priced::Behavior for Wrong {
+                fn apply<'run>(&self, run: &mut Run<'run>, n: i64) -> Result<held::Price<'run>, HostError> {
                     let amount = if n == 1 { Decimal::of(151, 2) } else { Decimal::of(2, 0) };
                     Price::new(run, &amount)?.into_result().map_err(issue)
                 }
             }
 
-            impl Tagged for Wrong {
-                fn apply<'run>(&self, run: &mut Run<'run>, _n: i64) -> Result<Tags<'run>, HostError> {
+            impl tagged::Behavior for Wrong {
+                fn apply<'run>(&self, run: &mut Run<'run>, _n: i64) -> Result<held::Tags<'run>, HostError> {
                     Tags::new(run, &[2])?.into_result().map_err(issue)
                 }
             }
 
-            impl Looked for Wrong {
-                fn apply<'run>(&self, run: &mut Run<'run>, _n: i64) -> Result<Outcome<'run>, HostError> {
+            impl looked::Behavior for Wrong {
+                fn apply<'run>(&self, run: &mut Run<'run>, _n: i64) -> Result<held::Outcome<'run>, HostError> {
                     Ok(Missing::new(run)?.into_result().map_err(issue)?.into())
                 }
             }
 
-            impl Counted for Wrong {
+            impl counted::Behavior for Wrong {
                 fn apply<'run>(&self, _run: &mut Run<'run>, _n: i64) -> Result<i64, HostError> {
                     Ok(4)
                 }
             }
 
-            impl Priced for Empty {
-                fn apply<'run>(&self, _run: &mut Run<'run>, _n: i64) -> Result<Price<'run>, HostError> {
+            impl priced::Behavior for Empty {
+                fn apply<'run>(&self, _run: &mut Run<'run>, _n: i64) -> Result<held::Price<'run>, HostError> {
                     Err("the shelf is empty".into())
                 }
             }
 
-            impl Counted for Empty {
+            impl counted::Behavior for Empty {
                 fn apply<'run>(&self, _run: &mut Run<'run>, _n: i64) -> Result<i64, HostError> {
                     Err("nothing to count".into())
                 }
             }
 
-            /// Each row of `$type`, run against `$implementation` and said as what it came to.
+            /// Each row of the behavior `$behavior`, run against `$implementation` and said as what it came to.
             macro_rules! said {
-                ($run:expr, $who:literal, $type:ident, $implementation:expr) => {
-                    for row in $type::examples() {
+                ($run:expr, $who:literal, $behavior:ident, $implementation:expr) => {
+                    for row in $behavior::examples() {
                         println!("{} {row}: {}", $who, $implementation.evaluate($run, row));
                     }
                 };
@@ -147,49 +146,49 @@ class ARustHostHoldsItsImplementationToTheRowsOfABehaviorTest {
                 let path = std::env::args().nth(1).expect("the library's path");
                 // SAFETY: the library the binding was generated from.
                 let library = unsafe { Library::load(&path) }.expect("the library loads");
-                for row in PricedImplementation::examples()
+                for row in priced::examples()
                     .iter()
-                    .chain(TaggedImplementation::examples())
-                    .chain(LookedImplementation::examples())
-                    .chain(CountedImplementation::examples())
+                    .chain(tagged::examples())
+                    .chain(looked::examples())
+                    .chain(counted::examples())
                 {
                     println!("{} {} {:?} {:?}", row.behavior(), row.at(), row.identity(), row.kind());
                 }
                 let right = (
-                    PricedImplementation::new(&library, Right),
-                    TaggedImplementation::new(&library, Right),
-                    LookedImplementation::new(&library, Right),
-                    CountedImplementation::new(&library, Right),
+                    priced::implement(&library, Right),
+                    tagged::implement(&library, Right),
+                    looked::implement(&library, Right),
+                    counted::implement(&library, Right),
                 );
                 let wrong = (
-                    PricedImplementation::new(&library, Wrong),
-                    TaggedImplementation::new(&library, Wrong),
-                    LookedImplementation::new(&library, Wrong),
-                    CountedImplementation::new(&library, Wrong),
+                    priced::implement(&library, Wrong),
+                    tagged::implement(&library, Wrong),
+                    looked::implement(&library, Wrong),
+                    counted::implement(&library, Wrong),
                 );
                 let empty = (
-                    PricedImplementation::new(&library, Empty),
-                    CountedImplementation::new(&library, Empty),
+                    priced::implement(&library, Empty),
+                    counted::implement(&library, Empty),
                 );
                 library
                     .run(|run| {
                         // What a test of the implementation asserts: each row stating an answer kept.
-                        for row in PricedImplementation::examples() {
+                        for row in priced::examples() {
                             if row.kind() == RowKind::Asserted {
                                 right.0.evaluate(run, row).assert_kept(row);
                             }
                         }
-                        said!(run, "right", PricedImplementation, right.0);
-                        said!(run, "right", TaggedImplementation, right.1);
-                        said!(run, "right", LookedImplementation, right.2);
-                        said!(run, "right", CountedImplementation, right.3);
-                        said!(run, "wrong", PricedImplementation, wrong.0);
-                        said!(run, "wrong", TaggedImplementation, wrong.1);
-                        said!(run, "wrong", LookedImplementation, wrong.2);
-                        said!(run, "wrong", CountedImplementation, wrong.3);
-                        said!(run, "empty", PricedImplementation, empty.0);
-                        said!(run, "empty", CountedImplementation, empty.1);
-                        let row = &PricedImplementation::examples()[0];
+                        said!(run, "right", priced, right.0);
+                        said!(run, "right", tagged, right.1);
+                        said!(run, "right", looked, right.2);
+                        said!(run, "right", counted, right.3);
+                        said!(run, "wrong", priced, wrong.0);
+                        said!(run, "wrong", tagged, wrong.1);
+                        said!(run, "wrong", looked, wrong.2);
+                        said!(run, "wrong", counted, wrong.3);
+                        said!(run, "empty", priced, empty.0);
+                        said!(run, "empty", counted, empty.1);
+                        let row = &priced::examples()[0];
                         let refused = panic::catch_unwind(AssertUnwindSafe(|| {
                             right.1.evaluate(run, row);
                         }));

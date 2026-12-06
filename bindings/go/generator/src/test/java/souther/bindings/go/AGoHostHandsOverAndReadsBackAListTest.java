@@ -45,6 +45,13 @@ class AGoHostHandsOverAndReadsBackAListTest {
 
             	"example.com/cartbinding"
             	"example.com/cartbinding/cart"
+            	"example.com/cartbinding/cart/behavior/echoed"
+            	"example.com/cartbinding/cart/behavior/totalOf"
+            	"example.com/cartbinding/cart/data/declared/Grid"
+            	"example.com/cartbinding/cart/data/declared/Notes"
+            	"example.com/cartbinding/cart/data/declared/Order"
+            	"example.com/cartbinding/cart/data/declared/OrderLine"
+            	"example.com/cartbinding/cart/data/declared/PricedCart"
 
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             	"github.com/raoh-project/raoh-go"
@@ -71,30 +78,30 @@ class AGoHostHandsOverAndReadsBackAListTest {
             		panic(err)
             	}
             	err = library.Run(func(r *cartbinding.Run) error {
-            		apple := made(cart.NewOrderLine(r, "apple", 2, 30))
-            		pear := made(cart.NewOrderLine(r, "pear", 1, 50))
-            		order := made(cart.NewOrder(r, []cart.OrderLine{apple, pear}))
-            		fmt.Printf("total: %d\\n", made(cart.TotalOf(r, order)))
+            		apple := made(OrderLine.New(r, "apple", 2, 30))
+            		pear := made(OrderLine.New(r, "pear", 1, 50))
+            		order := made(Order.New(r, []cart.OrderLine{apple, pear}))
+            		fmt.Printf("total: %d\\n", made(totalOf.Call(r, order)))
             		fmt.Printf("lines: %v\\n", skus(order.Lines()))
 
-            		echoed := made(cart.Echoed(r, []cart.OrderLine{pear, apple, pear}))
-            		fmt.Printf("echoed: %v\\n", skus(echoed))
-            		fmt.Printf("echoed none: %d\\n", len(made(cart.Echoed(r, nil))))
+            		back := made(echoed.Call(r, []cart.OrderLine{pear, apple, pear}))
+            		fmt.Printf("echoed: %v\\n", skus(back))
+            		fmt.Printf("echoed none: %d\\n", len(made(echoed.Call(r, nil))))
 
-            		_, err := cart.NewPricedCart(r, nil, 0)
+            		_, err := PricedCart.New(r, nil, 0)
             		issues, _ := errors.AsType[*raoh.Issues](err)
             		fmt.Printf("empty cart: %s\\n", issues.All()[0].Code())
 
             		said := []souther.Option[string]{souther.Some("gift"), souther.None[string](), souther.Some("")}
-            		notes := made(cart.NewNotes(r, said))
+            		notes := made(Notes.New(r, said))
             		for _, it := range notes.Said() {
             			value, some := it.Get()
             			fmt.Printf("notes: %v %q\\n", some, value)
             		}
 
-            		grid := made(cart.NewGrid(r, [][]int64{{1, 2, 3}, {}, {4}}))
+            		grid := made(Grid.New(r, [][]int64{{1, 2, 3}, {}, {4}}))
             		fmt.Printf("grid: %v\\n", grid.Rows())
-            		fmt.Printf("grid encoded: %s\\n", grid.Encode())
+            		fmt.Printf("grid encoded: %s\\n", Grid.Encode(grid))
             		return nil
             	})
             	if err != nil {

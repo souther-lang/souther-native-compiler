@@ -64,12 +64,6 @@ sealed interface Crossing {
     String viewOf(String owned);
 
     /**
-     * What a type named after this one calls it: a function type's enum is named after what it
-     * takes and answers.
-     */
-    String label();
-
-    /**
      * Writes each type the generator names for this that is not written yet. Asked of what
      * something the binding writes holds, before it is written.
      */
@@ -129,12 +123,6 @@ sealed interface Crossing {
     private static String bare(String path) {
         int at = path.indexOf('<');
         return at < 0 ? path : path.substring(0, at);
-    }
-
-    /** The last segment of {@code path}, without its lifetime. */
-    private static String last(String path) {
-        String bare = bare(path);
-        return bare.substring(bare.lastIndexOf(':') + 1);
     }
 
     /**
@@ -264,20 +252,6 @@ sealed interface Crossing {
             };
         }
 
-        @Override
-        public String label() {
-            return switch (kind) {
-                case INT -> "Int";
-                case BOOL -> "Bool";
-                case STRING -> "String";
-                case DECIMAL -> "Decimal";
-                case DATE -> "Date";
-                case TIME -> "Time";
-                case DATETIME -> "DateTime";
-                case INSTANT -> "Instant";
-                case HANDLE -> last(type);
-            };
-        }
     }
 
     /** An optional: {@code Option} of what it holds, both ways. */
@@ -340,10 +314,6 @@ sealed interface Crossing {
             };
         }
 
-        @Override
-        public String label() {
-            return "Option" + of.label();
-        }
     }
 
     /** A tuple, as a Rust tuple of its members. */
@@ -404,10 +374,6 @@ sealed interface Crossing {
                     .toList()) + " }";
         }
 
-        @Override
-        public String label() {
-            return "Tuple" + members.stream().map(Crossing::label).collect(Collectors.joining("And"));
-        }
 
         /** A Rust tuple of {@code of}: a one-member tuple keeps its comma. */
         private static String tuple(List<String> of) {
@@ -517,10 +483,6 @@ sealed interface Crossing {
             return owned + ".as_slice()";
         }
 
-        @Override
-        public String label() {
-            return "List" + element.label();
-        }
     }
 
     /**
@@ -611,10 +573,6 @@ sealed interface Crossing {
             return owned;
         }
 
-        @Override
-        public String label() {
-            return last(type);
-        }
     }
 
     /**
@@ -658,10 +616,6 @@ sealed interface Crossing {
             return owned;
         }
 
-        @Override
-        public String label() {
-            return last(type);
-        }
     }
 
     /** What the view of each of {@code crossings} is, joined as the parameters of a signature say. */

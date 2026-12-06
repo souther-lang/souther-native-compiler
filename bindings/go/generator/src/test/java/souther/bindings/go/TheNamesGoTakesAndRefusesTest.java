@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import souther.bindings.NotBindable;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -17,10 +18,30 @@ class TheNamesGoTakesAndRefusesTest {
         assertThat(GoNames.importPath("example.com/a-b/c_d~e")).isEqualTo("example.com/a-b/c_d~e");
         for (String refused : List.of("acme", "", "/example.com/x", "example.com/x/", "example.com//x",
                 "example.com/../x", "example.com/./x", "example.com/a b", "example.com/.hidden",
-                "example.com/1x", "example.com/main", "example.com/type", "example.com/é")) {
+                "example.com/1x", "example.com/main", "example.com/type", "example.com/é",
+                "example.com/con/x", "example.com/NUL.d/x", "example.com/x./y", "-x.com/y")) {
             assertThatThrownBy(() -> GoNames.importPath(refused)).as(refused)
                     .isInstanceOf(NotBindable.class);
         }
+    }
+
+    /**
+     * A name is a part of the path a host imports its package by, and Go takes fewer names there
+     * than it takes for a package's: no name of a device, in any case, wherever Go runs. Each is
+     * written before a hyphen as a word of Go's is, and what starts with one is left as it is.
+     */
+    @Test
+    void aNameOfADeviceIsNoPartOfAnImportPathAndIsWrittenBeforeAHyphen() {
+        Map<String, String> directories = Map.of("Order", "Order", "select", "select-",
+                "CON", "CON-", "nul", "nul-", "Com1", "Com1-", "lpt9", "lpt9-", "prn", "prn-",
+                "console", "console", "com10", "com10", "aux_", "aux_");
+
+        directories.forEach((name, directory) -> {
+            assertThat(GoNames.directory(name)).as(name).isEqualTo(directory);
+            assertThat(GoNames.isPathPart(directory)).as(directory).isTrue();
+        });
+        assertThat(GoNames.packageIn("CON-")).isEqualTo("CON_");
+        assertThat(GoNames.modulePath("shop.aux")).containsExactly("shop", "aux-");
     }
 
     @Test
@@ -32,10 +53,14 @@ class TheNamesGoTakesAndRefusesTest {
     }
 
     @Test
-    void aModuleIsAPackageOfEachPartAndRefusesWhatGoOrTheToolsReadAsMore() {
+    void aModuleIsADirectoryOfEachPartAndOneGoOrTheToolsReadAsMoreIsWrittenBeforeAHyphen() {
         assertThat(GoNames.modulePath("cart.lines")).containsExactly("cart", "lines");
-        for (String refused : List.of("internal.x", "x.vendor", "x.testdata", "x.main", "x.type",
-                "_x.y", "x._y", "x.1y", "x.é")) {
+        assertThat(GoNames.modulePath("internal.x")).containsExactly("internal-", "x");
+        assertThat(GoNames.modulePath("x.vendor.testdata.main.type"))
+                .containsExactly("x", "vendor-", "testdata-", "main-", "type-");
+        assertThat(GoNames.packageIn("internal-")).isEqualTo("internal_");
+        assertThat(GoNames.packageIn("cart")).isEqualTo("cart");
+        for (String refused : List.of("_x.y", "x._y", "x.1y", "x.é")) {
             assertThatThrownBy(() -> GoNames.modulePath(refused)).as(refused)
                     .isInstanceOf(NotBindable.class);
         }
@@ -45,7 +70,8 @@ class TheNamesGoTakesAndRefusesTest {
     void aTypeIsExportedByItsFirstLetterAndACaseNameWithNoCapitalIsRefused() {
         assertThat(GoNames.exported("price", "a type")).isEqualTo("Price");
         assertThat(GoNames.exported("Price", "a type")).isEqualTo("Price");
-        for (String refused : List.of("_x", "1a", "c", "数量", "")) {
+        assertThat(GoNames.exported("c", "a type")).isEqualTo("C");
+        for (String refused : List.of("_x", "1a", "数量", "")) {
             assertThatThrownBy(() -> GoNames.exported(refused, "a type")).as(refused)
                     .isInstanceOf(NotBindable.class);
         }

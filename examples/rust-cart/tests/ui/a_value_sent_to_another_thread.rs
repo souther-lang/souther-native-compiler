@@ -1,5 +1,5 @@
 // A value of the model is handed to another thread. The arena it lives in is this thread's.
-use model::com::example::cart::domain::UserId;
+use model::com::example::cart::domain::data::declared::UserId;
 use model::{Construction, Library};
 
 fn main() {

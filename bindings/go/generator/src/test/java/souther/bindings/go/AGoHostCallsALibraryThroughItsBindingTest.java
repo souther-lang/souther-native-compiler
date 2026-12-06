@@ -68,6 +68,15 @@ class AGoHostCallsALibraryThroughItsBindingTest {
 
             	"example.com/acme"
             	"example.com/acme/shop"
+            	"example.com/acme/shop/behavior/owing"
+            	"example.com/acme/shop/behavior/settle"
+            	"example.com/acme/shop/behavior/squared"
+            	"example.com/acme/shop/behavior/stillOwing"
+            	"example.com/acme/shop/data/declared/Line"
+            	"example.com/acme/shop/data/declared/Money"
+            	"example.com/acme/shop/data/declared/Order"
+            	"example.com/acme/shop/data/declared/Outcome"
+            	"example.com/acme/shop/data/values"
 
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             	"github.com/raoh-project/raoh-go"
@@ -81,14 +90,14 @@ class AGoHostCallsALibraryThroughItsBindingTest {
             }
 
             func said(outcome shop.Outcome) string {
-            	switch it := outcome.Case().(type) {
+            	switch it := Outcome.Which(outcome).(type) {
             	case shop.Free:
             		return "free"
             	case shop.Paid:
             		return fmt.Sprintf("paid %d", it.Amount().Value())
             	case shop.Owed:
             		return fmt.Sprintf("owed %d overdue %v", it.Amount().Value(), it.Overdue())
-            	case shop.OutcomeKept:
+            	case Outcome.Kept:
             		return "a case the model keeps"
             	}
             	panic("a case the model does not have")
@@ -107,48 +116,48 @@ class AGoHostCallsALibraryThroughItsBindingTest {
             		panic(err)
             	}
             	err = library.Run(func(r *acme.Run) error {
-            		price := made(shop.NewMoney(r, 3))
-            		line := made(shop.NewLine(r, price, 2, souther.Some("gift")))
+            		price := made(Money.New(r, 3))
+            		line := made(Line.New(r, price, 2, souther.Some("gift")))
             		note, _ := line.Note().Get()
             		fmt.Printf("line: %d x %d, %q\\n", line.Price().Value(), line.Quantity(), note)
-            		plain := made(shop.NewLine(r, price, 1, souther.None[string]()))
+            		plain := made(Line.New(r, price, 1, souther.None[string]()))
             		_, some := plain.Note().Get()
             		fmt.Printf("plain: %v\\n", some)
-            		_, err := shop.NewLine(r, price, 0, souther.None[string]())
+            		_, err := Line.New(r, price, 0, souther.None[string]())
             		fmt.Printf("none: %s\\n", code(err))
-            		_, err = shop.NewMoney(r, -1)
+            		_, err = Money.New(r, -1)
             		fmt.Printf("negative: %s\\n", code(err))
 
             		for _, paid := range []int64{0, 2, 6, 7} {
-            			outcome := made(shop.Settle(r, line, paid))
-            			fmt.Printf("settle %d: %s, owing %d\\n", paid, said(outcome), made(shop.Owing(r, outcome)))
+            			outcome := made(settle.Call(r, line, paid))
+            			fmt.Printf("settle %d: %s, owing %d\\n", paid, said(outcome), made(owing.Call(r, outcome)))
             		}
 
-            		nothing := made(shop.NewMoney(r, 0))
-            		free := made(shop.NewLine(r, nothing, 1, souther.None[string]()))
-            		fmt.Printf("free: %s\\n", said(made(shop.Settle(r, free, 0))))
+            		nothing := made(Money.New(r, 0))
+            		free := made(Line.New(r, nothing, 1, souther.None[string]()))
+            		fmt.Printf("free: %s\\n", said(made(settle.Call(r, free, 0))))
 
-            		fmt.Printf("still owing: %d\\n", made(shop.StillOwing(r, line, 1)))
-            		fmt.Printf("squared: %d\\n", made(shop.Squared(r, 7)))
-            		fmt.Printf("standard: %d\\n", made(shop.StandardPrice(r)).Value())
+            		fmt.Printf("still owing: %d\\n", made(stillOwing.Call(r, line, 1)))
+            		fmt.Printf("squared: %d\\n", made(squared.Call(r, 7)))
+            		fmt.Printf("standard: %d\\n", made(values.StandardPrice(r)).Value())
 
-            		order := made(shop.NewOrder(r, line, true))
-            		fmt.Printf("encoded: %s\\n", order.Encode())
-            		read := made(shop.DecodeOrder(r, []byte(order.Encode())))
+            		order := made(Order.New(r, line, true))
+            		fmt.Printf("encoded: %s\\n", Order.Encode(order))
+            		read := made(Order.Decode(r, []byte(Order.Encode(order))))
             		fmt.Printf("read back: %d placed %v\\n", read.Line().Quantity(), read.Placed())
-            		_, err = shop.DecodeLine(r, []byte(`{"price": -1, "note": 3}`))
+            		_, err = Line.Decode(r, []byte(`{"price": -1, "note": 3}`))
             		issues, _ := errors.AsType[*raoh.Issues](err)
             		for _, issue := range issues.All() {
             			fmt.Printf("wrong: %s at %v\\n", issue.Code(), issue.Path().Segments())
             		}
-            		_, err = shop.DecodeLine(r, []byte("{"))
+            		_, err = Line.Decode(r, []byte("{"))
             		fmt.Printf("broken: %s\\n", code(err))
 
             		// A run inside this one: what was made outside is handed to a computation
             		// inside, and what is made inside is answered out as a number.
             		var inside int64
             		err = r.Scope(func(inner *acme.Run) error {
-            			inside = made(shop.Owing(inner, made(shop.Settle(inner, line, 1))))
+            			inside = made(owing.Call(inner, made(settle.Call(inner, line, 1))))
             			return nil
             		})
             		fmt.Printf("inside: %d, then %d\\n", inside, line.Quantity())
@@ -161,7 +170,7 @@ class AGoHostCallsALibraryThroughItsBindingTest {
             		panic(err)
             	}
             	err = library.Run(func(r *acme.Run) error {
-            		fmt.Printf("after: %d\\n", made(shop.Squared(r, 3)))
+            		fmt.Printf("after: %d\\n", made(squared.Call(r, 3)))
             		return nil
             	})
             	if err != nil {

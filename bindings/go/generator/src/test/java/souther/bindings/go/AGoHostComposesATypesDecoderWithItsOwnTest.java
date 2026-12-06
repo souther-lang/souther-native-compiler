@@ -48,6 +48,14 @@ class AGoHostComposesATypesDecoderWithItsOwnTest {
 
             	"example.com/shop"
             	"example.com/shop/ordering"
+            	"example.com/shop/ordering/data/declared/Corporation"
+            	"example.com/shop/ordering/data/declared/Free"
+            	"example.com/shop/ordering/data/declared/Individual"
+            	"example.com/shop/ordering/data/declared/Lines"
+            	"example.com/shop/ordering/data/declared/Orderer"
+            	"example.com/shop/ordering/data/declared/Perks"
+            	"example.com/shop/ordering/data/declared/Quantity"
+            	"example.com/shop/ordering/data/declared/Voucher"
 
             	"github.com/raoh-project/raoh-go"
             )
@@ -85,7 +93,7 @@ class AGoHostComposesATypesDecoderWithItsOwnTest {
             		panic(err)
             	}
             	err = library.Run(func(r *shop.Run) error {
-            		checkout := field("orderer", ordering.OrdererDecoder(r))
+            		checkout := field("orderer", Orderer.Decoder(r))
             		json := func(text string) any {
             			// What raoh.DecodeJSON reads, handed on as it is.
             			v, err := raoh.DecodeJSON([]byte(text), raoh.NewDecoder(func(in any) (any, error) { return in, nil }))
@@ -96,7 +104,7 @@ class AGoHostComposesATypesDecoderWithItsOwnTest {
             		}
             		fmt.Println("individual:", said(checkout.Decode(json(`{"orderer":{"type":"Individual","email":"a@b","name":"Taro"}}`))))
             		orderer, _ := checkout.Decode(json(`{"orderer":{"type":"Individual","email":"a@b","name":"Taro"}}`))
-            		individual := orderer.Case().(ordering.Individual)
+            		individual := Orderer.Which(orderer).(ordering.Individual)
             		fmt.Println("read:", individual.Email().Value(), individual.Name())
             		fmt.Println("corporation:", said(checkout.Decode(json(`{"orderer":{"type":"Corporation","email":"x@y","companyName":"Acme"}}`))))
             		fmt.Println("short email:", said(checkout.Decode(json(`{"orderer":{"type":"Individual","email":"ab","name":"Taro"}}`))))
@@ -108,20 +116,20 @@ class AGoHostComposesATypesDecoderWithItsOwnTest {
             		// issue is at its own path.
             		both := raoh.Object(raoh.Fields().
             			Field("who", raoh.String().MinLength(2)).
-            			Field("individual", ordering.IndividualDecoder(r)),
+            			Field("individual", Individual.Decoder(r)),
             		).Map(func(_ string, it ordering.Individual) ordering.Individual { return it })
             		fmt.Println("both:", said(both.Decode(json(`{"who":"x","individual":{"email":"ab","name":"T"}}`))))
 
-            		fmt.Println("quantity:", said(field("n", ordering.QuantityDecoder(r)).Decode(json(`{"n":0}`))))
-            		fmt.Println("a float:", said(ordering.QuantityDecoder(r).Decode(json(`2.0`))))
-            		fmt.Println("lines:", said(ordering.LinesDecoder(r).Decode(json(`{"lines":[{"sku":"a","quantity":1},{"sku":"b","quantity":0}]}`))))
-            		fmt.Println("no lines:", said(ordering.LinesDecoder(r).Decode(json(`{"lines":[]}`))))
-            		fmt.Println("not json:", said(ordering.QuantityDecoder(r).Decode(math.NaN())))
-            		fmt.Println("a go value:", said(ordering.LinesDecoder(r).Decode(map[string]any{"lines": []any{map[string]any{"sku": "c", "quantity": 2}}})))
-            		fmt.Println("a unit:", said(ordering.FreeDecoder(r).Decode(json(`{}`))))
-            		fmt.Println("a unit in a product:", said(ordering.VoucherDecoder(r).Decode(json(`{"note":"x","perk":{}}`))))
-            		fmt.Println("a list of units:", said(ordering.PerksDecoder(r).Decode(json(`{"perks":[{},{}]}`))))
-            		fmt.Println("case alone:", said(ordering.CorporationDecoder(r).Decode(json(`{"email":"x@y","companyName":"Acme"}`))))
+            		fmt.Println("quantity:", said(field("n", Quantity.Decoder(r)).Decode(json(`{"n":0}`))))
+            		fmt.Println("a float:", said(Quantity.Decoder(r).Decode(json(`2.0`))))
+            		fmt.Println("lines:", said(Lines.Decoder(r).Decode(json(`{"lines":[{"sku":"a","quantity":1},{"sku":"b","quantity":0}]}`))))
+            		fmt.Println("no lines:", said(Lines.Decoder(r).Decode(json(`{"lines":[]}`))))
+            		fmt.Println("not json:", said(Quantity.Decoder(r).Decode(math.NaN())))
+            		fmt.Println("a go value:", said(Lines.Decoder(r).Decode(map[string]any{"lines": []any{map[string]any{"sku": "c", "quantity": 2}}})))
+            		fmt.Println("a unit:", said(Free.Decoder(r).Decode(json(`{}`))))
+            		fmt.Println("a unit in a product:", said(Voucher.Decoder(r).Decode(json(`{"note":"x","perk":{}}`))))
+            		fmt.Println("a list of units:", said(Perks.Decoder(r).Decode(json(`{"perks":[{},{}]}`))))
+            		fmt.Println("case alone:", said(Corporation.Decoder(r).Decode(json(`{"email":"x@y","companyName":"Acme"}`))))
             		return nil
             	})
             	if err != nil {
@@ -138,9 +146,9 @@ class AGoHostComposesATypesDecoderWithItsOwnTest {
         String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
-                individual: ok ordering.Orderer
+                individual: ok ordering.T7_Orderer
                 read: a@b Taro
-                corporation: ok ordering.Orderer
+                corporation: ok ordering.T7_Orderer
                 short email: [/orderer/email too_short]
                 no such case: [/orderer/type not_allowed]
                 missing field: [/orderer/companyName required]
@@ -149,13 +157,13 @@ class AGoHostComposesATypesDecoderWithItsOwnTest {
                 quantity: [/n out_of_range key=out_of_range.positive]
                 a float: [/ type_mismatch]
                 lines: [/lines/1/quantity out_of_range key=out_of_range.positive]
-                no lines: ok ordering.Lines
+                no lines: ok ordering.T5_Lines
                 not json: [/ type_mismatch]
-                a go value: ok ordering.Lines
-                a unit: ok ordering.Free
-                a unit in a product: ok ordering.Voucher
-                a list of units: ok ordering.Perks
-                case alone: ok ordering.Corporation
+                a go value: ok ordering.T5_Lines
+                a unit: ok ordering.T4_Free
+                a unit in a product: ok ordering.T7_Voucher
+                a list of units: ok ordering.T5_Perks
+                case alone: ok ordering.T11_Corporation
                 """);
     }
 }

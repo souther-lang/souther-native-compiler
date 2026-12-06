@@ -228,7 +228,7 @@ sealed interface Crossing {
                 case TIME -> session + "->time(" + value + ")";
                 case DATETIME -> session + "->dateTime(" + value + ")";
                 case INSTANT -> session + "->instant(" + value + ")";
-                case PRODUCT, SUM -> value + "->nativeHandle()->borrow(" + session + ")";
+                case PRODUCT, SUM -> value + "->_nativeHandle()->borrow(" + session + ")";
             });
         }
 

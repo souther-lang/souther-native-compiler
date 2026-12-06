@@ -64,45 +64,44 @@ class ARustHostHandsOverAndIsHandedAUnionTest {
             """;
 
     private static final String HOST = """
-            use unions::shop::{
-                self, ChargedFree, ChooseCharge, ChooseChargeImplementation, ChooseQuantity,
-                ChooseQuantityImplementation, DecimalOrFree, DoubledQuantity, Free, FreeOrInt, Money, Owed,
-                OwedOrSettled, SettledCase,
+            use unions::shop::behavior::{
+                self, charge, chooseCharge, chooseQuantity, flaggedOf, labelOf, quantityOf, rated,
             };
+            use unions::shop::data::declared::{Free, Money, Owed, Settled};
             use unions::{Decimal, HostError, Library, Run};
 
             struct FreeFromTwo;
 
-            impl ChooseCharge for FreeFromTwo {
-                fn apply<'run>(&self, run: &mut Run<'run>, paid: i64) -> Result<OwedOrSettled<'run>, HostError> {
+            impl chooseCharge::Behavior for FreeFromTwo {
+                fn apply<'run>(&self, run: &mut Run<'run>, paid: i64) -> Result<chooseCharge::Result<'run>, HostError> {
                     Ok(if paid >= 2 {
-                        OwedOrSettled::Settled(Free::new(run)?.into_result().map_err(|it| it.code().to_owned())?.into())
+                        chooseCharge::Result::Settled(Free::new(run)?.into_result().map_err(|it| it.code().to_owned())?.into())
                     } else {
                         let amount = Money::new(run, 1)?.into_result().map_err(|it| it.code().to_owned())?;
-                        OwedOrSettled::Owed(Owed::new(run, amount, true)?.into_result().map_err(|it| it.code().to_owned())?)
+                        chooseCharge::Result::Owed(Owed::new(run, amount, true)?.into_result().map_err(|it| it.code().to_owned())?)
                     })
                 }
             }
 
             struct Halved;
 
-            impl ChooseQuantity for Halved {
-                fn apply<'run>(&self, _run: &mut Run<'run>, paid: i64) -> Result<FreeOrInt<'run>, HostError> {
-                    Ok(if paid > 0 { FreeOrInt::Int(paid / 2) } else { FreeOrInt::Free(free()?) })
+            impl chooseQuantity::Behavior for Halved {
+                fn apply<'run>(&self, _run: &mut Run<'run>, paid: i64) -> Result<chooseQuantity::Result<'run>, HostError> {
+                    Ok(if paid > 0 { chooseQuantity::Result::Int(paid / 2) } else { chooseQuantity::Result::Free(free()?) })
                 }
             }
 
-            fn free<'run>() -> Result<Free<'run>, HostError> {
+            fn free<'run>() -> Result<unions::shop::Free<'run>, HostError> {
                 Err("no run to make one in".into())
             }
 
-            fn said(charge: OwedOrSettled<'_>) -> String {
+            fn said(charge: charge::Result<'_>) -> String {
                 match charge {
-                    OwedOrSettled::Owed(owed) => format!("owed {}", owed.amount().value()),
-                    OwedOrSettled::Settled(settled) => match settled.case() {
-                        SettledCase::Free(_) => "free".to_owned(),
-                        SettledCase::Paid(paid) => format!("paid {}", paid.amount().value()),
-                        SettledCase::Kept(_) => "a case the model keeps".to_owned(),
+                    charge::Result::Owed(owed) => format!("owed {}", owed.amount().value()),
+                    charge::Result::Settled(settled) => match Settled::which(&settled) {
+                        Settled::Case::Free(_) => "free".to_owned(),
+                        Settled::Case::Paid(paid) => format!("paid {}", paid.amount().value()),
+                        Settled::Case::_Kept(_) => "a case the model keeps".to_owned(),
                     },
                 }
             }
@@ -111,37 +110,37 @@ class ARustHostHandsOverAndIsHandedAUnionTest {
                 let path = std::env::args().nth(1).expect("the library's path");
                 // SAFETY: the library the binding was generated from.
                 let library = unsafe { Library::load(&path) }.expect("the library loads");
-                let chooser = ChooseChargeImplementation::new(&library, FreeFromTwo);
-                let halved = ChooseQuantityImplementation::new(&library, Halved);
+                let chooser = chooseCharge::implement(&library, FreeFromTwo);
+                let halved = chooseQuantity::implement(&library, Halved);
                 library
                     .run(|run| {
                         for paid in [0, 1, 2] {
-                            println!("charge {paid}: {}", said(shop::charge(run, paid).unwrap()));
+                            println!("charge {paid}: {}", said(charge::call(run, paid).unwrap()));
                         }
                         for paid in [0, 3] {
-                            let quantity = match shop::quantityOf(run, paid).unwrap() {
-                                FreeOrInt::Int(n) => format!("{n}"),
-                                FreeOrInt::Free(_) => "free".to_owned(),
+                            let quantity = match quantityOf::call(run, paid).unwrap() {
+                                quantityOf::Result::Int(n) => format!("{n}"),
+                                quantityOf::Result::Free(_) => "free".to_owned(),
                             };
-                            let flagged = match shop::flaggedOf(run, paid).unwrap() {
-                                unions::shop::BoolOrFree::Bool(b) => format!("{b}"),
-                                unions::shop::BoolOrFree::Free(_) => "free".to_owned(),
+                            let flagged = match flaggedOf::call(run, paid).unwrap() {
+                                flaggedOf::Result::Bool(b) => format!("{b}"),
+                                flaggedOf::Result::Free(_) => "free".to_owned(),
                             };
-                            let label = match shop::labelOf(run, paid).unwrap() {
-                                unions::shop::FreeOrString::String(s) => s,
-                                unions::shop::FreeOrString::Free(_) => "free".to_owned(),
+                            let label = match labelOf::call(run, paid).unwrap() {
+                                labelOf::Result::String(s) => s,
+                                labelOf::Result::Free(_) => "free".to_owned(),
                             };
                             println!("{paid}: {quantity} {flagged} {label}");
                         }
                         for amount in [Decimal::of(0, 0), Decimal::of(125, 2)] {
-                            match shop::rated(run, &amount).unwrap() {
-                                DecimalOrFree::Decimal(d) => println!("rated: {}e-{}", d.unscaled(), d.scale()),
-                                DecimalOrFree::Free(_) => println!("rated: free"),
+                            match rated::call(run, &amount).unwrap() {
+                                rated::Result::Decimal(d) => println!("rated: {}e-{}", d.unscaled(), d.scale()),
+                                rated::Result::Free(_) => println!("rated: free"),
                             }
                         }
-                        let charged = ChargedFree::bind(&library, &chooser);
+                        let charged = behavior::chargedFree::bind(&library, &chooser);
                         println!("charged free: {} {}", charged.call(run, 1).unwrap(), charged.call(run, 2).unwrap());
-                        let doubled = DoubledQuantity::bind(&library, &halved);
+                        let doubled = behavior::doubledQuantity::bind(&library, &halved);
                         println!("doubled: {}", doubled.call(run, 9).unwrap());
                         println!("doubled free: {}", doubled.call(run, 0).unwrap_err());
                     })

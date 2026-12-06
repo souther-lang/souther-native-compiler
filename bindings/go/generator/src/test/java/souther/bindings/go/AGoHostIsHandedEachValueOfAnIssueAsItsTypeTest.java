@@ -4,7 +4,9 @@ import org.junit.jupiter.api.Test;
 import souther.bindings.testkit.HostSuite;
 import souther.nativecode.IssueMetaContract;
 
+import java.util.Set;
 import java.util.StringJoiner;
+import java.util.TreeSet;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -20,11 +22,18 @@ class AGoHostIsHandedEachValueOfAnIssueAsItsTypeTest {
     private static String host() {
         StringJoiner rows = new StringJoiner("\n");
         StringJoiner rendered = new StringJoiner("\n");
+        // Each type is read through the package written for it, imported once and in gofmt's order.
+        Set<String> types = new TreeSet<>();
         for (IssueMetaContract.Row row : IssueMetaContract.ROWS) {
-            rows.add("\t\tfmt.Println(\"%s:\", said(meta.%sDecoder(r).Decode(json(`%s`))))"
+            types.add(row.type());
+            rows.add("\t\tfmt.Println(\"%s:\", said(%s.Decoder(r).Decode(json(`%s`))))"
                     .formatted(row.label(), row.type(), row.document()));
-            rendered.add("\t\tfmt.Println(\"%s:\", render(meta.%sDecoder(r).Decode(json(`%s`))))"
+            rendered.add("\t\tfmt.Println(\"%s:\", render(%s.Decoder(r).Decode(json(`%s`))))"
                     .formatted(row.label(), row.type(), row.document()));
+        }
+        StringJoiner imports = new StringJoiner("\n");
+        for (String type : types) {
+            imports.add("\t\"example.com/issuemeta/meta/data/declared/%s\"".formatted(type));
         }
         return """
                 package main
@@ -38,7 +47,7 @@ class AGoHostIsHandedEachValueOfAnIssueAsItsTypeTest {
                 	"strings"
 
                 	"example.com/issuemeta"
-                	"example.com/issuemeta/meta"
+                %s
 
                 	"github.com/raoh-project/raoh-go"
                 	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
@@ -150,7 +159,7 @@ class AGoHostIsHandedEachValueOfAnIssueAsItsTypeTest {
                 		panic(err)
                 	}
                 }
-                """.formatted(rows, rendered);
+                """.formatted(imports, rows, rendered);
     }
 
     private static final HostSuite.Scenario SCENARIO =

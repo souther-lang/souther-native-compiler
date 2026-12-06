@@ -1,4 +1,6 @@
-use model::com::example::cart::domain::{ItemAdded, PendingItem, SaveItem};
+use model::com::example::cart::domain::behavior::saveItem;
+use model::com::example::cart::domain::data::declared;
+use model::com::example::cart::domain::{ItemAdded, PendingItem};
 use model::{HostError, Run};
 use rusqlite::Connection;
 use uuid::Uuid;
@@ -11,7 +13,7 @@ use super::made;
 /// A `PendingItem` exists only where the capacity holds, so nothing here checks it again.
 pub struct SqlSaveItem<'tx>(pub &'tx Connection);
 
-impl SaveItem for SqlSaveItem<'_> {
+impl saveItem::Behavior for SqlSaveItem<'_> {
     fn apply<'run>(
         &self,
         run: &mut Run<'run>,
@@ -34,6 +36,6 @@ impl SaveItem for SqlSaveItem<'_> {
             )?;
         }
 
-        made(ItemAdded::new(run, item.productId(), item.quantity()))
+        made(declared::ItemAdded::new(run,item.productId(), item.quantity()))
     }
 }

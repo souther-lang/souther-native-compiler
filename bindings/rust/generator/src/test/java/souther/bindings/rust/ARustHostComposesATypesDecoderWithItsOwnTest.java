@@ -38,7 +38,7 @@ class ARustHostComposesATypesDecoderWithItsOwnTest {
             """;
 
     private static final String HOST = """
-            use shop_binding::ordering::{Email, Individual, Lines, Orderer, OrdererCase, Priced, Quantity, Voucher};
+            use shop_binding::ordering::data::declared::{Email, Individual, Lines, Orderer, Priced, Quantity, Voucher};
             use shop_binding::raoh::json::prelude::*;
             use shop_binding::raoh::{Decoder, Issues};
             use shop_binding::{Decoding, Library, Run};
@@ -81,7 +81,7 @@ class ARustHostComposesATypesDecoderWithItsOwnTest {
                                 r#"{"orderer":{"type":"Individual","email":"a@b","name":"Taro"}}"#)
                         });
                         let (orderer,) = read.unwrap().unwrap();
-                        if let OrdererCase::Individual(it) = orderer.case() {
+                        if let Orderer::Case::Individual(it) = Orderer::which(&orderer) {
                             println!("read: {} {}", it.email().value(), it.name());
                         }
                         println!("corporation: {}", checkout(run, r#"{"orderer":{"type":"Corporation","email":"x@y","companyName":"Acme"}}"#));

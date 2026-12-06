@@ -67,6 +67,7 @@ final class RustHost extends HostSuite {
         handsOverOnlyWhatItChecks(binding);
         exposesNoNativeWord(binding);
         reservesEveryRootName(binding);
+        holdsNoCodeBesideAModelsName(binding);
     }
 
     /**
@@ -243,9 +244,57 @@ final class RustHost extends HostSuite {
     private static final java.util.regex.Pattern ROOT_ITEM = java.util.regex.Pattern.compile(
             "(?m)^(?<pub>pub )?(?<kind>type|struct|enum|trait|union|mod) (?<name>\\w+)");
 
-    /** What the root of a generated crate takes from the runtime, one {@code pub use} of a list. */
+    /**
+     * What the root of a generated crate offers that is not a module of the model's: a
+     * {@code pub use} of a list, from the runtime and from the module that defines the library.
+     */
     private static final java.util.regex.Pattern ROOT_USE = java.util.regex.Pattern.compile(
-            "(?m)^pub use souther_binding_runtime::\\{(?<names>[^}]*)}");
+            "(?m)^pub use (?:::souther_binding_runtime|self::__library)::\\{(?<names>[^}]*)}");
+
+    /**
+     * What a scope holding a name of the model's is written of, line by line: a comment, an
+     * attribute, a module declared, a name offered from where it is defined, and the two modules
+     * the generated places are under. Nothing that does anything is among them, so no name a model
+     * chooses is read where generated code meant Rust's own or the runtime's.
+     */
+    private static final java.util.regex.Pattern NO_CODE = java.util.regex.Pattern.compile(
+            "|//.*|#!?\\[.*|\\)\\]|pub mod (r#)?\\w+;|mod __\\w+;|pub mod (behavior|data) \\{|\\}"
+                    + "|pub use (::souther_binding_runtime::\\{|self::__library::\\{.*\\};"
+                    + "|self::data::declared::(r#)?\\w+::Type as (r#)?\\w+;)|\\};");
+
+    /** What a reader of a published value is written of, beside its signature: a path called. */
+    private static final java.util.regex.Pattern READER = java.util.regex.Pattern.compile(
+            "|///.*|pub fn (r#)?\\w+<'run>\\(run: &mut crate::Run<'run>\\) -> .* \\{"
+                    + "|super::read::v\\d+\\(run\\)|\\}");
+
+    /**
+     * Refuses a generated crate with code in a scope that holds a name of the model's: the root,
+     * where the top modules are; a module of the model's, where its types and child modules are;
+     * and the module of its published values, where each reader may do no more than call a path.
+     */
+    private static void holdsNoCodeBesideAModelsName(Generated binding) throws IOException {
+        for (Path file : binding.files()) {
+            String name = file.getFileName().toString();
+            if (!name.equals("lib.rs") && !name.equals("mod.rs")) {
+                continue;
+            }
+            boolean values = false;
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+                if (line.equals("    pub mod values {")) {
+                    values = true;
+                } else if (values && line.equals("    }")) {
+                    values = false;
+                } else if (values && !READER.matcher(line.strip()).matches()) {
+                    throw new AssertionError(file + " does more than call a path beside the names of"
+                            + " the model's values: " + line);
+                }
+                if (!line.startsWith(" ") && !NO_CODE.matcher(line).matches()) {
+                    throw new AssertionError(file + " has code in a scope that holds a name of the"
+                            + " model's: " + line);
+                }
+            }
+        }
+    }
 
     /**
      * Refuses a name the root of a generated crate declares that {@link RustBindings#ROOT} does not
@@ -263,13 +312,17 @@ final class RustHost extends HostSuite {
             }
         }
         java.util.regex.Matcher uses = ROOT_USE.matcher(written);
-        if (!uses.find()) {
-            throw new AssertionError(lib + " takes nothing from the runtime in the form this reads");
-        }
-        for (String name : uses.group("names").split(",")) {
-            if (!name.isBlank()) {
-                declared.add(name.strip());
+        int offered = 0;
+        while (uses.find()) {
+            offered++;
+            for (String name : uses.group("names").split(",")) {
+                if (!name.isBlank()) {
+                    declared.add(name.strip());
+                }
             }
+        }
+        if (offered != 2) {
+            throw new AssertionError(lib + " offers what is its own in another form than this reads");
         }
         List<String> unreserved = declared.stream()
                 .filter(it -> !RustBindings.ROOT.contains(it)).toList();

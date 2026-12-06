@@ -25,7 +25,7 @@ let (user_id, orderer) = match request::checkout(run, &body)? {
 };
 // ...
 match behaviors.place_order.call(run, order_id, user_id, orderer)? {
-    Placed::OrderPlaced(placed) => response::created(Some(placed.order().encode())),
+    Placed::OrderPlaced(placed) => response::created(Some(Order::encode(&placed.order()))),
     Placed::EmptyCart(_) => response::unprocessable("empty_cart"),
     Placed::SaleEnded(_) => response::unprocessable("sale_ended"),
     Placed::ProductNotFound(_) => response::unprocessable("product_not_found"),
@@ -33,13 +33,14 @@ match behaviors.place_order.call(run, order_id, user_id, orderer)? {
 ```
 
 `src/db` holds the five behaviors the model leaves to a host (`loadProduct`, `loadCart`, `saveItem`,
-`priceCart`, `saveOrder`), each a struct implementing the trait the binding generates for it.
+`priceCart`, `saveOrder`), each a struct implementing the trait the binding generates for it
+(`behavior::loadCart::Behavior`).
 `src/app.rs` binds the three composed behaviors (`addItemToCart`, `placeOrder`, `issueQuote`) to
 those for each request, and runs the request.
 
 There is no entity, no DTO, no repository and no view model. The types a request is read into are
 the binding's, and what an order or a quotation is written back as is the model's own encoding of
-it, `encode()`, so there is no second description of an order to keep in step with the first.
+it, `Order::encode`, so there is no second description of an order to keep in step with the first.
 
 ## What Rust has already, and what the model adds
 
@@ -65,7 +66,7 @@ guard PendingItem { cart = c, item = CartItem { productId = productId, quantity 
 In Rust by hand, that is a constructor answering an error of its own, a decoder that calls the
 constructor and reports its error as an issue at the right path, and a `match` in the service
 mapping that error to `CartFull`: three places that have to agree on one rule, and a test for each.
-Here the binding's `PendingItem::new` refuses the value with an `invariant_violation` naming the
+Here the binding's `declared::PendingItem::new` refuses the value with an `invariant_violation` naming the
 clause, `withinCapacity`, its `decode` reports the same at the value's path, and the behavior answers `CartFull`, all from the two lines
 above.
 
@@ -89,7 +90,7 @@ what rustc says about it:
 | a value handed to another thread | E0277, cannot be sent between threads safely |
 | a run made `async`, to wait on something inside it | lifetime may not live long enough |
 | a transaction committed while an implementation reading through it can still be called | E0505, cannot move out of `transaction` because it is borrowed |
-| a behavior bound without one of the behaviors it depends on | E0061, argument #4 of type `&SaveItemImplementation<'_>` is missing |
+| a behavior bound without one of the behaviors it depends on | E0061, argument #4 of type `&…::behavior::saveItem::Implementation<'_>` is missing |
 | a route answering a response without saying whether what the request wrote is kept | E0308, expected `Outcome`, found `Response` |
 
 A `match` over a behavior's answer is checked in the same way. The answer is an enum of exactly the
@@ -105,10 +106,10 @@ synchronous. Each handler hands its work to `App::handle`, which runs it with
 transaction, with the three behaviors bound inside the transaction.
 
 ```rust
-let load_cart = LoadCartImplementation::new(library, SqlLoadCart(&transaction));
+let load_cart = loadCart::implement(library, SqlLoadCart(&transaction));
 // ...
 let behaviors = Behaviors {
-    add_item_to_cart: AddItemToCart::bind(library, &load_product, &load_cart, &save_item),
+    add_item_to_cart: addItemToCart::bind(library, &load_product, &load_cart, &save_item),
     // ...
 };
 library.run(|run| work(&behaviors, run, &transaction))
@@ -144,7 +145,7 @@ written so, as one step. Trimming a name is not a rule the model could state ins
 decides whether a value holds and never rewrites it, so a model asked to trim would keep
 `"  Taro  "` as it came.
 
-The model's decoders are the binding's: `Quantity::decoder(decoding)` reads a quantity as a raoh
+The model's decoders are the binding's: `declared::Quantity::decoder(decoding)` reads a quantity as a raoh
 decoder, and `decoding.of(..)` makes a constructor into one, each reading in the run that a
 `Decoding` lends the decoders of one request (`Decoding::read`), and each reporting what the model
 finds wrong at the path it is reached at. Where the boundary owns the value the model reads, an id,
@@ -156,14 +157,14 @@ say that a corporation has no company name. So each member is decoded on its own
 reads the value whichever of them was refused (`http::boundary::members`):
 
 ```rust
-field("userId", id(decoding, UserId::new)),
+field("userId", id(decoding, declared::UserId::new)),
 field("orderer", boundary::members(
     vec![
         ("email", text(string().trim().lowercase().email())),
         ("name", text(string().trim())),
         ("companyName", text(string().trim())),
     ],
-    Orderer::decoder(decoding),
+    declared::Orderer::decoder(decoding),
 )),
 ```
 
@@ -209,7 +210,10 @@ bin/build` builds the backend from the clone and runs it in place of an installe
 It writes the library into `build/native` and its binding into `build/rust`, as the crate `model`,
 which `Cargo.toml` depends on by path. The module is `com.example.cart.domain`, so its types are
 `model::com::example::cart::domain::*`, under the names the model spells them with
-(`item.productId()`). The runtime the binding calls is the crate `souther-binding-runtime`, which
+(`item.productId()`). What the binding generates for them is in two modules beside them, which no
+module or type of a model can be called: `behavior`, with a module for each behavior
+(`behavior::placeOrder::bind`), and `data`, where `data::declared` has a module for each type
+(`declared::UserId::new`, `declared::Order::encode`). The runtime the binding calls is the crate `souther-binding-runtime`, which
 `model` requires and Cargo fetches from crates.io.
 
 The rows of the five injected behaviors state what an implementation should answer and are owed by
@@ -243,10 +247,12 @@ for a screen's listing and needs none, so the handler reads the rows and writes 
 
 ## What reads differently in Rust
 
-An answer no declaration names, such as `Product | ProductNotFound`, is an enum named after its
-members in the manifest's order (`ProductOrProductNotFound`), which the routes import under a short
-name (`Placed`, `Quoted`). A behavior's answer is built by naming the variant:
-`ProductOrProductNotFound::ProductNotFound(...)`.
+An answer no declaration names, such as `Product | ProductNotFound`, is an enum with a variant for
+each member. The behavior answering it calls it `Result` in its own module
+(`behavior::loadProduct::Result`), which the routes import under a short name (`Placed`, `Quoted`).
+A behavior's answer is built by naming the variant: `loadProduct::Result::ProductNotFound(...)`.
+Which case a value of a declared sum is, is asked of the sum's module:
+`declared::Orderer::which(&orderer)` answers a `declared::Orderer::Case`.
 
 A constructor answers a `Construction`, the value or the issue it was refused with, inside a
 `Result` whose error is the run ending. An implementation treats a refused value as its own failure

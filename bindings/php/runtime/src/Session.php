@@ -39,7 +39,7 @@ final class Session
     private readonly int $order;
 
     /**
-     * @var array<string, Bound> what each behavior called through `Behaviors` is constructed as, by
+     * @var array<string, Bound> what each behavior called through its class's `call` is constructed as, by
      *      the binding it was called through and its declared name
      */
     private array $constructed = [];

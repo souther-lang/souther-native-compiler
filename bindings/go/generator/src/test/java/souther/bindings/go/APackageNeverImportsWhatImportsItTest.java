@@ -43,8 +43,9 @@ class APackageNeverImportsWhatImportsItTest {
             	"os"
 
             	"example.com/cycle"
-            	"example.com/cycle/a"
-            	"example.com/cycle/z"
+            	"example.com/cycle/a/behavior/either"
+            	"example.com/cycle/a/behavior/wrap"
+            	"example.com/cycle/z/behavior/numberOrText"
             )
 
             func made[T any](value T, err error) T {
@@ -58,20 +59,20 @@ class APackageNeverImportsWhatImportsItTest {
             	library := made(cycle.Load(os.Args[1]))
             	made(0, library.Run(func(r *cycle.Run) error {
             		for _, n := range []int64{1, 0} {
-            			switch it := made(z.NumberOrText(r, n)).(type) {
-            			case z.IntOrStringInt:
+            			switch it := made(numberOrText.Call(r, n)).(type) {
+            			case numberOrText.ResultInt:
             				fmt.Printf("z: int %d\\n", it.Value)
-            			case z.IntOrStringString:
+            			case numberOrText.ResultString:
             				fmt.Printf("z: text %s\\n", it.Value)
             			}
-            			switch it := made(a.Either(r, n)).(type) {
-            			case a.IntOrStringInt:
+            			switch it := made(either.Call(r, n)).(type) {
+            			case either.ResultInt:
             				fmt.Printf("a: int %d\\n", it.Value)
-            			case a.IntOrStringString:
+            			case either.ResultString:
             				fmt.Printf("a: text %s\\n", it.Value)
             			}
             		}
-            		fmt.Printf("wrapped: %d\\n", made(a.Wrap(r, 5)).N())
+            		fmt.Printf("wrapped: %d\\n", made(wrap.Call(r, 5)).N())
             		return nil
             	}))
             }

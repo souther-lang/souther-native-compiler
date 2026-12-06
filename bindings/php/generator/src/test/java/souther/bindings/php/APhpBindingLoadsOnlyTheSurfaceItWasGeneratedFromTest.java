@@ -59,8 +59,7 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
      * Each file holds the runtime to its own protocol, whatever was declared before it: a file
      * generated for another protocol, left under the same namespace, is refused though the
      * binding's own files were declared, and stays undeclared. The file here is the binding's own
-     * Behaviors as this generator writes it for protocol 16, which is what it writes but for the
-     * number.
+     * class of a behavior as this generator writes it, but for the number and the class's name.
      */
     @Test
     void aFileOfAnotherProtocolIsRefusedWhateverWasDeclaredBeforeIt(@TempDir Path into)
@@ -68,23 +67,24 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
         int other = PhpBindings.RUNTIME_PROTOCOL + 1;
         Path root = pair.cash().root();
         Files.writeString(into.resolve("Stale.php"), Files.readString(
-                        root.resolve("Pay").resolve("Behaviors.php"), StandardCharsets.UTF_8)
-                .replace("final class Behaviors", "final class Stale")
+                        root.resolve("Pay").resolve("Behavior").resolve("Chosen.php"),
+                        StandardCharsets.UTF_8)
+                .replace("final class Chosen", "final class Stale")
                 .replace("=== " + PhpBindings.RUNTIME_PROTOCOL + ")", "=== " + other + ")")
                 .replace("for version " + PhpBindings.RUNTIME_PROTOCOL + " ", "for version " + other + " "),
                 StandardCharsets.UTF_8);
         Path host = into.resolve("host.php");
         Files.writeString(host, "<?php\n" + pair.requires()
-                + "spl_autoload_register(fn (string $class) => $class === 'CashFirst\\\\Pay\\\\Stale'"
+                + "spl_autoload_register(fn (string $class) => $class === 'CashFirst\\\\Pay\\\\Behavior\\\\Stale'"
                 + " ? require '" + into.resolve("Stale.php") + "' : null);\n" + """
-                echo 'own: ', class_exists('CashFirst\\Pay\\Behaviors') ? 'declared' : 'refused', "\\n";
+                echo 'own: ', class_exists('CashFirst\\Pay\\Behavior\\Chosen') ? 'declared' : 'refused', "\\n";
                 foreach ([1, 2] as $reach) {
                     try {
-                        class_exists('CashFirst\\Pay\\Stale');
+                        class_exists('CashFirst\\Pay\\Behavior\\Stale');
                         echo "another protocol's: declared\\n";
                     } catch (\\LogicException $refused) {
                         echo "another protocol's: ",
-                            class_exists('CashFirst\\Pay\\Stale', false) ? 'declared' : 'refused', ', ',
+                            class_exists('CashFirst\\Pay\\Behavior\\Stale', false) ? 'declared' : 'refused', ', ',
                             $refused->getMessage(), "\\n";
                     }
                 }
@@ -284,7 +284,7 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
         Files.writeString(host, "<?php\nrequire '" + stub + "';\nrequire '"
                 + pair.cash().root().resolve("autoload.php") + "';\n" + """
                 $classes = ['CashFirst\\Binding', 'CashFirst\\Pay\\Payment',
-                    'CashFirst\\Pay\\Behaviors'];
+                    'CashFirst\\Pay\\Behavior\\Chosen'];
                 foreach ([...$classes, ...$classes] as $class) {
                     try {
                         class_exists($class);
@@ -302,7 +302,7 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
                 + PhpBindings.RUNTIME_PROTOCOL + " of what it calls of souther-lang/php-runtime,"
                 + " and the runtime installed is version 14\n";
         String each = "CashFirst\\Binding: " + refused + "CashFirst\\Pay\\Payment: " + refused
-                + "CashFirst\\Pay\\Behaviors: " + refused;
+                + "CashFirst\\Pay\\Behavior\\Chosen: " + refused;
         assertThat(Php.ran(List.of(host.toString()))).isEqualTo(each + each);
     }
 

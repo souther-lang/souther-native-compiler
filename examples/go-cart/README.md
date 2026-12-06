@@ -25,7 +25,7 @@ answer, err := b.PlaceOrder.Call(r, orderID, args.userID, args.orderer)
 // ...
 switch answer := answer.(type) {
 case domain.OrderPlaced:
-	return cart.Commit(cart.Created([]byte(answer.Order().Encode()))), nil
+	return cart.Commit(cart.Created([]byte(Order.Encode(answer.Order())))), nil
 case domain.EmptyCart:
 	return refused("empty_cart")
 // ...
@@ -39,7 +39,7 @@ each request, and runs the request in one run of the library and one transaction
 
 There is no entity, no DTO with struct tags, no repository and no validation package. The types a
 request is read into are the binding's, and what an order or a quotation is written back as is the
-model's own encoding of it, `Encode()`, so there is no second description of an order to keep in
+model's own encoding of it, `Order.Encode`, so there is no second description of an order to keep in
 step with the first.
 
 ## What Go would need, and what the model says instead
@@ -65,14 +65,14 @@ guard PendingItem { cart = c, item = CartItem { productId = productId, quantity 
     else | withinCapacity -> CartFull
 ```
 
-The binding's `NewPendingItem` refuses the value with an `invariant_violation` issue naming the
-clause, `withinCapacity`, its `DecodePendingItem` reports the same at the value's path, and the behavior answers `CartFull`. None
+The binding's `PendingItem.New` refuses the value with an `invariant_violation` issue naming the
+clause, `withinCapacity`, its `PendingItem.Decode` reports the same at the value's path, and the behavior answers `CartFull`. None
 of that is written in Go. `saveItem` is handed a `PendingItem`, and a `PendingItem` exists only
 where the capacity holds, so the SQL that saves it checks nothing again.
 
 The same goes for what a request may hold. A name that is not blank and at most 100 code points, a
 corporate number of thirteen digits, an orderer that is an individual or a corporation with the
-fields each has: those are types of the model, and `domain.DecodeOrderer` reports every one of them
+fields each has: those are types of the model, and `Orderer.Decode` reports every one of them
 in raoh's form, with its JSON Pointer, the code and the message key raoh-go uses for the same
 constraint. There is no struct tag, no `validate:"required,len=13"`, and nothing to translate from
 one validation library's errors into another's.
@@ -95,16 +95,16 @@ lowercased and shaped like one, a name is trimmed. Each of those is a raoh decod
 value in its form and refuses what cannot be written so, as one step. Trimming a name is not a rule
 the model could state instead: an invariant decides whether a value holds and never rewrites it.
 
-The binding offers each type's decoder as a raoh decoder, `domain.QuantityDecoder(r)`, and each
-constructor answers `(T, error)` with a refused value's issues as a `*raoh.Issues`, which is exactly
+The binding offers each type's decoder as a raoh decoder, `Quantity.Decoder(r)`, and each
+constructor, `UserId.New`, answers `(T, error)` with a refused value's issues as a `*raoh.Issues`, which is exactly
 what raoh's `AndThen` takes. So the model's steps compose with the boundary's as they stand, and a
 request is one decoder:
 
 ```go
 raoh.Object(raoh.Fields().
-	Field("userId", id(r, domain.NewUserId)).
-	Field("productId", id(r, domain.NewProductId)).
-	Field("quantity", domain.QuantityDecoder(r)),
+	Field("userId", id(r, UserId.New)).
+	Field("productId", id(r, ProductId.New)).
+	Field("quantity", Quantity.Decoder(r)),
 ).Map(func(u domain.UserId, p domain.ProductId, q domain.Quantity) addItemArgs {
 	return addItemArgs{u, p, q}
 })
@@ -126,7 +126,7 @@ Field("orderer", members([]member{
 	text("email", raoh.String().Trim().ToLower().Email()),
 	text("name", raoh.String().Trim()),
 	text("companyName", raoh.String().Trim()),
-}, domain.OrdererDecoder(r)))
+}, Orderer.Decoder(r)))
 ```
 
 What the model is handed of a member is what the boundary's decoder answered for it, and of a
@@ -157,7 +157,7 @@ productForm = encode.Object(
 	encode.Property("price", func(p productRow) int64 { return p.price }, encode.Int64()),
 )
 // ...
-product, err := domain.ProductDecoder(r).Decode(productForm.Encode(row))
+product, err := Product.Decoder(r).Decode(productForm.Encode(row))
 ```
 
 A row the model refuses is the implementation's own failure: it comes back out of the call that
@@ -174,12 +174,12 @@ run's. `App.Handle` opens one run and one SQLite transaction, and binds the thre
 it:
 
 ```go
-priceCart := domain.ImplementPriceCart(r, store.PriceCart{Tx: tx})
+pricing := priceCart.Implement(r, store.PriceCart{Tx: tx})
 b := Behaviors{
-	AddItemToCart: domain.BindAddItemToCart(r,
-		domain.ImplementLoadProduct(r, store.LoadProduct{Tx: tx}),
-		domain.ImplementLoadCart(r, store.LoadCart{Tx: tx}),
-		domain.ImplementSaveItem(r, store.SaveItem{Tx: tx})),
+	AddItemToCart: addItemToCart.Bind(r,
+		loadProduct.Implement(r, store.LoadProduct{Tx: tx}),
+		loadCart.Implement(r, store.LoadCart{Tx: tx}),
+		saveItem.Implement(r, store.SaveItem{Tx: tx})),
 	// ...
 }
 ```
@@ -257,8 +257,13 @@ place of an installed one.
 It writes the library into `build/native` and its binding into `build/go`, as the module
 `example.com/go-cart/model`, which `go.mod` replaces with that directory. The module is
 `com.example.cart.domain`, so its types are in the package
-`example.com/go-cart/model/com/example/cart/domain`, under the names the model spells them with, the
-first letter a capital (`item.ProductId()`). The runtime the binding calls is the module
+`example.com/go-cart/model/com/example/cart/domain`, under the names the model spells them with
+(`domain.Order`), and a field is read by a method of its name, the first letter a capital
+(`item.ProductId()`). What is made for a name of the model is a package under that one, named as the
+model spells the name, with the same names inside each: a behavior's is `behavior/placeOrder`
+(`placeOrder.Bind`, `placeOrder.Bound`, and for one a host implements `loadProduct.Behavior` and
+`loadProduct.Implement`), and a type's is `data/declared/Order` (`Order.New`, `Order.Decode`,
+`Order.Decoder`, `Order.Encode`). The runtime the binding calls is the module
 `github.com/souther-lang/souther-native-compiler/bindings/go/runtime`, which `go.mod` requires at the
 version the binding does and Go fetches from the module proxy.
 
@@ -296,16 +301,16 @@ handler reads the rows and writes them out with an encoder.
 
 ## What reads differently in Go
 
-An answer no declaration names, such as `Product | ProductNotFound`, is an interface named after its
-members in the manifest's order (`ProductOrProductNotFound`), and each member of it is the model's
-own type, `domain.Product` or `domain.ProductNotFound`. A route's `case` names the type the model
-answered, and an implementation answers one as it is: `loadProduct` returns the `ProductNotFound`
-it made. Go lets a package write a method only on its own types, so a member that is a primitive,
-such as `Int` in `Int | Free`, is held by a type of the union's instead (`FreeOrIntInt{Value: n}`);
-the cart has none.
+An answer no declaration names, such as `Product | ProductNotFound`, is an interface the behavior's
+package names `Result` (`loadProduct.Result`), and each member of it is the model's own type,
+`domain.Product` or `domain.ProductNotFound`. A route's `case` names the type the model answered,
+and an implementation answers one as it is: `loadProduct` returns the `ProductNotFound` it made. Go
+lets a package write a method only on its own types, so a member that is a primitive, such as `Int`
+in `Int | Free`, is held by a type of the union's instead (`quantityOf.ResultInt{Value: n}` for a
+behavior `quantityOf` answering it); the cart has none.
 
-A sum the model declares, `Orderer`, has `Case()`, answering the value as the type of its case,
-`domain.Individual` or `domain.Corporation`. `issueQuote` takes a `Corporation`, so the quote route
+A sum the model declares, `Orderer`, has `Orderer.Which(v)`, answering the value as the type of its
+case, `domain.Individual` or `domain.Corporation`. `issueQuote` takes a `Corporation`, so the quote route
 asks whether the orderer is one before it calls it, and refuses anything else.
 
 A `Date` is the runtime's `souther.Date`, held as its year, month and day. The quote route hands

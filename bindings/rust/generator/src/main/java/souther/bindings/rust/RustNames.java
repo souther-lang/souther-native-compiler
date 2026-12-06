@@ -2,10 +2,11 @@ package souther.bindings.rust;
 
 import souther.bindings.NotBindable;
 
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * What a Souther name is called in Rust, and every name Rust will not take refused.
@@ -90,9 +91,40 @@ final class RustNames {
         return name;
     }
 
-    /** {@code name} with its first letter capital, as a behavior's type is named. */
-    static String capitalized(String name) {
-        return name.isEmpty() ? name : Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    /**
+     * What a function this writes calls its own where a parameter's name is in scope, which a
+     * parameter of the model's is not called.
+     */
+    private static final Set<String> WORDS = Set.of("run", "library", "requirements", "reading",
+            "dispatch", "userdata", "answer", "requires", "bound");
+
+    /** What a function this writes numbers of its own where a parameter's name is in scope. */
+    private static final Pattern NUMBERED = Pattern.compile("(given|answer|handed)[0-9]+");
+
+    /**
+     * What each of {@code names}, parameters of the model's, is called in a function this writes.
+     * Rust calls no function by its parameters' names, so nothing is refused for one: a name is the
+     * model's where it can be, a keyword written raw, and otherwise the model's and a {@code _},
+     * where Rust takes the name for no parameter's, where the function's own code has a word of
+     * that spelling, and where a parameter before it is called so.
+     *
+     * @throws NotBindable where a name is one Rust takes for no identifier
+     */
+    static List<String> parameters(List<String> names, String what) {
+        Set<String> taken = new HashSet<>();
+        List<String> written = new ArrayList<>();
+        for (String name : names) {
+            if (!isIdentifier(name)) {
+                throw new NotBindable(what + " is named `" + name + "`, which Rust takes for no name");
+            }
+            String it = name;
+            while (UNRAWABLE.contains(it) || WORDS.contains(it) || NUMBERED.matcher(it).matches()
+                    || !taken.add(it)) {
+                it += "_";
+            }
+            written.add(KEYWORDS.contains(it) ? "r#" + it : it);
+        }
+        return written;
     }
 
     /**

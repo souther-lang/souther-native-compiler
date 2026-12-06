@@ -144,14 +144,28 @@ final class PhpNames {
 
     /**
      * The namespace a module's declarations stand in: the root the binding was generated under,
-     * then each part of the module's name with its first letter made capital.
+     * then each part of the module's name with its first letter made capital. A part may be a word
+     * PHP reserves, which PHP takes inside a namespace's name.
      */
     static String moduleNamespace(String root, String module) {
         StringBuilder namespace = new StringBuilder(root);
         for (String part : module.split("\\.", -1)) {
-            namespace.append('\\').append(typeName(capitalized(part), "module `" + module + "`"));
+            identifier(part, "module `" + module + "`");
+            namespace.append('\\').append(capitalized(part));
         }
         return namespace.toString();
+    }
+
+    /**
+     * What the class of what is generated for the behavior {@code name} is called: the name with
+     * its first letter made capital, which is the same class to PHP, and after a {@code _} where
+     * PHP reserves the word. No name of a model's begins with {@code _}, so the class is no other
+     * behavior's, and what it is called is decided by the behavior's own name.
+     */
+    static String place(String name) {
+        identifier(name, "behavior `" + name + "`");
+        String capital = capitalized(name);
+        return RESERVED.contains(asciiLower(capital)) ? "_" + capital : capital;
     }
 
     /**

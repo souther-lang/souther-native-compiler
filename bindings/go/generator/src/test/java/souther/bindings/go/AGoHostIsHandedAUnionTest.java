@@ -72,6 +72,19 @@ class AGoHostIsHandedAUnionTest {
 
             	"example.com/unions"
             	"example.com/unions/shop"
+            	"example.com/unions/shop/behavior/charge"
+            	"example.com/unions/shop/behavior/chargedFree"
+            	"example.com/unions/shop/behavior/chooseCharge"
+            	"example.com/unions/shop/behavior/chooseQuantity"
+            	"example.com/unions/shop/behavior/doubledQuantity"
+            	"example.com/unions/shop/behavior/flaggedOf"
+            	"example.com/unions/shop/behavior/labelOf"
+            	"example.com/unions/shop/behavior/quantityOf"
+            	"example.com/unions/shop/behavior/rated"
+            	"example.com/unions/shop/data/declared/Free"
+            	"example.com/unions/shop/data/declared/Money"
+            	"example.com/unions/shop/data/declared/Owed"
+            	"example.com/unions/shop/data/declared/Settled"
 
             	"github.com/raoh-project/raoh-go"
             )
@@ -86,19 +99,19 @@ class AGoHostIsHandedAUnionTest {
             // freeFromTwo chooses a charge as a host would: free from two paid, owed before.
             type freeFromTwo struct{}
 
-            func (freeFromTwo) Apply(r *unions.Run, paid int64) (shop.OwedOrSettled, error) {
+            func (freeFromTwo) Apply(r *unions.Run, paid int64) (chooseCharge.Result, error) {
             	if paid >= 2 {
-            		free, err := shop.NewFree(r)
+            		free, err := Free.New(r)
             		if err != nil {
             			return nil, err
             		}
-            		return shop.SettledFromFree(free), nil
+            		return Settled.FromFree(free), nil
             	}
-            	amount, err := shop.NewMoney(r, 1)
+            	amount, err := Money.New(r, 1)
             	if err != nil {
             		return nil, err
             	}
-            	owed, err := shop.NewOwed(r, amount, true)
+            	owed, err := Owed.New(r, amount, true)
             	if err != nil {
             		return nil, err
             	}
@@ -108,24 +121,24 @@ class AGoHostIsHandedAUnionTest {
             // halved chooses a quantity, and has nothing to say where there is none.
             type halved struct{}
 
-            func (halved) Apply(r *unions.Run, paid int64) (shop.FreeOrInt, error) {
+            func (halved) Apply(r *unions.Run, paid int64) (chooseQuantity.Result, error) {
             	if paid > 0 {
-            		return shop.FreeOrIntInt{Value: paid / 2}, nil
+            		return chooseQuantity.ResultInt{Value: paid / 2}, nil
             	}
             	return nil, errors.New("no run to make one in")
             }
 
-            func said(charge shop.OwedOrSettled) string {
-            	switch it := charge.(type) {
+            func said(charged charge.Result) string {
+            	switch it := charged.(type) {
             	case shop.Owed:
             		return fmt.Sprintf("owed %d", it.Amount().Value())
             	case shop.Settled:
-            		switch settled := it.Case().(type) {
+            		switch settled := Settled.Which(it).(type) {
             		case shop.Free:
             			return "free"
             		case shop.Paid:
             			return fmt.Sprintf("paid %d", settled.Amount().Value())
-            		case shop.SettledKept:
+            		case Settled.Kept:
             			return "a case the model keeps"
             		}
             	}
@@ -139,34 +152,34 @@ class AGoHostIsHandedAUnionTest {
             	}
             	err = library.Run(func(r *unions.Run) error {
             		for _, paid := range []int64{0, 1, 2} {
-            			fmt.Printf("charge %d: %s\\n", paid, said(made(shop.Charge(r, paid))))
+            			fmt.Printf("charge %d: %s\\n", paid, said(made(charge.Call(r, paid))))
             		}
             		for _, paid := range []int64{0, 3} {
             			quantity := "free"
-            			if it, ok := made(shop.QuantityOf(r, paid)).(shop.FreeOrIntInt); ok {
+            			if it, ok := made(quantityOf.Call(r, paid)).(quantityOf.ResultInt); ok {
             				quantity = fmt.Sprint(it.Value)
             			}
             			flagged := "free"
-            			if it, ok := made(shop.FlaggedOf(r, paid)).(shop.BoolOrFreeBool); ok {
+            			if it, ok := made(flaggedOf.Call(r, paid)).(flaggedOf.ResultBool); ok {
             				flagged = fmt.Sprint(it.Value)
             			}
             			label := "free"
-            			if it, ok := made(shop.LabelOf(r, paid)).(shop.FreeOrStringString); ok {
+            			if it, ok := made(labelOf.Call(r, paid)).(labelOf.ResultString); ok {
             				label = it.Value
             			}
             			fmt.Printf("%d: %s %s %s\\n", paid, quantity, flagged, label)
             		}
             		for _, amount := range []string{"0", "1.25"} {
-            			switch it := made(shop.Rated(r, raoh.MustDecimal(amount))).(type) {
-            			case shop.DecimalOrFreeDecimal:
+            			switch it := made(rated.Call(r, raoh.MustDecimal(amount))).(type) {
+            			case rated.ResultDecimal:
             				fmt.Printf("rated: %se-%d\\n", it.Value.Unscaled(), it.Value.Scale())
             			case shop.Free:
             				fmt.Printf("rated: free\\n")
             			}
             		}
-            		charged := shop.BindChargedFree(r, shop.ImplementChooseCharge(r, freeFromTwo{}))
+            		charged := chargedFree.Bind(r, chooseCharge.Implement(r, freeFromTwo{}))
             		fmt.Printf("charged free: %v %v\\n", made(charged.Call(r, 1)), made(charged.Call(r, 2)))
-            		doubled := shop.BindDoubledQuantity(r, shop.ImplementChooseQuantity(r, halved{}))
+            		doubled := doubledQuantity.Bind(r, chooseQuantity.Implement(r, halved{}))
             		fmt.Printf("doubled: %d\\n", made(doubled.Call(r, 9)))
             		_, err := doubled.Call(r, 0)
             		fmt.Printf("doubled free: %v\\n", err)

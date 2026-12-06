@@ -28,7 +28,7 @@ class ARustHostIsToldWhichClauseItsValueBreaksTest {
             """;
 
     private static final String HOST = """
-            use members_binding::members::{Line, MemberId, Title};
+            use members_binding::members::data::declared::{Line, MemberId, Title};
             use members_binding::{Construction, Library, Reading};
 
             fn compared<T, U>(what: &str, built: Construction<T>, read: Reading<U>) {
@@ -55,7 +55,7 @@ class ARustHostIsToldWhichClauseItsValueBreaksTest {
                         let read = Line::decode(run, r#"{"quantity":1,"price":-1}"#).unwrap();
                         compared("priced", built, read);
                         match MemberId::new(run, "M12345").unwrap() {
-                            Construction::Value(id) => println!("held: {}", id.encode()),
+                            Construction::Value(id) => println!("held: {}", MemberId::encode(&id)),
                             Construction::Rejected(issue) => panic!("M12345 refused: {issue:?}"),
                         }
                     })

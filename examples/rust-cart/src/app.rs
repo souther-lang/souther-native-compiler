@@ -10,9 +10,8 @@ use std::fmt::Display;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::response::Response;
-use model::com::example::cart::domain::{
-    AddItemToCart, IssueQuote, LoadCartImplementation, LoadProductImplementation, PlaceOrder,
-    PriceCartImplementation, SaveItemImplementation, SaveOrderImplementation,
+use model::com::example::cart::domain::behavior::{
+    addItemToCart, issueQuote, loadCart, loadProduct, placeOrder, priceCart, saveItem, saveOrder,
 };
 use model::{Failure, Library, Run};
 use rusqlite::Connection;
@@ -44,9 +43,9 @@ pub enum Outcome {
 
 /// The three behaviors the routes call, bound for one request.
 pub struct Behaviors<'a> {
-    pub add_item_to_cart: AddItemToCart<'a>,
-    pub place_order: PlaceOrder<'a>,
-    pub issue_quote: IssueQuote<'a>,
+    pub add_item_to_cart: addItemToCart::Bound<'a>,
+    pub place_order: placeOrder::Bound<'a>,
+    pub issue_quote: issueQuote::Bound<'a>,
 }
 
 impl App {
@@ -108,21 +107,20 @@ impl App {
         };
         let answered = {
             let library = &*self.library;
-            let load_product =
-                LoadProductImplementation::new(library, SqlLoadProduct(&transaction));
-            let load_cart = LoadCartImplementation::new(library, SqlLoadCart(&transaction));
-            let save_item = SaveItemImplementation::new(library, SqlSaveItem(&transaction));
-            let price_cart = PriceCartImplementation::new(library, SqlPriceCart(&transaction));
-            let save_order = SaveOrderImplementation::new(library, SqlSaveOrder(&transaction));
+            let load_product = loadProduct::implement(library, SqlLoadProduct(&transaction));
+            let load_cart = loadCart::implement(library, SqlLoadCart(&transaction));
+            let save_item = saveItem::implement(library, SqlSaveItem(&transaction));
+            let price_cart = priceCart::implement(library, SqlPriceCart(&transaction));
+            let save_order = saveOrder::implement(library, SqlSaveOrder(&transaction));
             let behaviors = Behaviors {
-                add_item_to_cart: AddItemToCart::bind(
+                add_item_to_cart: addItemToCart::bind(
                     library,
                     &load_product,
                     &load_cart,
                     &save_item,
                 ),
-                place_order: PlaceOrder::bind(library, &price_cart, &save_order),
-                issue_quote: IssueQuote::bind(library, &price_cart),
+                place_order: placeOrder::bind(library, &price_cart, &save_order),
+                issue_quote: issueQuote::bind(library, &price_cart),
             };
             library.run(|run| work(&behaviors, run, &transaction))
         };

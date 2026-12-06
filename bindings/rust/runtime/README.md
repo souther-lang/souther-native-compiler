@@ -44,7 +44,8 @@ a binding is generated from the manifest, for Rust and for the other hosts, is i
 
 A module of the model is a Rust module (`cart.lines` is `cart::lines`), and every name is the
 model's, a keyword written raw (`r#type`); the crate allows the lints that would ask for Rust's own
-case. Nothing is linked and no `build.rs` is written: `Library::load(path)` loads the library by
+case. What the binding generates for a module is in places of its own inside it, which
+[Where a binding puts what](#where-a-binding-puts-what) says. Nothing is linked and no `build.rs` is written: `Library::load(path)` loads the library by
 path and looks each function up through that handle, into a table of typed function pointers
 written from the manifest. Every Souther library exports the same runtime functions, so a link could
 not say which of two a call reaches, and each is reached through its own handle instead. Loading is
@@ -64,8 +65,9 @@ and what a reading came to, are one table held by this crate's tests to what the
 of each, so the ABI it calls is the one it says it calls. What the library exports, function by
 function, is in [`docs/host-abi.md`](../../../docs/host-abi.md).
 
-    use acme::cart::lines::{Line, total};
-    use acme::cart::money::Money;
+    use acme::cart::lines::behavior::total;
+    use acme::cart::lines::data::declared::Line;
+    use acme::cart::money::data::declared::Money;
     use acme::{Construction, Library};
 
     // SAFETY: the library the binding was generated from.
@@ -78,9 +80,45 @@ function, is in [`docs/host-abi.md`](../../../docs/host-abi.md).
                 Construction::Value(_) => "built".to_owned(),
                 Construction::Rejected(issue) => issue.code().to_owned(),
             };
-            format!("total {}, none {none}", total(run, line).unwrap())
+            format!("total {}, none {none}", total::call(run, line).unwrap())
         })
         .unwrap();
+
+## Where a binding puts what
+
+The model's names and the names the binding makes up are never in one scope, so a model calls its
+types, behaviors and fields what it likes, and what a host is offered for one declaration does not
+change with what else is declared. For module `shop` of the crate `acme`:
+
+| Place | Holds |
+|---|---|
+| `shop` | each declared type, by the model's name: `shop::Order<'run>`, whose methods are the readers of its fields |
+| `shop::behavior::<behavior>` | what is written for one behavior: `call`, `bind` and `Bound`, `Result`; for one a host implements, `Behavior`, `Implementation`, `implement`, `examples` |
+| `shop::data::declared::<Type>` | what is written for one declared type: `Type`, `new`, `decode`, `decoder`, `encode`; for a sum, `Case`, `which` |
+| `shop::data::shape` | the types no declaration names, each spelled from its structure |
+| `shop::data::values` | the values the module publishes, by the model's names |
+
+`behavior` and `data` are words of the language, which no module or type is called, so neither
+stands where a child module or a type of the model's would. A place is named as the model names
+what it is of (`shop::data::declared::Order`, `shop::behavior::lineOf`), and `shop::Order` is
+`shop::data::declared::Order::Type` under the model's name. The places are modules written inside
+the file of the model's module (`src/shop/mod.rs`), not directories; a directory is a module of the
+model's and nothing else.
+
+A field is read by a method of its own name taking `&self`. Rust finds a method that takes the value
+itself before one that takes a reference to it, so a field called `into` or `try_into` is not what
+`order.into()` calls, every value having those two: it is read as `shop::Order::into(&order)`.
+
+The root of the crate declares `Library`, `Run` and what else a host names of the runtime, beside
+the model's top modules. A top module called what the root declares is written after a `_`, which
+begins no name of a model's: the module `Run` is `acme::_Run`, in `src/_Run/`. A module of that name
+under another is written as it is called (`acme::shop::Run`).
+
+All the code the binding generates is in those places and in modules of the crate's own, and none
+is in a scope that holds a name of the model's. So a model may call a type `Result`, or
+a module `std`, and nothing generated reads it where Rust's own was meant. A parameter is called as
+the model calls it, except where the function's own code uses the word (`run`, `library`), where
+it has a `_` after it (`run_`).
 
 ## What the types check of a run
 
@@ -88,7 +126,7 @@ What the PHP runtime checks while a host runs, the Rust types check when it is b
 `library.run(|run| ...)` opens a root run whose lifetime is its closure's own, so no value made in it
 is answered out of it. A value is a handle of that lifetime (`Line<'run>`), neither `Send` nor
 `Sync`, and everything that makes something in the arena takes the run mutably: a constructor,
-`decode`, a behavior, a published value, calling a function value. A field's reader, `case` and
+`decode`, a behavior, a published value, calling a function value. A field's reader, `which` and
 `encode` take only the value, since what they answer the value already held. `run.scope(|inner| ...)`
 opens a run inside it and borrows it until that one ends, so nothing is made through the outer run
 meanwhile. The `Scope` a closure is handed says the run outside outlives it, so a value made outside
@@ -127,13 +165,15 @@ a run inside it is opened from it with `scope`.
 ## How a value is held
 
 A product, a newtype and a unit are each a `Copy` handle, whose native value is not public either,
-with a reader for each field. `new` takes the run and the fields and answers a `Construction` (the
+with a reader for each field (`line.price()`). The rest is the functions of the type's place,
+`shop::data::declared::Line`, which take the value where they are about one. `new` takes the run and the fields and answers a `Construction` (the
 value, or the Raoh issue where what is handed over does not hold what the type states, the one
 `decode` answers for the same value: `invalid_format` with its `pattern` for a clause that is a
 pattern, `invariant_violation` naming the `module`, the `type` and the `clause` for one no
 constraint states), and `decode` takes the run and the JSON text and answers a `Reading` (the value,
 or Raoh's issues, or `invalid_format` where the text is not JSON); each answers a `Failure` outside
-that where the call ended for another reason. `encode` writes the value in its external form, and
+that where the call ended for another reason. `encode` writes the value in its external form
+(`declared::Line::encode(&line)`), and
 `decoder` is `decode` as a raoh decoder of a `serde_json::Value`, which a host composes with its own
 the way a JVM host composes a type's `decoder()`. It reads in the run a `Decoding` lends the
 decoders of one decode (`Decoding::read`), which also makes a constructor into a decoder
@@ -141,9 +181,11 @@ decoders of one decode (`Decoding::read`), which also makes a constructor into a
 decoder answers issues or a value and nothing else, so a step that ends the run for a reason of its
 own answers no issue, and the failure is what `Decoding::read` comes to.
 
-A sum is a handle too, with `decode`, `decoder`, `encode` and `case`, which answers an enum of its
-cases, a case the model keeps being `Kept`, and `From` each of its cases and each narrower sum.
-Every case of a sum is a type the model declares.
+A sum is a handle too, with `decode`, `decoder`, `encode` and `which` in its place.
+`declared::Outcome::which(&outcome)` answers a `declared::Outcome::Case`, an enum of its cases, each
+variant called what the case's type is called. A case the model does not publish is `_Kept`, which
+no type is called, holding the value as the sum. The handle is `From` each of its cases and each
+narrower sum. Every case of a sum is a type the model declares.
 
 An `Int`, a `Bool` and a `String` are Rust's own. A `String` is handed over as its UTF-8 bytes,
 which is all the library asks of it, and the library puts it in NFC; one whose canonical form is
@@ -170,14 +212,22 @@ set of what it is handed, two members that are one being one, and a map of the e
 two under one key winning. What it hands back is in the order it holds them, which the language says
 nothing of; written in the external form (`encode`), a set's members and a map's keys are in
 ascending order, as [the coverage document](../../../docs/language-coverage.md) says. A union no
-declaration names is an enum with a variant for each member, named after them in the manifest's
-order (`FreeOrInt`), handed over by reference and handed back where the library says its case, as a
-behavior's answer. A union, like a function type, belongs to the module that says it: two modules
-that say one alike each have their own type, in their own module, and a name of its that another
-of the module already has refuses the binding, since what holds it is reached through that type
-alone.
+declaration names is an enum with a variant for each member, handed over by reference and handed
+back where the library says its case, as a behavior's answer. It is written in `data::shape` under
+a name spelled from its structure: `OneOf` and how many members it has, then each member, a
+declared type of the module as the length of its name and the name, a primitive as it is spelled,
+and a type of another module with `In`, how many parts the module's name has, and each part
+(`Int | Free` is `OneOf2_4Free_Int`). A behavior answering one also calls it `Result` in its own
+place (`shop::behavior::quantityOf::Result`), which is the name a host is meant to write. A union,
+like a function type, belongs to the module that says it: two modules that say one alike each have
+their own type, among their own shapes. No type of the model's is in `data::shape`, so a declared
+type called what one of these is called is written beside it. Two members of one union that would
+be one variant refuse the binding, since which member a value is has no other way to a host.
 
-A function value is a type of its own (`FnIntToInt`), made by the library or by `FnIntToInt::host`
+A function value is a type of its own in `data::shape`, spelled the same way from how many values
+it takes, what they are and what it answers (`(Int) -> Int` is `Fn1_Int_Int`, and a list, an
+optional, a tuple, a set and a map inside one are `List_Int`, `Option_Int`, `Tuple2_Int_Int`,
+`Set_Int` and `Map_String_Int`). It is made by the library or by `Fn1_Int_Int::host`
 of a `'static` Rust closure, which is handed the run and what the function takes and answers a
 `Result` of what it answers or a `HostError`; the library calls it through an entry the crate
 writes. What the library made is held where only the crate reaches it: the address says nothing of
@@ -189,11 +239,15 @@ again in that run is the value it was made into before.
 
 ## Behaviors and what a host implements
 
-A behavior that requires nothing is a function of its module. A behavior is also a type named after
-it: `bind` takes a reference to what stands for each behavior it requires, in order, so a missing one
-does not compile, and `call` calls it in the caller's run. A behavior a host implements is a trait
-with an `apply` typed as the model says, and `<Behavior>Implementation::new(&library,
-implementation)` makes one into what stands for it. The library calls `apply` in the run of the call
+What is written for a behavior is in a module of its name, `shop::behavior::quote`. A behavior that
+requires nothing is the function `call` of that module (`shop::behavior::settle::call(run, ..)`).
+One that requires others has `bind`, which takes the library and a reference to what stands for
+each behavior it requires, in order, so a missing one does not compile, and answers a `Bound`, whose
+`call` calls it in the caller's run. A behavior that requires nothing and that another requires has
+`bind(&library)` too, since a `Bound` is what stands for it. A behavior a host implements is the
+trait `Behavior` of its module, with an `apply` typed as the model says, and
+`shop::behavior::discountFor::implement(&library, implementation)` makes one into an
+`Implementation`, which stands for it. The library calls `apply` in the run of the call
 that reached it, lent that run rather than opening one, so what it answers is made where the
 caller's run holds it. A failure it answers comes back out of that call as `Failure::Host`, and a
 panic is caught before it reaches the library and raised again where the call returns. Where what
@@ -206,7 +260,7 @@ host cannot call, a field with no reader, a type this binding has no representat
 
 The rows of a behavior a host implements (`example priced | ...`) are what an implementation of it
 is held to, and the binding lists them and runs them one at a time, as the JVM's `BoundExamples`
-does. `PricedImplementation::examples()` is every row of `priced`, in the order they are written, as
+does. `held::behavior::priced::examples()` is every row of `priced`, in the order they are written, as
 `&'static [Row]`: where the row stands among them (`at`), what it names itself (`identity()`, a
 `RowIdentity::Named` with the name it was written with or a `RowIdentity::Unnamed` saying which row
 it is, from one, and `shown()` for a report), and what a host does with it (`kind()`). A row is
@@ -235,10 +289,10 @@ between rows owns the loop:
     fn every_price_the_rows_state_is_kept() {
         // SAFETY: the library the binding was generated from.
         let library = unsafe { Library::load(&path) }.unwrap();
-        let prices = PricedImplementation::new(&library, Shelf::over(&database));
+        let prices = priced::implement(&library, Shelf::over(&database));
         library
             .run(|run| {
-                for row in PricedImplementation::examples() {
+                for row in priced::examples() {
                     if row.kind() == RowKind::Asserted {
                         prices.evaluate(run, row).assert_kept(row);
                     }
