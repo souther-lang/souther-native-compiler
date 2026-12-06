@@ -160,14 +160,14 @@ final class PhpNames {
     /**
      * What the class of what is generated for the behavior {@code name} is called: the name with
      * its first letter made capital, which is the same class to PHP, and after a {@code _} where
-     * PHP reserves the word or Windows reads it as a device, which a class's file and directory
-     * are named. No name of a model's begins with {@code _}, so the class is no other behavior's,
-     * and what it is called is decided by the behavior's own name.
+     * PHP reserves the word or Windows keeps no file of it ({@code nul}), which a class's file
+     * and directory are named. No name of a model's begins with {@code _}, so the class is no
+     * other behavior's, and what it is called is decided by the behavior's own name.
      */
     static String place(String name) {
         identifier(name, "behavior `" + name + "`");
         String capital = capitalized(name);
-        return RESERVED.contains(asciiLower(capital)) || Output.namesADevice(capital)
+        return RESERVED.contains(asciiLower(capital)) || Output.namesNoWindowsFile(capital)
                 ? "_" + capital : capital;
     }
 

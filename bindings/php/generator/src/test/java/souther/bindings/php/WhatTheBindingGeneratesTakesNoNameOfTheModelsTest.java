@@ -35,7 +35,7 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
     private static final String NAMES = """
             module names exposing ( Behaviors, Injections, Kept, Implementation, Declared,
                                     StateCodec, Open, State, Line, lineOf, stateOf, call, bind,
-                                    implement, new, list, values, examples%s )
+                                    implement, new, list, values, examples, nul, viaPort%s )
 
             data Behaviors = Int
             data Injections = Int
@@ -85,6 +85,18 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
 
             behavior examples : (n: Int) -> Int
             let examples (n) = n + 60
+
+            behavior nul : (n: Int) -> Int
+            let nul (n) = n + 80
+
+            behavior lpt1 : (n: Int) -> Int
+
+            example lpt1
+                | "as it was handed" : (1) -> 1
+
+            behavior viaPort : (n: Int) -> Int
+                depends on lpt1
+            let viaPort (n, lpt1) = lpt1(n) + 1
             %s""";
 
     /**
@@ -125,6 +137,14 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
                 public function apply(int $n): int
                 {
                     return $n;
+                }
+            }
+
+            final class Porting extends Behavior\\_Lpt1\\Behavior
+            {
+                public function apply(int $n): int
+                {
+                    return $n * 10;
                 }
             }
 
@@ -170,6 +190,9 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
                     Listed\\Data\\Declared\\Bound::new(5)->getOrThrow()->value(), " ",
                     Listed\\Behavior\\Line::call(1), "\\n";
 
+                echo "devices: ", Behavior\\_Nul::call(1), " ",
+                    Behavior\\ViaPort::bind(new Porting())->call(2), "\\n";
+
                 $call = Behavior\\Call::bind(new Echoing());
                 echo "bound: ", $call::class, " ", $call->call(1), " ", $call(2), "\\n";
                 foreach (Behavior\\Bound\\Behavior::examples() as $key => [$row]) {
@@ -198,6 +221,7 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
                 state read: Acme\\Naming\\Names\\Kept
                 types: 21 31 41 51 61 5 4 5 6
                 a module called list: 7 8 9 4 5 71
+                devices: 81 21
                 bound: Acme\\Naming\\Names\\Behavior\\Call\\Bound 11 12
                 row: as it was handed, Souther\\Runtime\\RowKept
                 implemented: Acme\\Naming\\Names\\Behavior\\Bound\\Implementation 12

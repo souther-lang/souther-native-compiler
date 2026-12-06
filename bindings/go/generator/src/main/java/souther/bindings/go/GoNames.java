@@ -87,7 +87,7 @@ final class GoNames {
      */
     static boolean isPathPart(String part) {
         return !part.isEmpty() && !part.startsWith(".") && !part.endsWith(".")
-                && part.codePoints().allMatch(GoNames::inAPath) && !Output.namesADevice(part);
+                && part.codePoints().allMatch(GoNames::inAPath) && !Output.namesNoWindowsFile(part);
     }
 
     /**

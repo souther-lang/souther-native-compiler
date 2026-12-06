@@ -23,8 +23,9 @@ import java.util.Set;
  * are one where they are the same letters once case is folded ({@code toUpperCase} and then
  * {@code toLowerCase}, of no locale) and they are composed the one way (NFC). It is what keeps a
  * binding the same on a disk that tells case apart and on one that does not. For the same reason
- * no name is taken that Windows reads as a device ({@link #namesADevice}), wherever this runs. Any
- * other name a tool takes for no file is for the generator that knows its tools to ask.
+ * no name is taken that Windows keeps no file of as it is spelt ({@link #namesNoWindowsFile}),
+ * wherever this runs. Any other name a tool takes for no file is for the generator that knows its
+ * tools to ask.
  *
  * <p>Three questions are asked of every place, at each directory on the way to it and not of the
  * path as a whole. Whether the name is another's there by that rule: two spellings of one such
@@ -63,23 +64,42 @@ public final class Output {
     }
 
     /**
-     * What Windows reads as a device and not a file, in small letters, in any case and whatever
-     * follows the first dot.
+     * What Windows reads as a device and not a file, in capitals: the superscript digits of ISO
+     * 8859-1 among a port's numbers, as Microsoft's "Naming Files, Paths, and Namespaces" lists
+     * them.
      */
-    private static final Set<String> DEVICES = Set.of("con", "prn", "aux", "nul", "com1", "com2",
-            "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4",
-            "lpt5", "lpt6", "lpt7", "lpt8", "lpt9");
+    private static final Set<String> DEVICES = Set.of("CON", "PRN", "AUX", "NUL", "CONIN$",
+            "CONOUT$", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "COM\u00b9", "COM\u00b2", "COM\u00b3", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6",
+            "LPT7", "LPT8", "LPT9", "LPT\u00b9", "LPT\u00b2", "LPT\u00b3");
+
+    /** What Windows takes in no name of a file, beside the control characters. */
+    private static final String RESERVED = "\"*/:<>?\\|";
 
     private final Directory root = new Directory(null);
 
     /**
-     * Whether {@code name}, as a file's or a directory's, is one Windows reads as a device: what
-     * comes before its first dot is one of them, in any case. Never taken here; a generator that
-     * chooses a name itself asks this to choose another.
+     * Whether Windows keeps no file or directory of {@code name} as it is spelt: one ending in a
+     * dot or a space, which it takes off and so names another, but {@code .} and {@code ..}; one
+     * holding a control character, a quotation mark, a slash or a backslash, or one of
+     * {@code * : < > ? |}; and one that is a device's name before its first dot, spaces before the
+     * dot taken off, in any case ({@code nul .php}).
+     * Never taken here; a generator that chooses a name itself asks this to choose another.
+     *
+     * <p>As CPython's {@code ntpath} states it from the same page, which the tests hold this to.
      */
-    public static boolean namesADevice(String name) {
-        int dot = name.indexOf('.');
-        return DEVICES.contains((dot < 0 ? name : name.substring(0, dot)).toLowerCase(Locale.ROOT));
+    public static boolean namesNoWindowsFile(String name) {
+        if (name.endsWith(".") || name.endsWith(" ")) {
+            return !name.equals(".") && !name.equals("..");
+        }
+        if (name.chars().anyMatch(it -> it < 0x20 || RESERVED.indexOf(it) >= 0)) {
+            return true;
+        }
+        int end = name.indexOf('.') < 0 ? name.length() : name.indexOf('.');
+        while (end > 0 && name.charAt(end - 1) == ' ') {
+            end--;
+        }
+        return DEVICES.contains(name.substring(0, end).toUpperCase(Locale.ROOT));
     }
 
     /**
@@ -182,9 +202,10 @@ public final class Output {
     /** What is under {@code name} in {@code in}: what was there, or what is put there now. */
     private Entry take(Directory in, List<String> under, String name, String what,
                        @Nullable Directory directory, @Nullable Content content) {
-        if (namesADevice(name)) {
+        if (namesNoWindowsFile(name)) {
             throw new NotBindable(what + " would be written as " + shown(under, name)
-                    + ", which Windows reads as a device and not a file");
+                    + ", which Windows keeps no file of as it is spelt (a device's name, a"
+                    + " character it reserves, or a dot or a space at the end)");
         }
         Entry taken = new Entry(name, what, directory, content);
         Entry held = in.entries.putIfAbsent(folded(name), taken);

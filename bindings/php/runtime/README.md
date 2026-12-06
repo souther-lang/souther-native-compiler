@@ -221,9 +221,10 @@ named by the binding, after the model's names where PHP takes them and by place 
 Two methods are one where they differ in the case of ASCII letters, as PHP compares them. Two
 classes or namespaces are one where they differ in the case of any letter, since each is also a
 file or a directory, and the file systems macOS and Windows use by default do not tell those apart.
-For the same reason a type or a module called what Windows reads as a device (`CON`, `PRN`, `AUX`,
-`NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, in any case) is refused wherever the binding is
-generated: PSR-4 would put it in a file or a directory Windows cannot make.
+For the same reason a type or a module called what Windows reads as a device is refused wherever
+the binding is generated: PSR-4 would put it in a file or a directory Windows cannot make. The
+devices are `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1` to `COM9` and `LPT1` to
+`LPT9`, and `COM¹`, `COM²`, `COM³`, `LPT¹`, `LPT²`, `LPT³` with superscript digits, in any case.
 
 The binding's directory is replaced whole on every build. The command writes it beside where it goes
 and puts it there once every binding asked for has been written, so it is the binding of one
