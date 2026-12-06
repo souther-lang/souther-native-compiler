@@ -104,7 +104,8 @@ the value.
 
 Each behavior has a class under `Behavior`, named after it with its first letter made capital
 (`quote` is `Behavior\Quote`), and after an underscore where PHP reserves the word (`clone` is
-`Behavior\_Clone`, `list` is `Behavior\_List`). For a behavior the library defines, the static
+`Behavior\_Clone`, `list` is `Behavior\_List`) or Windows reads it as a device (`nul` is
+`Behavior\_Nul`). For a behavior the library defines, the static
 `call` calls it in the innermost run going, constructed from what the run was handed:
 
     use Acme\Shop\Cart\Lines\Behavior;
@@ -220,6 +221,9 @@ named by the binding, after the model's names where PHP takes them and by place 
 Two methods are one where they differ in the case of ASCII letters, as PHP compares them. Two
 classes or namespaces are one where they differ in the case of any letter, since each is also a
 file or a directory, and the file systems macOS and Windows use by default do not tell those apart.
+For the same reason a type or a module called what Windows reads as a device (`CON`, `PRN`, `AUX`,
+`NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, in any case) is refused wherever the binding is
+generated: PSR-4 would put it in a file or a directory Windows cannot make.
 
 The binding's directory is replaced whole on every build. The command writes it beside where it goes
 and puts it there once every binding asked for has been written, so it is the binding of one

@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * The files a binding is, each taken where it is to be written before any is written, so that no
@@ -21,9 +22,9 @@ import java.util.Objects;
  * <p>That rule is one this applies wherever it runs, and not what some file system does: two names
  * are one where they are the same letters once case is folded ({@code toUpperCase} and then
  * {@code toLowerCase}, of no locale) and they are composed the one way (NFC). It is what keeps a
- * binding the same on a disk that tells case apart and on one that does not. It says nothing of a
- * name a file system or a tool takes for no file at all, which is for the generator that knows
- * its tools to ask.
+ * binding the same on a disk that tells case apart and on one that does not. For the same reason
+ * no name is taken that Windows reads as a device ({@link #namesADevice}), wherever this runs. Any
+ * other name a tool takes for no file is for the generator that knows its tools to ask.
  *
  * <p>Three questions are asked of every place, at each directory on the way to it and not of the
  * path as a whole. Whether the name is another's there by that rule: two spellings of one such
@@ -61,7 +62,25 @@ public final class Output {
         void writeTo(Path file) throws IOException;
     }
 
+    /**
+     * What Windows reads as a device and not a file, in small letters, in any case and whatever
+     * follows the first dot.
+     */
+    private static final Set<String> DEVICES = Set.of("con", "prn", "aux", "nul", "com1", "com2",
+            "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4",
+            "lpt5", "lpt6", "lpt7", "lpt8", "lpt9");
+
     private final Directory root = new Directory(null);
+
+    /**
+     * Whether {@code name}, as a file's or a directory's, is one Windows reads as a device: what
+     * comes before its first dot is one of them, in any case. Never taken here; a generator that
+     * chooses a name itself asks this to choose another.
+     */
+    public static boolean namesADevice(String name) {
+        int dot = name.indexOf('.');
+        return DEVICES.contains((dot < 0 ? name : name.substring(0, dot)).toLowerCase(Locale.ROOT));
+    }
 
     /**
      * Takes each directory of {@code path}, one under the other, as one several things are written
@@ -163,6 +182,10 @@ public final class Output {
     /** What is under {@code name} in {@code in}: what was there, or what is put there now. */
     private Entry take(Directory in, List<String> under, String name, String what,
                        @Nullable Directory directory, @Nullable Content content) {
+        if (namesADevice(name)) {
+            throw new NotBindable(what + " would be written as " + shown(under, name)
+                    + ", which Windows reads as a device and not a file");
+        }
         Entry taken = new Entry(name, what, directory, content);
         Entry held = in.entries.putIfAbsent(folded(name), taken);
         if (held == null) {

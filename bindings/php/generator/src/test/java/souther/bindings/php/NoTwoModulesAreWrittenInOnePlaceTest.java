@@ -30,6 +30,15 @@ class NoTwoModulesAreWrittenInOnePlaceTest {
                 "`shop.Data.Declared`", "data of module `shop`");
     }
 
+    /**
+     * A module Windows reads as a device has no directory there, and so no namespace PSR-4 maps:
+     * refused, as a type so called is, wherever the binding is generated.
+     */
+    @Test
+    void aModuleCalledAsAWindowsDeviceIsRefused(@TempDir Path into) {
+        refused(into, TestLibrary.ofModules("shop.aux"), "`shop.aux`", "Shop/Aux", "device");
+    }
+
     /** Two modules PHP would write as one namespace, and every class of the two as one another's. */
     @Test
     void twoModulesThatAreOneNamespaceAreRefused(@TempDir Path into) {

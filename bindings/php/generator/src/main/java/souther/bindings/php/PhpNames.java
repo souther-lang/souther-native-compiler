@@ -1,6 +1,7 @@
 package souther.bindings.php;
 
 import souther.bindings.NotBindable;
+import souther.bindings.Output;
 
 import java.text.Normalizer;
 import java.util.ArrayList;
@@ -159,13 +160,15 @@ final class PhpNames {
     /**
      * What the class of what is generated for the behavior {@code name} is called: the name with
      * its first letter made capital, which is the same class to PHP, and after a {@code _} where
-     * PHP reserves the word. No name of a model's begins with {@code _}, so the class is no other
-     * behavior's, and what it is called is decided by the behavior's own name.
+     * PHP reserves the word or Windows reads it as a device, which a class's file and directory
+     * are named. No name of a model's begins with {@code _}, so the class is no other behavior's,
+     * and what it is called is decided by the behavior's own name.
      */
     static String place(String name) {
         identifier(name, "behavior `" + name + "`");
         String capital = capitalized(name);
-        return RESERVED.contains(asciiLower(capital)) ? "_" + capital : capital;
+        return RESERVED.contains(asciiLower(capital)) || Output.namesADevice(capital)
+                ? "_" + capital : capital;
     }
 
     /**

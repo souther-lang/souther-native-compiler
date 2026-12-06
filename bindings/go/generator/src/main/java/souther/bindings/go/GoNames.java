@@ -1,11 +1,11 @@
 package souther.bindings.go;
 
 import souther.bindings.NotBindable;
+import souther.bindings.Output;
 
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -75,14 +75,6 @@ final class GoNames {
     /** The directories Go reads as more than a package. */
     private static final Set<String> DIRECTORIES = Set.of("internal", "vendor", "testdata");
 
-    /**
-     * What Windows reads as a device and not a file, in small letters. Go takes none of them as a
-     * part of an import path, in whatever case and wherever it runs.
-     */
-    private static final Set<String> DEVICES = Set.of("con", "prn", "aux", "nul", "com1", "com2",
-            "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4",
-            "lpt5", "lpt6", "lpt7", "lpt8", "lpt9");
-
     /** Whether Go takes {@code letter} in a part of the import path of a module. */
     private static boolean inAPath(int letter) {
         return letter < 0x80 && (Character.isLetterOrDigit(letter) || "-._~".indexOf(letter) >= 0);
@@ -94,16 +86,8 @@ final class GoNames {
      * with one, and not a device's name before its first dot.
      */
     static boolean isPathPart(String part) {
-        if (part.isEmpty() || part.startsWith(".") || part.endsWith(".")
-                || !part.codePoints().allMatch(GoNames::inAPath)) {
-            return false;
-        }
-        int dot = part.indexOf('.');
-        return !DEVICES.contains(asciiLower(dot < 0 ? part : part.substring(0, dot)));
-    }
-
-    private static String asciiLower(String name) {
-        return name.toLowerCase(Locale.ROOT);
+        return !part.isEmpty() && !part.startsWith(".") && !part.endsWith(".")
+                && part.codePoints().allMatch(GoNames::inAPath) && !Output.namesADevice(part);
     }
 
     /**
