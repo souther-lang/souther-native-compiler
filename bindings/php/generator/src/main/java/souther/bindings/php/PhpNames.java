@@ -1,14 +1,13 @@
 package souther.bindings.php;
 
 import souther.bindings.NotBindable;
+import souther.bindings.Output;
 
-import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -159,13 +158,15 @@ final class PhpNames {
     /**
      * What the class of what is generated for the behavior {@code name} is called: the name with
      * its first letter made capital, which is the same class to PHP, and after a {@code _} where
-     * PHP reserves the word. No name of a model's begins with {@code _}, so the class is no other
-     * behavior's, and what it is called is decided by the behavior's own name.
+     * PHP reserves the word or Windows keeps no file of it ({@code nul}), which a class's file
+     * and directory are named. No name of a model's begins with {@code _}, so the class is no
+     * other behavior's, and what it is called is decided by the behavior's own name.
      */
     static String place(String name) {
         identifier(name, "behavior `" + name + "`");
         String capital = capitalized(name);
-        return RESERVED.contains(asciiLower(capital)) ? "_" + capital : capital;
+        return RESERVED.contains(asciiLower(capital)) || !Output.takesAsAName(capital)
+                ? "_" + capital : capital;
     }
 
     /**
@@ -196,17 +197,13 @@ final class PhpNames {
      */
     static final class Claimed {
 
-        /** What makes two names one, where each kind of name is looked up. */
+        /**
+         * What makes two names one, where each kind of name is looked up. That a class's name is a
+         * file's too is {@link Output}'s to ask, of every file a binding writes.
+         */
         private enum Sameness {
-            /**
-             * A class's or a namespace's name, which is a file's or a directory's too: one to PHP
-             * where they differ in the case of ASCII letters, and one to a file system that does
-             * not tell case apart (macOS's and Windows' by default) where they differ in the case
-             * of any letter, or in how an accented letter is composed.
-             */
-            FILE,
-            /** A method's: one to PHP where they differ in the case of ASCII letters, and no other. */
-            METHOD,
+            /** A class's, a namespace's or a method's: one to PHP where they differ in the case of ASCII letters. */
+            ASCII_CASE,
             /** A parameter's: PHP reads a variable's name as it is spelt. */
             SPELLING
         }
@@ -222,12 +219,12 @@ final class PhpNames {
 
         /** The classes of a namespace, or the namespaces under another. */
         static Claimed classes(String where) {
-            return new Claimed(where, Sameness.FILE);
+            return new Claimed(where, Sameness.ASCII_CASE);
         }
 
         /** The methods of a class. */
         static Claimed methods(String where) {
-            return new Claimed(where, Sameness.METHOD);
+            return new Claimed(where, Sameness.ASCII_CASE);
         }
 
         /** The parameters of one function. */
@@ -238,18 +235,15 @@ final class PhpNames {
         /** Claims {@code name} for {@code what}, answering the name. */
         String claim(String name, String what) {
             String key = switch (sameness) {
-                case FILE -> asAFile(name);
-                case METHOD -> asciiLower(name);
+                case ASCII_CASE -> asciiLower(name);
                 case SPELLING -> name;
             };
             String before = held.putIfAbsent(key, what);
             if (before != null) {
                 throw new NotBindable(before + " and " + what + " in " + where
                         + switch (sameness) {
-                            case FILE -> " are one name to PHP or to a file system that does not"
-                                    + " tell case apart, and each is a file of its own";
-                            case METHOD -> " are one name to PHP, which does not tell the case of"
-                                    + " ASCII letters apart there";
+                            case ASCII_CASE -> " are one name to PHP, which does not tell the case"
+                                    + " of ASCII letters apart there";
                             case SPELLING -> " are one name, which PHP takes for one parameter of"
                                     + " a function";
                         });
@@ -269,16 +263,6 @@ final class PhpNames {
             lowered.append(held >= 'A' && held <= 'Z' ? (char) (held + ('a' - 'A')) : held);
         }
         return lowered.toString();
-    }
-
-    /**
-     * {@code name} as a file system that does not tell case apart compares it: every letter's case
-     * folded, and composed the one way. The two such systems a binding is most often written to
-     * fold more than ASCII, so this does too.
-     */
-    static String asAFile(String name) {
-        return Normalizer.normalize(
-                name.toUpperCase(Locale.ROOT).toLowerCase(Locale.ROOT), Normalizer.Form.NFC);
     }
 
     /** {@code wanted}, or it with underscores after it until it is none of {@code taken}. */

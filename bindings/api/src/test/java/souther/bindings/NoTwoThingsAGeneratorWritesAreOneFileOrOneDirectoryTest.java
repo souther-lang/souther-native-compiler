@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,6 +31,28 @@ class NoTwoThingsAGeneratorWritesAreOneFileOrOneDirectoryTest {
                 .isInstanceOf(NotBindable.class).hasMessageContaining("shop/ORDER");
         assertThatThrownBy(() -> output.file(List.of("shop", "Order"), "x"))
                 .isInstanceOf(NotBindable.class).hasMessageContaining("shop/Order");
+    }
+
+    /**
+     * Two spellings macOS's file system keeps as one file are one name here: every code point with
+     * another spelling by case or by composition, as {@code one-file-on-macos.txt} says the disk
+     * answered ({@code scripts/names-on-disks.py} writes it again). Two it keeps apart may still be
+     * one here, as another disk keeps them (a dotless i and its capital I are one file to Windows).
+     */
+    @Test
+    void twoSpellingsADiskKeepsAsOneFileAreOneNameHere() {
+        List<String> missed = new ArrayList<>();
+        int oneFile = 0;
+        for (DiskTables.Line line : DiskTables.lines("one-file-on-macos.txt", "macOS")) {
+            if (line.holds()) {
+                oneFile++;
+                if (!Output.folded(line.names().get(0)).equals(Output.folded(line.names().get(1)))) {
+                    missed.add(line.written());
+                }
+            }
+        }
+        assertThat(oneFile).as("spellings the disk keeps as one file").isGreaterThan(10_000);
+        assertThat(missed).as("one file, and two names here").isEmpty();
     }
 
     @Test

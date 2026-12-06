@@ -494,12 +494,20 @@ class TheCommandFetchesWhatItNeedsOnFirstUseTest {
             Files.writeString(gone.resolve(NativeBundle.DRIVER), "left by a process that ended");
             Files.setLastModifiedTime(gone, longAgo);
             Path young = Files.createDirectories(into.resolve("cache/run/native-young"));
+            Path someoneElses = Files.createDirectories(into.resolve("cache/run/user"));
+            Files.setLastModifiedTime(someoneElses, longAgo);
+            Path elsewhere = Files.createDirectories(into.resolve("elsewhere"));
+            Files.setLastModifiedTime(elsewhere, longAgo);
+            Path linked = Files.createSymbolicLink(into.resolve("cache/run/native-linked"), elsewhere);
 
             unpacked(fetching);
 
             assertThat(inUse.resolve(NativeBundle.DRIVER)).as("in use, however old").exists();
             assertThat(gone).as("old, and no one holds it").doesNotExist();
             assertThat(young).as("too young to have been locked").exists();
+            assertThat(someoneElses).as("no directory a use unpacked into").exists();
+            assertThat(linked).as("a link, wherever it leads").exists();
+            assertThat(elsewhere).as("where a link leads").exists();
         }
     }
 

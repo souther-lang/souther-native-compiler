@@ -902,7 +902,7 @@ public final class GoBindings {
         List<String> readers = new ArrayList<>();
         for (Manifest.Field field : declaration.fields()) {
             String what = "field `" + it.key() + "." + field.name() + "`";
-            readers.add(methods.claim(GoNames.exported(field.name(), what), what));
+            readers.add(methods.claim(GoNames.reader(field.name(), what), what));
         }
         at.type(at.own(it), "// " + it.offered() + " is a value of `" + it.key() + "`, held where the"
                 + " library made it. Its zero value holds none.", it.name());

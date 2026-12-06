@@ -3,8 +3,15 @@ package souther.bindings.go;
 import org.junit.jupiter.api.Test;
 import souther.bindings.NotBindable;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -23,6 +30,44 @@ class TheNamesGoTakesAndRefusesTest {
             assertThatThrownBy(() -> GoNames.importPath(refused)).as(refused)
                     .isInstanceOf(NotBindable.class);
         }
+    }
+
+    /**
+     * Which paths are a module's, which words are Go's and which names Go declares are held to what
+     * Go answers: {@code go-names.txt} is what {@code module.CheckPath}, {@code go/token} and
+     * {@code go/types} said ({@code bindings/go/generator/go-names} writes it again), for every part a binding's
+     * path could have, every printable ASCII character in a part and every ending a major version
+     * can have. A path is refused where Go refuses it, and only there.
+     */
+    @Test
+    void whatGoTakesIsAnsweredAsGoAnswersIt() throws IOException {
+        List<String> lines;
+        try (InputStream in = Objects.requireNonNull(
+                getClass().getResourceAsStream("go-names.txt"), "go-names.txt")) {
+            lines = new String(in.readAllBytes(), StandardCharsets.US_ASCII).lines().toList();
+        }
+        assertThat(lines.getFirst()).as("which Go wrote the table").startsWith("# go");
+        Set<String> keywords = new HashSet<>();
+        Set<String> universe = new HashSet<>();
+        List<String> missed = new ArrayList<>();
+        List<String> needless = new ArrayList<>();
+        for (String line : lines.subList(1, lines.size())) {
+            String[] said = line.split(" ");
+            switch (said[0]) {
+                case "keyword" -> keywords.add(said[1]);
+                case "universe" -> universe.add(said[1]);
+                default -> {
+                    boolean goTakes = said[1].equals("1");
+                    if (GoNames.takesAsAModulePath(said[2]) != goTakes) {
+                        (goTakes ? needless : missed).add(said[2]);
+                    }
+                }
+            }
+        }
+        assertThat(GoNames.keywords()).isEqualTo(keywords);
+        assertThat(GoNames.universe()).isEqualTo(universe);
+        assertThat(missed).as("paths Go refuses, taken").isEmpty();
+        assertThat(needless).as("paths Go takes, refused").isEmpty();
     }
 
     /**
@@ -50,6 +95,8 @@ class TheNamesGoTakesAndRefusesTest {
         assertThat(GoNames.packageName("example.com/a-b")).isEqualTo("a_b");
         assertThat(GoNames.packageName("example.com/a.b")).isEqualTo("a_b");
         assertThat(GoNames.packageName("example.com/acme/v2")).isEqualTo("acme");
+        assertThat(GoNames.packageName("gopkg.in/yaml.v3")).isEqualTo("yaml");
+        assertThat(GoNames.packageName("example.com/v1")).isEqualTo("v1");
     }
 
     /**

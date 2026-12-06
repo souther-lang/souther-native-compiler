@@ -532,6 +532,8 @@ method static Manifest.Way.values() -> Manifest.Way[]
 method static Manifest.Word.valueOf(java.lang.String) -> Manifest.Word
 method static Manifest.Word.values() -> Manifest.Word[]
 method static Manifest.of(java.util.Map<java.lang.String, java.lang.Integer>, java.util.Map<java.lang.String, java.lang.Integer>, java.util.List<Manifest.CaseCrossing>, java.util.List<Manifest.Module>) -> Manifest
+method static Output.folded(java.lang.String) -> java.lang.String
+method static Output.takesAsAName(java.lang.String) -> boolean
 method static Structure.counted(java.lang.String) -> java.lang.String
 method static Structure.of(java.lang.String, Manifest.Type) -> java.lang.String
 method static SurfaceFingerprint.of(byte[], byte[]) -> SurfaceFingerprint

@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * The files a binding is, each taken where it is to be written before any is written, so that no
@@ -21,9 +22,11 @@ import java.util.Objects;
  * <p>That rule is one this applies wherever it runs, and not what some file system does: two names
  * are one where they are the same letters once case is folded ({@code toUpperCase} and then
  * {@code toLowerCase}, of no locale) and they are composed the one way (NFC). It is what keeps a
- * binding the same on a disk that tells case apart and on one that does not. It says nothing of a
- * name a file system or a tool takes for no file at all, which is for the generator that knows
- * its tools to ask.
+ * binding the same on a disk that tells case apart and on one that does not. For the same reason
+ * a name is taken only where it is an entry of its own in its directory on every disk, and one
+ * Windows keeps a file of as it is spelt ({@link #takesAsAName}), wherever this runs. So what is
+ * written is under the directory it is written into, and no two things taken here are one file
+ * there. Any other name a tool takes for no file is for the generator that knows its tools to ask.
  *
  * <p>Three questions are asked of every place, at each directory on the way to it and not of the
  * path as a whole. Whether the name is another's there by that rule: two spellings of one such
@@ -61,7 +64,68 @@ public final class Output {
         void writeTo(Path file) throws IOException;
     }
 
+    /**
+     * What Windows reads as a device and not a file, in capitals: the superscript digits of ISO
+     * 8859-1 among a port's numbers, as Microsoft's "Naming Files, Paths, and Namespaces" lists
+     * them.
+     */
+    private static final Set<String> DEVICES = Set.of("CON", "PRN", "AUX", "NUL", "CONIN$",
+            "CONOUT$", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "COM\u00b9", "COM\u00b2", "COM\u00b3", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6",
+            "LPT7", "LPT8", "LPT9", "LPT\u00b9", "LPT\u00b2", "LPT\u00b3");
+
+    /** What Windows takes in no name of a file, beside the control characters. */
+    private static final String RESERVED = "\"*/:<>?\\|";
+
     private final Directory root = new Directory(null);
+
+    /**
+     * Whether {@code name} is taken for a file or a directory here: one that is an entry of its own
+     * in a directory and that Windows keeps a file of as it is spelt. Not taken are the empty name,
+     * {@code .} and {@code ..}, which name the directory or the one above it; one Windows may have
+     * given another file as its short name, a {@code ~} and digits ending what comes before the
+     * first dot ({@code ORDERS~1.PHP}), as Go refuses in an import path; a device's name before
+     * the first dot, spaces before the dot taken off, in any case ({@code CON}, {@code nul .php},
+     * {@code CONIN$}, a port with its number in superscript); one holding a character Windows reserves; and one ending in a
+     * dot or a space. A generator that chooses a name itself asks this to choose another.
+     */
+    public static boolean takesAsAName(String name) {
+        return !name.isEmpty() && !name.equals(".") && !name.equals("..") && !mayBeAShortName(name)
+                && !namesNoWindowsFile(name);
+    }
+
+    private static boolean mayBeAShortName(String name) {
+        int dot = name.indexOf('.');
+        String stem = dot < 0 ? name : name.substring(0, dot);
+        int tilde = stem.lastIndexOf('~');
+        return tilde >= 0 && tilde < stem.length() - 1
+                && stem.substring(tilde + 1).chars().allMatch(it -> it >= '0' && it <= '9');
+    }
+
+    /**
+     * Whether Windows keeps no file or directory of {@code name} as it is spelt: one ending in a
+     * dot or a space, which it takes off and so names another, but {@code .} and {@code ..}; one
+     * holding a control character, a quotation mark, a slash or a backslash, or one of
+     * {@code * : < > ? |}; and one that is a device's name before its first dot, spaces before the
+     * dot taken off, in any case ({@code nul .php}).
+     *
+     * <p>As CPython's {@code ntpath} states it from the same page, which the tests hold
+     * {@link #takesAsAName} to: {@code .} and {@code ..} are no names Windows reserves, and are
+     * refused there for what they are in a path.
+     */
+    private static boolean namesNoWindowsFile(String name) {
+        if (name.endsWith(".") || name.endsWith(" ")) {
+            return !name.equals(".") && !name.equals("..");
+        }
+        if (name.chars().anyMatch(it -> it < 0x20 || RESERVED.indexOf(it) >= 0)) {
+            return true;
+        }
+        int end = name.indexOf('.') < 0 ? name.length() : name.indexOf('.');
+        while (end > 0 && name.charAt(end - 1) == ' ') {
+            end--;
+        }
+        return DEVICES.contains(name.substring(0, end).toUpperCase(Locale.ROOT));
+    }
 
     /**
      * Takes each directory of {@code path}, one under the other, as one several things are written
@@ -163,6 +227,14 @@ public final class Output {
     /** What is under {@code name} in {@code in}: what was there, or what is put there now. */
     private Entry take(Directory in, List<String> under, String name, String what,
                        @Nullable Directory directory, @Nullable Content content) {
+        if (!takesAsAName(name)) {
+            throw new NotBindable(what + " would be written as " + shown(under, name) + ", "
+                    + (namesNoWindowsFile(name) ? "which Windows keeps no file of as it is spelt (a"
+                            + " device's name, a character it reserves, or a dot or a space at the"
+                            + " end)"
+                            : "which is no entry of its own in a directory (empty, `.`, `..`, or a"
+                            + " short name Windows may have given another file)"));
+        }
         Entry taken = new Entry(name, what, directory, content);
         Entry held = in.entries.putIfAbsent(folded(name), taken);
         if (held == null) {
@@ -185,11 +257,21 @@ public final class Output {
     }
 
     /**
-     * {@code name} as names are compared here: every letter's case folded, and composed the one
-     * way.
+     * {@code name} as names of files are compared wherever one is written: two names are one file
+     * on some disk where they fold to the same text. Every letter's case is folded, capitals and
+     * then small letters, of no locale, until that changes nothing (the capital sharp s is the
+     * small one, which is {@code ss}), and what is left is composed the one way (NFC). The tests hold this to the
+     * names macOS's file system keeps as one file.
      */
-    private static String folded(String name) {
-        return Normalizer.normalize(
-                name.toUpperCase(Locale.ROOT).toLowerCase(Locale.ROOT), Normalizer.Form.NFC);
+    public static String folded(String name) {
+        String at = name;
+        while (true) {
+            String next = Normalizer.normalize(
+                    at.toUpperCase(Locale.ROOT).toLowerCase(Locale.ROOT), Normalizer.Form.NFC);
+            if (next.equals(at)) {
+                return at;
+            }
+            at = next;
+        }
     }
 }

@@ -20,8 +20,10 @@ A module of the model is a package of its own under that path (`cart.lines` is
 `example.com/acme/cart/lines`), holding the model's types by the model's names. What the binding
 generates for the module is in packages under it, each of the one thing it is generated for, as
 [Where a binding puts what](#where-a-binding-puts-what) says. The directory is one Go module, with a
-`go.mod` requiring this runtime and Raoh, and what is written is what `gofmt` writes. The import path has a `.` in its first part, as Go asks
-of a module that another module requires.
+`go.mod` requiring this runtime and Raoh, and what is written is what `gofmt` writes. The import
+path is refused where Go would refuse it as the path of a module another module requires (its
+first part has a `.` and no capital, and a major version is said only from `/v2` on), and the
+package is named by its last part before the major version (`example.com/acme/v2` is `acme`).
 
 A host requires the binding by path, with a `replace` to where it was written, and runs `go mod
 tidy` once, since the binding carries no `go.sum`:
@@ -332,9 +334,12 @@ behavior is another type.
 ## Names
 
 A type, a field's method and a published value are the model's name with its first letter a
-capital, which is what Go exports. A name whose first letter has no capital (a letter of a script
-without case) is refused, and two of the model's names that come to one in a package are refused
-with both named. No name the binding makes up is among them. A parameter or a field is named as the
+capital, which is what Go exports. A field's method that Go's own packages would call on any value
+is written with an underscore after it, as protoc-gen-go writes one: the field `string` is read by
+`String_()`, `error` by `Error_()` and `goString` by `GoString_()`, so that no value is a
+`fmt.Stringer`, an `error` or a `fmt.GoStringer` because of what its fields are called. A name
+whose first letter has no capital (a letter of a script without case) is refused, and two of the
+model's names that come to one in a package are refused with both named. A parameter or a field is named as the
 model names it, with an underscore after it where the name means something in Go already (a word
 of the language, an identifier Go declares, what a signature calls the run and a receiver, what a
 file calls an import); a caller reads a function by its types and not by these names. What a

@@ -131,6 +131,11 @@ class TheCommandLineBuildsALibraryAndItsBindingTest {
                 "out/php", "--binding-option", "namespace=N", "m.sou");
         refused("the library inside the binding", "--library", "php/out", "--binding", "php",
                 "php", "--binding-option", "namespace=N", "m.sou");
+        refused("the binding as the library on a disk that does not tell case apart",
+                "--library", "out/lib", "--binding", "php", "out/LIB",
+                "--binding-option", "namespace=N", "m.sou");
+        refused("the binding inside the library in another case", "--library", "out",
+                "--binding", "php", "OUT/php", "--binding-option", "namespace=N", "m.sou");
         refused("--binding rust without a library", "-o", "a.o", "--binding", "rust", "rust",
                 "--binding-option", "crate=c", "m.sou");
         refused("the Rust binding inside the library", "--library", "out", "--binding", "rust",
