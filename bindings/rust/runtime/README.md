@@ -101,9 +101,11 @@ change with what else is declared. For module `shop` of the crate `acme`:
 `behavior` and `data` are words of the language, which no module or type is called, so neither
 stands where a child module or a type of the model's would. A place is named as the model names
 what it is of (`shop::data::declared::Order`, `shop::behavior::lineOf`), and `shop::Order` is
-`shop::data::declared::Order::Type` under the model's name. The places are modules written inside
-the file of the model's module (`src/shop/mod.rs`), not directories; a directory is a module of the
-model's and nothing else.
+`shop::data::declared::Order::Type` under the model's name. Every module, the model's and the
+places in it, is written in `src/lib.rs` where its parent is, and none is a file or a directory. So
+no name of a model's is one a file system or Cargo reads: modules apart in case alone (`shop` and
+`Shop`) are two modules on any file system, and one called `lib`, `mod`, `bin` or `main` is a module
+like any other.
 
 A field is read by a method of its own name taking `&self`. Rust finds a method that takes the value
 itself before one that takes a reference to it, so a field called `into` or `try_into` is not what
@@ -111,7 +113,7 @@ itself before one that takes a reference to it, so a field called `into` or `try
 
 The root of the crate declares `Library`, `Run` and what else a host names of the runtime, beside
 the model's top modules. A top module called what the root declares is written after a `_`, which
-begins no name of a model's: the module `Run` is `acme::_Run`, in `src/_Run/`. A module of that name
+begins no name of a model's: the module `Run` is `acme::_Run`. A module of that name
 under another is written as it is called (`acme::shop::Run`).
 
 All the code the binding generates is in those places and in modules of the crate's own, and none

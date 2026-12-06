@@ -56,8 +56,8 @@ class TheNamesGoTakesAndRefusesTest {
     void aModuleIsADirectoryOfEachPartAndOneGoOrTheToolsReadAsMoreIsWrittenBeforeAHyphen() {
         assertThat(GoNames.modulePath("cart.lines")).containsExactly("cart", "lines");
         assertThat(GoNames.modulePath("internal.x")).containsExactly("internal-", "x");
-        assertThat(GoNames.modulePath("x.vendor.testdata.main.type"))
-                .containsExactly("x", "vendor-", "testdata-", "main-", "type-");
+        assertThat(GoNames.modulePath("x.vendor.testdata.main.init.type"))
+                .containsExactly("x", "vendor-", "testdata-", "main-", "init-", "type-");
         assertThat(GoNames.packageIn("internal-")).isEqualTo("internal_");
         assertThat(GoNames.packageIn("cart")).isEqualTo("cart");
         for (String refused : List.of("_x.y", "x._y", "x.1y", "x.é")) {

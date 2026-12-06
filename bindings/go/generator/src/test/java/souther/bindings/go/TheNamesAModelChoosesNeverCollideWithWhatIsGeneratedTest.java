@@ -46,9 +46,11 @@ class TheNamesAModelChoosesNeverCollideWithWhatIsGeneratedTest {
             behavior pickIt : (count0: List<Int>, answer: Int, err: Int, run: Int, hosted: Int,
                                userdata: Int, handed0: Int, input0: Int) -> Int
 
+            behavior fn : (n: Int) -> Int
+
             behavior useIt : (n: Int) -> Int
-                depends on pickIt
-            let useIt (n, pickIt) = pickIt([n], n, n, n, n, n, n, n)
+                depends on pickIt, fn
+            let useIt (n, pickIt, fn) = pickIt([n], n, n, n, n, n, n, n) + fn(n)
             """;
 
     private static final String HOST = """
@@ -59,6 +61,7 @@ class TheNamesAModelChoosesNeverCollideWithWhatIsGeneratedTest {
             	"os"
 
             	"example.com/hygiene"
+            	"example.com/hygiene/names/behavior/fn"
             	"example.com/hygiene/names/behavior/pickIt"
             	"example.com/hygiene/names/behavior/probe"
             	"example.com/hygiene/names/behavior/useIt"
@@ -87,6 +90,12 @@ class TheNamesAModelChoosesNeverCollideWithWhatIsGeneratedTest {
             	return total, nil
             }
 
+            type nothing struct{}
+
+            func (nothing) Apply(r *hygiene.Run, n int64) (int64, error) {
+            	return 0, nil
+            }
+
             func main() {
             	library := made(hygiene.Load(os.Args[1]))
             	made(0, library.Run(func(r *hygiene.Run) error {
@@ -96,7 +105,8 @@ class TheNamesAModelChoosesNeverCollideWithWhatIsGeneratedTest {
             			1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, "t", 12))
             		fmt.Printf("box: %d %d %d\\n", len(box.Count0()), len(box.Column1()), box.At0())
             		fmt.Printf("wrapped: %d\\n", made(wrap.Call(r, 5)).N())
-            		fmt.Printf("hosted: %d\\n", made(useIt.Bind(r, pickIt.Implement(r, sum{})).Call(r, 3)))
+            		fmt.Printf("hosted: %d\\n", made(useIt.Bind(r, pickIt.Implement(r, sum{}),
+            			fn.Implement(r, nothing{})).Call(r, 3)))
             		return nil
             	}))
             }

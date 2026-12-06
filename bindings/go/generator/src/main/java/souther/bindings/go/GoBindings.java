@@ -1862,21 +1862,26 @@ public final class GoBindings {
         String lib = imports.lib();
         String souther = imports.souther();
         String unsafe = imports.unsafe();
-        // A requirement is named after the behavior it is where no other is of that name, and
-        // after its place otherwise. Its name, the run's and what the function writes of its own are
-        // one scope: the names of the requirements are claimed first, and the rest yield.
+        // A requirement is named after the behavior it is where no other is of that name and Go
+        // takes the name, and after its place otherwise. Its name, the run's and what the function
+        // writes of its own are one scope: the names that are the model's are taken first, and
+        // whatever is written here yields to them.
         Map<String, Long> counted = requires.stream().collect(java.util.stream.Collectors.groupingBy(
                 Manifest.Required::name, java.util.stream.Collectors.counting()));
-        Names scope = new Names(List.of());
+        List<@Nullable String> modelNames = new ArrayList<>();
+        for (Manifest.Required each : requires) {
+            String local = GoNames.local(each.name(), "requirement `" + each.name() + "`");
+            modelNames.add(counted.get(each.name()) == 1 && local.equals(each.name()) ? local : null);
+        }
+        Names scope = new Names(modelNames.stream().filter(Objects::nonNull).toList());
         scope.fixed(GoNames.RUN);
         List<String> parameters = new ArrayList<>(List.of(GoNames.RUN + " *" + lib + ".Run"));
         List<Taken> bound = new ArrayList<>(List.of(RUN));
         List<String> capabilities = new ArrayList<>();
         for (int place = 0; place < requires.size(); place++) {
             Manifest.Required each = requires.get(place);
-            String preferred = counted.get(each.name()) == 1 ? GoNames.local(each.name(),
-                    "requirement `" + each.name() + "`") : "dependency" + place;
-            String name = scope.fixed(preferred.endsWith("_") ? "dependency" + place : preferred);
+            String modelName = modelNames.get(place);
+            String name = modelName != null ? modelName : scope.fixed("dependency" + place);
             parameters.add(name + " " + behaviorTypes.get(each.key()).requirement(imports));
             bound.add(new Taken(name, behaviorTypes.get(each.key())::requirement));
             capabilities.add(behaviorTypes.get(each.key()).cap(imports, name));

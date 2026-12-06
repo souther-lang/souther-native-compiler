@@ -5,7 +5,7 @@ error[E0061]: this function takes 4 arguments but 3 arguments were supplied
    |                ^^^^^^^^^^^^^^^^^^^------------------------------------- argument #4 of type `&model::com::example::cart::domain::behavior::saveItem::Implementation<'_>` is missing
    |
 note: function defined here
-  --> build/rust/src/com/example/cart/domain/mod.rs
+  --> build/rust/src/lib.rs
    |
    | ...   pub fn bind<'a>(library: &'a crate::Library, loadProduct: &'a crate::com::example::cart::domain::behavior::loadProduct::Imple...
    |              ^^^^

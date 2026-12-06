@@ -9,7 +9,6 @@ import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Generated;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -154,10 +153,6 @@ class ABehaviorIsWrittenInAPlaceOfItsOwnWhateverATypeIsCalledTest {
     }
 
     private static String written(Generated generated) throws IOException {
-        StringBuilder written = new StringBuilder();
-        for (Path file : generated.files()) {
-            written.append(Files.readString(file));
-        }
-        return written.toString();
+        return String.join("", RustHost.modules(generated).values());
     }
 }

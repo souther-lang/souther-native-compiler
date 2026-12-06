@@ -12,7 +12,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import souther.nativecode.Repository;
 
 /**
@@ -258,7 +260,7 @@ final class RustHost extends HostSuite {
      * chooses is read where generated code meant Rust's own or the runtime's.
      */
     private static final java.util.regex.Pattern NO_CODE = java.util.regex.Pattern.compile(
-            "|//.*|#!?\\[.*|\\)\\]|pub mod (r#)?\\w+;|mod __\\w+;|pub mod (behavior|data) \\{|\\}"
+            "|//.*|#!?\\[.*|\\)\\]|mod __\\w+;|pub mod (behavior|data) \\{|\\}"
                     + "|pub use (::souther_binding_runtime::\\{|self::__library::\\{.*\\};"
                     + "|self::data::declared::(r#)?\\w+::Type as (r#)?\\w+;)|\\};");
 
@@ -273,13 +275,10 @@ final class RustHost extends HostSuite {
      * and the module of its published values, where each reader may do no more than call a path.
      */
     private static void holdsNoCodeBesideAModelsName(Generated binding) throws IOException {
-        for (Path file : binding.files()) {
-            String name = file.getFileName().toString();
-            if (!name.equals("lib.rs") && !name.equals("mod.rs")) {
-                continue;
-            }
+        for (Map.Entry<List<String>, String> module : modules(binding).entrySet()) {
+            String file = "module `" + String.join("::", module.getKey()) + "`";
             boolean values = false;
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+            for (String line : module.getValue().lines().toList()) {
                 if (line.equals("    pub mod values {")) {
                     values = true;
                 } else if (values && line.equals("    }")) {
@@ -294,6 +293,46 @@ final class RustHost extends HostSuite {
                 }
             }
         }
+    }
+
+    /** Where a module of the model's begins: {@code behavior} and {@code data} are places. */
+    private static final java.util.regex.Pattern MODULE = java.util.regex.Pattern.compile(
+            "pub mod (?!(?:behavior|data) )(?<name>\\S+) \\{");
+
+    /**
+     * What each module of the model holds in a generated crate, by its path, the root's under the
+     * empty one: the lines of its own scope and of the places in it, as far left as its own scope
+     * is, without the modules under it.
+     */
+    static Map<List<String>, String> modules(Generated binding) throws IOException {
+        Map<List<String>, StringBuilder> texts = new LinkedHashMap<>();
+        List<String> at = new ArrayList<>();
+        texts.put(List.of(), new StringBuilder());
+        boolean place = false;
+        for (String line : Files.readAllLines(binding.root().resolve("src").resolve("lib.rs"),
+                StandardCharsets.UTF_8)) {
+            String margin = "    ".repeat(at.size());
+            String own = line.startsWith(margin) ? line.substring(margin.length()) : line;
+            java.util.regex.Matcher begins = MODULE.matcher(own);
+            if (!place && begins.matches()) {
+                at.add(begins.group("name"));
+                texts.put(List.copyOf(at), new StringBuilder());
+                continue;
+            }
+            if (!place && !at.isEmpty() && line.equals("    ".repeat(at.size() - 1) + "}")) {
+                at.removeLast();
+                continue;
+            }
+            if (own.matches("pub mod (behavior|data) \\{")) {
+                place = true;
+            } else if (place && own.equals("}")) {
+                place = false;
+            }
+            texts.get(at).append(own).append('\n');
+        }
+        Map<List<String>, String> modules = new LinkedHashMap<>();
+        texts.forEach((path, text) -> modules.put(path, text.toString()));
+        return modules;
     }
 
     /**

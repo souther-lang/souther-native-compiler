@@ -14,7 +14,6 @@ import souther.nativecode.ManifestReader;
 import souther.nativecode.NativeCompiler;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,8 +47,8 @@ class ATypeWrittenForAFunctionTypeIsNamedWhereSomethingWrittenHoldsItTest {
         BindingInput input = with(with(functions, "m", declaring("Fn1_Int_Int")), "m",
                 declaring("Fn1_Int_Int_Host"));
 
-        String written = Files.readString(RustHost.generated(input, into, "m-binding").root()
-                .resolve("src/m/mod.rs"));
+        String written = RustHost.modules(RustHost.generated(input, into, "m-binding"))
+                .get(List.of("m"));
 
         assertThat(written)
                 .contains("pub use self::data::declared::Fn1_Int_Int::Type as Fn1_Int_Int;",
@@ -90,18 +89,18 @@ class ATypeWrittenForAFunctionTypeIsNamedWhereSomethingWrittenHoldsItTest {
                 called("n", modules.getFirst())));
 
         Generated generated = RustHost.generated(two, into.resolve("two"), "m-binding");
-        assertThat(Files.readString(generated.root().resolve("src/m/mod.rs")))
+        assertThat(RustHost.modules(generated).get(List.of("m")))
                 .containsOnlyOnce("pub struct Fn1_Int_Int<'run>(");
-        assertThat(Files.readString(generated.root().resolve("src/n/mod.rs")))
+        assertThat(RustHost.modules(generated).get(List.of("n")))
                 .containsOnlyOnce("pub struct Fn1_Int_Int<'run>(")
                 .contains("crate::n::data::shape::Fn1_Int_Int<'x>")
                 .doesNotContain("crate::m::data::shape::Fn1_Int_Int");
 
         Generated unreadInOne = RustHost.generated(with(two, "m", unread()), into.resolve("unread"),
                 "m-binding");
-        assertThat(Files.readString(unreadInOne.root().resolve("src/m/mod.rs")))
+        assertThat(RustHost.modules(unreadInOne).get(List.of("m")))
                 .doesNotContain("Fn1_Int_Int");
-        assertThat(Files.readString(unreadInOne.root().resolve("src/n/mod.rs")))
+        assertThat(RustHost.modules(unreadInOne).get(List.of("n")))
                 .containsOnlyOnce("pub struct Fn1_Int_Int<'run>(");
     }
 
@@ -135,10 +134,6 @@ class ATypeWrittenForAFunctionTypeIsNamedWhereSomethingWrittenHoldsItTest {
     }
 
     private static String written(Generated generated) throws IOException {
-        StringBuilder written = new StringBuilder();
-        for (Path file : generated.files()) {
-            written.append(Files.readString(file));
-        }
-        return written.toString();
+        return String.join("", RustHost.modules(generated).values());
     }
 }

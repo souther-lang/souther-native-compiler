@@ -15,10 +15,10 @@ note: required because it appears within the type `souther_binding_runtime::run:
    | pub struct Held<'run, L> {
    |            ^^^^
 note: required because it appears within the type `model::com::example::cart::domain::UserId<'_>`
-  --> build/rust/src/com/example/cart/domain/mod.rs
+  --> build/rust/src/lib.rs
    |
-   |             pub struct Type<'run> {
-   |                        ^^^^
+   | ...                   pub struct Type<'run> {
+   |                                  ^^^^
 note: required because it's used within this closure
   --> tests/ui/a_value_sent_to_another_thread.rs:11:31
    |

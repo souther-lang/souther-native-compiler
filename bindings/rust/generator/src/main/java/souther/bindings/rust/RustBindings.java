@@ -200,10 +200,6 @@ public final class RustBindings {
         String what = path.isEmpty() ? "the crate's root" : "module `" + String.join("::", path) + "`";
         module = new RustModule(what);
         tree.put(path, module);
-        // A module is a directory, whether the model declares it or only a module under it.
-        List<String> directory = new ArrayList<>(List.of("src"));
-        path.forEach(it -> directory.add(RustNames.fileName(it)));
-        output.shared(directory, what);
         if (!path.isEmpty()) {
             List<String> parent = path.subList(0, path.size() - 1);
             RustModule above = moduleAt(parent);
@@ -216,6 +212,7 @@ public final class RustBindings {
     }
 
     private void write() throws IOException {
+        output.shared(List.of("src"), "the crate's sources");
         moduleAt(List.of());
         for (Manifest.Module module : manifest.modules()) {
             List<String> path = path(module.name());
@@ -233,11 +230,6 @@ public final class RustBindings {
         }
         library();
         ffi();
-        for (Map.Entry<List<String>, RustModule> it : tree.entrySet()) {
-            if (!it.getKey().isEmpty()) {
-                moduleFile(it.getKey(), it.getValue());
-            }
-        }
         cargo();
     }
 
@@ -597,7 +589,7 @@ public final class RustBindings {
             }
             List<String> rooms = rooms(callArm, "                ", answered.words());
             rooms.forEach(room -> given.add("&mut " + room));
-            callArm.append("                run.call(|| unsafe { (library.symbols.")
+            callArm.append("                run.call(|| unsafe { (library.__symbols.")
                     .append(symbol(Objects.requireNonNull(crossing.call()))).append(")(")
                     .append(String.join(", ", given)).append(") })?;\n")
                     .append("                Ok(").append(answered.of(rooms)).append(")\n")
@@ -622,7 +614,7 @@ public final class RustBindings {
                                 // SAFETY: the function is the library's making a value of this shape,
                                 // and the entry below is of the type it calls, reading the dispatch.
                                 Ok(unsafe {
-                                    run.host_function(library.symbols.%s, %s as *const std::ffi::c_void, key, hosted)
+                                    run.host_function(library.__symbols.%s, %s as *const std::ffi::c_void, key, hosted)
                                 })
                             }
                     """.formatted(dispatch, making.implement(), function));
@@ -941,12 +933,12 @@ public final class RustBindings {
         List<String> handed = given(body, "    ", names, takes);
         body.append("    let mut reading: rt::Word = std::ptr::null();\n");
         handed.add("&mut reading");
-        body.append("    run.call(|| unsafe { (library.symbols.").append(function)
+        body.append("    run.call(|| unsafe { (library.__symbols.").append(function)
                 .append(")(").append(String.join(", ", handed)).append(") })?;\n");
         body.append("    // SAFETY: the library answered the reading, and the value it built, in"
                 + " this run.\n");
         body.append("    Ok(crate::Construction::of(unsafe {\n");
-        body.append("        library.words.reading(reading, |value| {\n");
+        body.append("        library.__words.reading(reading, |value| {\n");
         body.append("            ").append(it.type())
                 .append("::__held(library, value.as_ptr().cast_const())\n");
         body.append("        })\n");
@@ -983,11 +975,11 @@ public final class RustBindings {
                     let length = i64::try_from(json.len()).expect("text's length is a 64-bit count");
                     let mut reading: rt::Word = std::ptr::null();
                     run.call(|| unsafe {
-                        (library.symbols.%s)(json.as_ptr(), length, &mut reading)
+                        (library.__symbols.%s)(json.as_ptr(), length, &mut reading)
                     })?;
                     // SAFETY: the library answered the reading, and the value it read, in this run.
                     Ok(unsafe {
-                        library.words.reading(reading, |value| {
+                        library.__words.reading(reading, |value| {
                             %s::__held(library, value.as_ptr().cast_const())
                         })
                     })
@@ -1016,7 +1008,7 @@ public final class RustBindings {
                     let (library, value) = value.held.own();
                     // SAFETY: the value is its library's and good for its run, and the text is
                     // read before anything else is made.
-                    unsafe { library.words.text((library.symbols.%s)(value)) }
+                    unsafe { library.__words.text((library.__symbols.%s)(value)) }
                 }
                 """.formatted(it.key(), it.type(), symbol(encode)));
     }
@@ -1039,7 +1031,7 @@ public final class RustBindings {
         rooms.forEach(room -> handed.add("&mut " + room));
         body.append("        // SAFETY: the value is its library's and good for `'run`, and so is what it"
                 + " holds.\n");
-        body.append("        unsafe { (library.symbols.").append(symbol(read.function())).append(")(")
+        body.append("        unsafe { (library.__symbols.").append(symbol(read.function())).append(")(")
                 .append(String.join(", ", handed)).append(") };\n");
         body.append("        ").append(crossing.of(rooms)).append("\n");
         at.items.append("""
@@ -1074,7 +1066,7 @@ public final class RustBindings {
                         let sum = *value;
                         let (library, value) = sum.held.own();
                         // SAFETY: the value is its library's and good for its run.
-                        match unsafe { (library.symbols.%s)(value) } {
+                        match unsafe { (library.__symbols.%s)(value) } {
                     %s        _ => unreachable!("the library answered a case `%s` does not have"),
                         }
                     }
@@ -1168,7 +1160,7 @@ public final class RustBindings {
      */
     private static String carried(String read, Crossing.Whole whole) {
         // Read as the case the library said the value is, which it answers it is.
-        String word = "{ let mut held = unsafe { std::mem::zeroed() }; if unsafe { (library.symbols."
+        String word = "{ let mut held = unsafe { std::mem::zeroed() }; if unsafe { (library.__symbols."
                 + read + ")(value, &mut held) } == 0 { unreachable!(\"the library read a value as a"
                 + " case it said it is not\") } held }";
         String made = whole.of(List.of("held"));
@@ -1282,7 +1274,7 @@ public final class RustBindings {
         handed.addAll(given(body, inner, names, takes));
         List<String> rooms = rooms(body, inner, answers.words());
         rooms.forEach(room -> handed.add("&mut " + room));
-        body.append(inner).append("run.call(|| unsafe { (library.symbols.").append(symbol(function))
+        body.append(inner).append("run.call(|| unsafe { (library.__symbols.").append(symbol(function))
                 .append(")(").append(String.join(", ", handed)).append(") })?;\n");
         body.append(inner).append("Ok(").append(answers.of(rooms)).append(")\n");
         return "\n" + indent + "/// " + doc + "\n" + indent + declared + "("
@@ -1500,7 +1492,7 @@ public final class RustBindings {
                     let implemented = unsafe {
                         rt::Implemented::new(
                             rt::Loaded::runtime(library),
-                            library.symbols.%s,
+                            library.__symbols.%s,
                             entry as *const std::ffi::c_void,
                             dispatch,
                         )
@@ -1588,12 +1580,12 @@ public final class RustBindings {
                                         let mut answer: rt::Word = std::ptr::null();
                                         // SAFETY: the function is the row's, handed what it takes.
                                         let called = run.call(|| unsafe {
-                                            (library.symbols.%s)(capabilities, &mut kept, &mut answer)
+                                            (library.__symbols.%s)(capabilities, &mut kept, &mut answer)
                                         });
                                         // SAFETY: read only where the call answered and wrote the
                                         // answer, a string of this run.
                                         crate::RowOutcome::asserted(called, kept, answer, |answer| unsafe {
-                                            library.words.text(answer)
+                                            library.__words.text(answer)
                                         })
                                     }
                         """.formatted(example.at(),
@@ -1603,12 +1595,12 @@ public final class RustBindings {
                                         let mut answer: rt::Word = std::ptr::null();
                                         // SAFETY: the function is the row's, handed what it takes.
                                         let called = run.call(|| unsafe {
-                                            (library.symbols.%s)(capabilities, &mut answer)
+                                            (library.__symbols.%s)(capabilities, &mut answer)
                                         });
                                         // SAFETY: read only where the call answered and wrote the
                                         // answer, a string of this run.
                                         crate::RowOutcome::owed(called, answer, |answer| unsafe {
-                                            library.words.text(answer)
+                                            library.__words.text(answer)
                                         })
                                     }
                         """.formatted(example.at(), symbol(run)));
@@ -1690,7 +1682,7 @@ public final class RustBindings {
             }
         }
         String bind = construction == null || construction.bind() == null ? "None"
-                : "Some(library.symbols." + symbol(construction.bind()) + ")";
+                : "Some(library.__symbols." + symbol(construction.bind()) + ")";
         List<String> requirementNames = RustNames.parameters(requires.stream()
                 .map(Manifest.Required::name).toList(), "what " + what + " requires");
         List<String> requirementParameters = new ArrayList<>();
@@ -1742,7 +1734,12 @@ public final class RustBindings {
     // ---------------------------------------------------------------------------------------------
     // The crate.
 
-    /** Everything written in the crate's modules, which what the crate root holds is asked of. */
+    /**
+     * Everything written in the crate's modules, which what the crate root holds is asked of. What
+     * is asked is whether the code reads a field of the library, and the fields begin with
+     * {@code __}, which begins no name of a model's: so a name of the model's written there, in
+     * code or in a comment, is never read as one.
+     */
     private String modulesWritten() {
         return tree.values().stream().flatMap(it -> it.places().stream()).map(it -> it.items)
                 .collect(Collectors.joining());
@@ -1753,11 +1750,7 @@ public final class RustBindings {
      * own, and the module that defines the library, which holds no name of the model's.
      */
     private void library() throws IOException {
-        RustModule root = tree.get(List.of());
-        StringBuilder modules = new StringBuilder();
-        for (String child : root.children) {
-            modules.append("pub mod ").append(child).append(";\n");
-        }
+        String modules = modulesUnder(List.of());
         file(List.of("src", "lib.rs"), header() + """
                 //! The Rust binding of a Souther library built by souther-native-compiler: a module for
                 //! each module of the model, and `Library`, which loads the library and opens a run
@@ -1791,7 +1784,7 @@ public final class RustBindings {
         // The runtime's own functions for text, a Decimal, a temporal and a reading are loaded
         // where something reads them, and a binding whose values hold none of them has no field
         // nothing reads.
-        boolean words = modulesWritten().contains("library.words.");
+        boolean words = modulesWritten().contains("library.__words.");
         String rust = header() + """
                 //! The library the binding was generated for, and a run of it.
 
@@ -1816,7 +1809,7 @@ public final class RustBindings {
                 %s
                 /// The library this binding was generated for, loaded from a path.
                 pub struct Library {
-                    pub(crate) symbols: crate::__ffi::Symbols,
+                    pub(crate) __symbols: crate::__ffi::Symbols,
                 %s    runtime: souther_binding_runtime::Runtime,
                     // Dropped last, unloading the library once nothing above can be called.
                     _native: souther_binding_runtime::NativeLibrary,
@@ -1843,7 +1836,7 @@ public final class RustBindings {
                             let native = souther_binding_runtime::NativeLibrary::load(path, &SURFACE)?;
                             let runtime = native.runtime(STATUSES)?;
                 %s                let symbols = crate::__ffi::Symbols::load(&native)?;
-                            Ok(Library { symbols, %sruntime, _native: native })
+                            Ok(Library { __symbols: symbols, %sruntime, _native: native })
                         }
                     }
 
@@ -1872,10 +1865,10 @@ public final class RustBindings {
                 words ? "/// What the library numbers the outcomes a reading comes to.\n"
                         + "const OUTCOMES: &[(&str, i32)] = &[" + numbers(manifest.outcomes()) + "];\n"
                         : "",
-                words ? "    pub(crate) words: souther_binding_runtime::Words,\n" : "",
+                words ? "    pub(crate) __words: souther_binding_runtime::Words,\n" : "",
                 words ? "                let words = souther_binding_runtime::Words::load(&native,"
                         + " OUTCOMES)?;\n" : "",
-                words ? "words, " : "");
+                words ? "__words: words, " : "");
         file(List.of("src", "__library.rs"), rust);
     }
 
@@ -1905,7 +1898,7 @@ public final class RustBindings {
      * @throws IllegalStateException where the crate calls through a field no function was asked for
      */
     private void ffi() throws IOException {
-        java.util.regex.Matcher called = java.util.regex.Pattern.compile("symbols\\.([A-Za-z0-9_]+)")
+        java.util.regex.Matcher called = java.util.regex.Pattern.compile("\\.__symbols\\.([A-Za-z0-9_]+)")
                 .matcher(modulesWritten());
         Set<String> calls = new LinkedHashSet<>();
         while (called.find()) {
@@ -1959,17 +1952,30 @@ public final class RustBindings {
     }
 
     /**
-     * The file of one module of the model: its child modules and its declared types under the
-     * model's names, and the places of what is generated for it, each a module written in the file,
-     * so that no place is a directory of its own for a file system to tell from another.
+     * The modules of the model under {@code path}, each written where its parent is. A module is
+     * Rust's and no file of its own, so nothing a model calls a module is a name a file system or
+     * Cargo reads: not one it tells from another by case alone, nor one it gives a meaning
+     * ({@code lib}, {@code mod}, {@code bin}).
      */
-    private void moduleFile(List<String> path, RustModule module) throws IOException {
-        StringBuilder rust = new StringBuilder(header());
-        rust.append("//! Module `").append(String.join(".", path.stream()
-                .map(RustNames::fileName).toList())).append("` of the model.\n\n");
-        for (String child : module.children) {
-            rust.append("pub mod ").append(child).append(";\n");
+    private String modulesUnder(List<String> path) {
+        StringBuilder rust = new StringBuilder();
+        for (String child : tree.get(path).children) {
+            List<String> under = new ArrayList<>(path);
+            under.add(child);
+            rust.append("\n/// Module `").append(under.stream().map(RustNames::fileName)
+                    .collect(Collectors.joining("."))).append("` of the model.\npub mod ")
+                    .append(child).append(" {\n").append(indented(moduleText(under))).append("}\n");
         }
+        return rust.toString();
+    }
+
+    /**
+     * What one module of the model holds: its child modules and its declared types under the
+     * model's names, and the places of what is generated for it.
+     */
+    private String moduleText(List<String> path) {
+        RustModule module = tree.get(path);
+        StringBuilder rust = new StringBuilder(modulesUnder(path));
         rust.append(module.offered);
         if (!module.behaviors.isEmpty()) {
             StringBuilder places = new StringBuilder();
@@ -2002,10 +2008,7 @@ public final class RustBindings {
             rust.append("\n/// What is generated for the data of the module.\npub mod data {")
                     .append(indented(data.toString())).append("}\n");
         }
-        List<String> file = new ArrayList<>(List.of("src"));
-        path.forEach(it -> file.add(RustNames.fileName(it)));
-        file.add("mod.rs");
-        this.file(file, rust.toString());
+        return rust.toString();
     }
 
     /**

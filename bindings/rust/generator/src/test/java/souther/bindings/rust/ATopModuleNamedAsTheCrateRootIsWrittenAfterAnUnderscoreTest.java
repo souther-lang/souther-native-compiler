@@ -7,8 +7,9 @@ import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Generated;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -84,16 +85,11 @@ class ATopModuleNamedAsTheCrateRootIsWrittenAfterAnUnderscoreTest {
 
         Generated generated = RustHost.generated(library, into.resolve("binding"), "shop-binding");
 
-        Path sources = generated.root().resolve("src");
-        assertThat(Files.readString(sources.resolve("lib.rs")))
-                .contains("pub mod _Run;\n", "pub mod _raoh;\n", "pub mod shop;\n")
-                .doesNotContain("pub mod Run;", "pub mod raoh;");
-        assertThat(sources.resolve("_Run/mod.rs")).exists();
-        assertThat(sources.resolve("Run")).doesNotExist();
-        assertThat(Files.readString(sources.resolve("_raoh/mod.rs")))
+        Map<List<String>, String> modules = RustHost.modules(generated);
+        assertThat(modules).containsOnlyKeys(List.of(), List.of("_Run"), List.of("_raoh"),
+                List.of("shop"), List.of("shop", "Run"));
+        assertThat(modules.get(List.of("_raoh")))
                 .contains("crate::_Run::Quantity<'run>", "crate::_raoh::Line<'run>");
-        assertThat(Files.readString(sources.resolve("shop/mod.rs"))).contains("pub mod Run;\n");
-        assertThat(Files.readString(sources.resolve("shop/Run/mod.rs")))
-                .contains("crate::shop::Run::Price<'run>");
+        assertThat(modules.get(List.of("shop", "Run"))).contains("crate::shop::Run::Price<'run>");
     }
 }

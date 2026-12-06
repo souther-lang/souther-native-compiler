@@ -112,8 +112,8 @@ final class GoNames {
      * imports the package by.
      */
     private static boolean namesNoPackage(String name) {
-        return KEYWORDS.contains(name) || name.equals("main") || DIRECTORIES.contains(name)
-                || !isPathPart(name);
+        return KEYWORDS.contains(name) || name.equals("main") || name.equals("init")
+                || DIRECTORIES.contains(name) || !isPathPart(name);
     }
 
     /**

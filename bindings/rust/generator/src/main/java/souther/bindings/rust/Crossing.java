@@ -214,15 +214,15 @@ sealed interface Crossing {
             return List.of(switch (kind) {
                 case INT -> value;
                 case BOOL -> "u8::from(" + value + ")";
-                case STRING -> "library.words.string(run, " + value + ")?";
+                case STRING -> "library.__words.string(run, " + value + ")?";
                 // The unscaled digits never go through String admission (souther-native-compiler#109):
                 // an integer's text is never the value's written form, so it is not fallible on a
                 // String's own capacity.
-                case DECIMAL -> "library.words.decimal(run, " + value + ")?";
-                case DATE -> "library.words.date(run, " + value + ")?";
-                case TIME -> "library.words.time(run, " + value + ")?";
-                case DATETIME -> "library.words.date_time(run, " + value + ")?";
-                case INSTANT -> "library.words.instant(run, " + value + ")?";
+                case DECIMAL -> "library.__words.decimal(run, " + value + ")?";
+                case DATE -> "library.__words.date(run, " + value + ")?";
+                case TIME -> "library.__words.time(run, " + value + ")?";
+                case DATETIME -> "library.__words.date_time(run, " + value + ")?";
+                case INSTANT -> "library.__words.instant(run, " + value + ")?";
                 case HANDLE -> type + "::__word(" + value + ", run)?";
             });
         }
@@ -233,12 +233,12 @@ sealed interface Crossing {
             return switch (kind) {
                 case INT -> word;
                 case BOOL -> word + " != 0";
-                case STRING -> "unsafe { library.words.text(" + word + ") }";
-                case DECIMAL -> "unsafe { library.words.amount(" + word + ") }";
-                case DATE -> "unsafe { library.words.date_of(" + word + ") }";
-                case TIME -> "unsafe { library.words.time_of(" + word + ") }";
-                case DATETIME -> "unsafe { library.words.date_time_of(" + word + ") }";
-                case INSTANT -> "unsafe { library.words.instant_of(" + word + ") }";
+                case STRING -> "unsafe { library.__words.text(" + word + ") }";
+                case DECIMAL -> "unsafe { library.__words.amount(" + word + ") }";
+                case DATE -> "unsafe { library.__words.date_of(" + word + ") }";
+                case TIME -> "unsafe { library.__words.time_of(" + word + ") }";
+                case DATETIME -> "unsafe { library.__words.date_time_of(" + word + ") }";
+                case INSTANT -> "unsafe { library.__words.instant_of(" + word + ") }";
                 case HANDLE -> "unsafe { " + type + "::__held(library, " + word + ") }";
             };
         }
@@ -443,7 +443,7 @@ sealed interface Crossing {
             }
             block.append(" } let count = i64::try_from(elements.len()).expect(\"a list's length is a"
                     + " 64-bit count\"); let mut list = std::ptr::null(); let made = unsafe {"
-                    + " (library.symbols.").append(construct).append(")(count");
+                    + " (library.__symbols.").append(construct).append(")(count");
             for (int column = 0; column < words.size(); column++) {
                 block.append(", column").append(column).append(".as_ptr()");
             }
@@ -457,7 +457,7 @@ sealed interface Crossing {
             Objects.requireNonNull(at, "a list handed over is read by something");
             List<Word> rooms = element.words();
             StringBuilder block = new StringBuilder("{ let list = ").append(words.getFirst())
-                    .append("; let count = unsafe { (library.symbols.").append(length)
+                    .append("; let count = unsafe { (library.__symbols.").append(length)
                     .append(")(list) }; let mut elements = Vec::with_capacity(usize::try_from(count)"
                             + ".expect(\"a list's length is never below nought\")); for index in"
                             + " 0..count {");
@@ -468,7 +468,7 @@ sealed interface Crossing {
                         .append(Crossing.nothing(rooms.get(room))).append(";");
                 held.add("room" + room);
             }
-            block.append(" let inside = unsafe { (library.symbols.").append(at).append(")(list, index");
+            block.append(" let inside = unsafe { (library.__symbols.").append(at).append(")(list, index");
             for (String room : held) {
                 block.append(", &mut ").append(room);
             }
@@ -548,7 +548,7 @@ sealed interface Crossing {
                 String word = member.whole().given(member.whole().viewOf("held")).getFirst();
                 arms.append(" ").append(bare(type)).append("::").append(member.variant())
                         .append("(held) => ").append(member.make() == null ? word
-                                : "{ let word = " + word + "; unsafe { (library.symbols."
+                                : "{ let word = " + word + "; unsafe { (library.__symbols."
                                 + member.make() + ")(word) } }").append(",");
             }
             return List.of(arms.append(" }").toString());
@@ -558,7 +558,7 @@ sealed interface Crossing {
         public String of(List<String> words) {
             Objects.requireNonNull(told, "a union is handed to Rust only where it is told its case");
             StringBuilder arms = new StringBuilder("{ let value = " + words.getFirst() + "; match"
-                    + " unsafe { (library.symbols." + told.which() + ")(value) } {");
+                    + " unsafe { (library.__symbols." + told.which() + ")(value) } {");
             for (int place = 0; place < told.arms().size(); place++) {
                 Arm arm = told.arms().get(place);
                 arms.append(" ").append(place).append(" => ").append(bare(type)).append("::")
