@@ -42,7 +42,8 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
                                 pickBound, select, main, calling, bind, triOf, CON, nul )
 
             data Order = { ref__: Int, cap__: Int, host__: Int, encode: Int, decode: Int,
-                           which: Int, call: Int, ref: Int }
+                           which: Int, call: Int, ref: Int, string: String, error: String,
+                           goString: String }
             data Paid
             data Unpaid = Int
             data State = Paid | Unpaid
@@ -74,7 +75,8 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
 
             behavior orderOf : (n: Int) -> Order
             let orderOf (n) = Order { ref__ = n, cap__ = n + 1, host__ = n + 2, encode = n + 3,
-                                      decode = n + 4, which = n + 5, call = n + 6, ref = n + 7 }
+                                      decode = n + 4, which = n + 5, call = n + 6, ref = n + 7,
+                                      string = "s", error = "e", goString = "g" }
 
             behavior stateOf : (n: Int) -> State
             let stateOf (n) = if n > 0 then Paid else Unpaid(n)
@@ -176,6 +178,11 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
             		var order m.Order = made(orderOf.Call(r, 1))
             		fmt.Println("fields:", order.Ref__(), order.Cap__(), order.Host__(), order.Encode(),
             			order.Decode(), order.Which(), order.Call(), order.Ref())
+            		_, stringer := any(order).(fmt.Stringer)
+            		_, anError := any(order).(error)
+            		_, goStringer := any(order).(fmt.GoStringer)
+            		fmt.Println("read past Go:", order.String_(), order.Error_(), order.GoString_(),
+            			stringer, anError, goStringer)
             		for _, n := range []int64{0, 1} {
             			switch it := State.Which(made(stateOf.Call(r, n))).(type) {
             			case m.Paid:
@@ -233,6 +240,7 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
     void whatAModelCallsItsOwnIsWrittenAsItSays() throws Exception {
         assertThat(HostSuite.ran(SCENARIO)).isEqualTo("""
                 fields: 1 2 3 4 5 6 7 8
+                read past Go: s e g false false false
                 state: unpaid 0
                 state: paid
                 types: 2 3 4 5 6

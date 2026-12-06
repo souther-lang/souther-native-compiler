@@ -7,7 +7,10 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * What a Souther name is called in Go, and every name Go will not take refused.
@@ -25,7 +28,7 @@ final class GoNames {
     private GoNames() {
     }
 
-    /** Every keyword of Go. */
+    /** Every keyword of Go, as the tests hold it to {@code go/token}. */
     private static final Set<String> KEYWORDS = Set.of("break", "case", "chan", "const",
             "continue", "default", "defer", "else", "fallthrough", "for", "func", "go", "goto", "if",
             "import", "interface", "map", "package", "range", "return", "select", "struct",
@@ -42,6 +45,16 @@ final class GoNames {
             "false", "iota", "nil", "append", "cap", "clear", "close", "complex", "copy", "delete",
             "imag", "len", "make", "max", "min", "new", "panic", "print", "println", "real",
             "recover");
+
+    /** The keywords, for a test holding them to what Go says. */
+    static Set<String> keywords() {
+        return KEYWORDS;
+    }
+
+    /** The universe block's names, for the same test. */
+    static Set<String> universe() {
+        return UNIVERSE;
+    }
 
     /** What a generated signature calls the run and the receiver of a method, which a caller reads. */
     static final String RUN = "r";
@@ -74,6 +87,13 @@ final class GoNames {
 
     /** The directories Go reads as more than a package. */
     private static final Set<String> DIRECTORIES = Set.of("internal", "vendor", "testdata");
+
+    /** A path under {@code gopkg.in} and its version, which Go asks of every such path. */
+    private static final Pattern GOPKG_VERSION =
+            Pattern.compile("(.*)\\.v(0|[1-9][0-9]*)(-unstable)?");
+
+    /** A path ending in {@code /v} and what Go reads as a major version after it. */
+    private static final Pattern MAJOR_VERSION = Pattern.compile("(.*)/v([0-9.]+)");
 
     /** Whether Go takes {@code letter} in a part of the import path of a module. */
     private static boolean inAPath(int letter) {
@@ -142,6 +162,26 @@ final class GoNames {
     }
 
     /**
+     * The methods Go's own packages call on any value that has them, by their name and a signature
+     * a reader's can have: {@code String} ({@code fmt.Stringer}), {@code Error} (which makes a
+     * value an {@code error}) and {@code GoString} ({@code fmt.GoStringer}). A reader so called
+     * would change what printing a value says, and what a type switch on {@code error} takes.
+     */
+    private static final Set<String> CALLED_BY_GO = Set.of("String", "Error", "GoString");
+
+    /**
+     * What the method reading the field {@code name} is called: the name exported
+     * ({@link #exported}), with an underscore after it where Go's own packages would call it
+     * ({@link #CALLED_BY_GO}), as protoc-gen-go writes such a field. A field called
+     * {@code string_} beside one called {@code string} comes to the same reader, and the two are
+     * refused where readers are claimed.
+     */
+    static String reader(String name, String what) {
+        String exported = exported(name, what);
+        return CALLED_BY_GO.contains(exported) ? exported + "_" : exported;
+    }
+
+    /**
      * What Go calls a parameter named {@code name}: as it is, or with an underscore after it where
      * the name means something already ({@link #reserved}). A caller reads what a function takes by
      * the types and never by these names.
@@ -173,29 +213,59 @@ final class GoNames {
      * host depends on it by.
      */
     static String importPath(String path) {
-        if (path.startsWith("-") || !Arrays.stream(path.split("/", -1)).allMatch(GoNames::isPathPart)) {
-            throw new NotBindable("a package is named by an import path of letters, digits and"
-                    + " `._~-` in parts between `/`, each one a directory may be called on every"
-                    + " disk (no device's name, no short name such as `x~1`), and not `"
-                    + path + "`");
-        }
-        if (!path.split("/")[0].contains(".")) {
-            throw new NotBindable("a package another module depends on has a `.` in the first part of"
-                    + " its import path, as Go asks of it, and `" + path + "` has none");
+        if (!takesAsAModulePath(path)) {
+            throw new NotBindable("a package another module depends on is named by a module's path"
+                    + " as Go takes one: parts between `/` of ASCII letters, digits and `._~-`, the"
+                    + " first of small letters, digits, `.` and `-` with a `.` in it, each one a"
+                    + " directory may be called on every disk (no device's name, no short name such"
+                    + " as `x~1`), and a major version only from `/v2` on; and not `" + path + "`");
         }
         packageName(path);
         return path;
     }
 
-    /** What the last part of {@code importPath} is called as a package's name. */
-    static String packageName(String importPath) {
-        String last = importPath.substring(importPath.lastIndexOf('/') + 1);
-        String name = last.replaceAll("[^A-Za-z0-9_]", "_");
-        if (name.matches("v[0-9]+") && importPath.contains("/")) {
-            // A major version suffix is not a name: the one before it is.
-            String[] parts = importPath.split("/");
-            name = parts[parts.length - 2].replaceAll("[^A-Za-z0-9_]", "_");
+    /**
+     * Whether Go takes {@code path} as a module's path, as {@code module.CheckPath} does: each part
+     * one Go takes ({@link #isPathPart}); the first of small ASCII letters, digits, {@code .} and
+     * {@code -}, with a dot in it and no {@code -} first; and a major version Go takes
+     * ({@link #unversioned}). The tests hold this to what {@code CheckPath} answers.
+     */
+    static boolean takesAsAModulePath(String path) {
+        String first = path.split("/", -1)[0];
+        return Arrays.stream(path.split("/", -1)).allMatch(GoNames::isPathPart)
+                && first.contains(".") && !first.startsWith("-")
+                && first.chars().allMatch(it -> it == '-' || it == '.' || it >= '0' && it <= '9'
+                        || it >= 'a' && it <= 'z')
+                && unversioned(path) != null;
+    }
+
+    /**
+     * {@code path} without its major version, or {@code null} where it ends in one Go takes for
+     * none: {@code /v} and a number from 2 on with no leading zero, or under {@code gopkg.in} a
+     * {@code .v} and a number, which may be 0, and {@code -unstable} after it. A path ending in no
+     * version is itself.
+     */
+    private static String unversioned(String path) {
+        if (path.startsWith("gopkg.in/")) {
+            Matcher gopkg = GOPKG_VERSION.matcher(path);
+            return gopkg.matches() ? gopkg.group(1) : null;
         }
+        Matcher major = MAJOR_VERSION.matcher(path);
+        if (!major.matches()) {
+            return path;
+        }
+        return major.group(2).matches("[1-9][0-9]*") && !major.group(2).equals("1")
+                ? major.group(1) : null;
+    }
+
+    /**
+     * What a package written under {@code importPath} is called: the last part of the path once
+     * its major version is taken off, each letter Go takes in no name an underscore.
+     */
+    static String packageName(String importPath) {
+        String unversioned = Objects.requireNonNullElse(unversioned(importPath), importPath);
+        String name = unversioned.substring(unversioned.lastIndexOf('/') + 1)
+                .replaceAll("[^A-Za-z0-9_]", "_");
         if (namesNoImportedPackage(name)) {
             throw new NotBindable("the package `" + importPath + "` is named `" + name
                     + "`, which Go cannot name a package");

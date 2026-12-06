@@ -654,13 +654,34 @@ public final class Main implements TargetCommand {
             for (int other = one + 1; other < destinations.size(); other++) {
                 Path first = destinations.get(one).place();
                 Path second = destinations.get(other).place();
-                if (first.startsWith(second) || second.startsWith(first)) {
+                if (holds(first, second) || holds(second, first)) {
                     throw new NotACommand(options.get(other) + " and " + options.get(one)
                             + " are each replaced whole, so neither can hold the other");
                 }
             }
         }
         return destinations;
+    }
+
+    /**
+     * Whether {@code outer} is {@code inner} or a directory it is under, on some disk: the names on
+     * the way are compared as a binding's names of files are
+     * ({@link souther.bindings.Output#folded}), since a part
+     * of a place not yet made is kept as it was spelled, and a disk that does not tell case apart
+     * would make {@code out/lib} and {@code out/LIB} one.
+     */
+    private static boolean holds(Path outer, Path inner) {
+        if (!Objects.equals(outer.getRoot(), inner.getRoot())
+                || outer.getNameCount() > inner.getNameCount()) {
+            return false;
+        }
+        for (int at = 0; at < outer.getNameCount(); at++) {
+            if (!souther.bindings.Output.folded(outer.getName(at).toString())
+                    .equals(souther.bindings.Output.folded(inner.getName(at).toString()))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** A {@code --binding} as read so far: its options are added to as the command line goes on. */

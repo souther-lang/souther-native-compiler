@@ -6,6 +6,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.channels.FileChannel;
@@ -50,6 +51,12 @@ final class NativeBundle {
 
     /** The file each directory a use unpacks into holds, locked for as long as it is in use. */
     static final String LOCK = ".in-use";
+
+    /**
+     * What the name of each directory a use unpacks into starts with: the one mark of what this
+     * made in {@code run}, and so of what it may delete there.
+     */
+    private static final String UNPACKED = "native-";
 
     /**
      * How old a directory has to be before another process asks whether its user is gone: long enough
@@ -114,7 +121,7 @@ final class NativeBundle {
         try {
             Path run = Files.createDirectories(fetching.cache().resolve("run"));
             abandonedIn(run);
-            Path directory = Files.createTempDirectory(run, "native-");
+            Path directory = Files.createTempDirectory(run, UNPACKED);
             held.hold(directory, () -> delete(directory));
             FileChannel channel = FileChannel.open(directory.resolve(LOCK),
                     StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
@@ -229,12 +236,15 @@ final class NativeBundle {
      * its lock for as long as it uses it, whatever its age, so a directory is deleted only where its
      * lock can be taken, which is where no process holds it, and only once it is old enough to have
      * been locked. Its age alone says nothing of whether a process that runs for days still runs it.
+     * What is no directory this would have made ({@link #UNPACKED}, and not a link) is never asked
+     * of, wherever {@code run} is.
      */
     private static void abandonedIn(Path run) {
         Instant settled = Instant.now().minus(SETTLED);
         List<Path> directories;
         try (Stream<Path> listed = Files.list(run)) {
-            directories = listed.toList();
+            directories = listed.filter(it -> it.getFileName().toString().startsWith(UNPACKED)
+                    && Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS)).toList();
         } catch (IOException e) {
             return;
         }

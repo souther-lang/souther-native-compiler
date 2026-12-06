@@ -257,11 +257,21 @@ public final class Output {
     }
 
     /**
-     * {@code name} as names are compared here: every letter's case folded, and composed the one
-     * way.
+     * {@code name} as names of files are compared wherever one is written: two names are one file
+     * on some disk where they fold to the same text. Every letter's case is folded, capitals and
+     * then small letters, of no locale, until that changes nothing (the capital sharp s is the
+     * small one, which is {@code ss}), and what is left is composed the one way (NFC). The tests hold this to the
+     * names macOS's file system keeps as one file.
      */
-    private static String folded(String name) {
-        return Normalizer.normalize(
-                name.toUpperCase(Locale.ROOT).toLowerCase(Locale.ROOT), Normalizer.Form.NFC);
+    public static String folded(String name) {
+        String at = name;
+        while (true) {
+            String next = Normalizer.normalize(
+                    at.toUpperCase(Locale.ROOT).toLowerCase(Locale.ROOT), Normalizer.Form.NFC);
+            if (next.equals(at)) {
+                return at;
+            }
+            at = next;
+        }
     }
 }

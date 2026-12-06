@@ -2,12 +2,8 @@ package souther.bindings;
 
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -23,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>Which names those are is held to CPython's {@code ntpath}, which states the rule from
  * Microsoft's page apart from this repository: {@code windows-reserved-names.txt} is what it
  * answered for every device in three cases with every ending the rule reads, the names beside
- * them, and every ASCII character between two letters ({@code scripts/windows-reserved-names.py}
+ * them, and every ASCII character between two letters ({@code scripts/names-on-disks.py}
  * writes it again). That rule is Windows' alone; which names are an entry of their own in a
  * directory at all is this repository's, and held here apart from it.
  */
@@ -36,18 +32,15 @@ class NoNameWindowsKeepsNoFileOfIsWrittenTest {
     private static final Set<String> IN_A_PATH = Set.of(".", "..");
 
     @Test
-    void everyNameIsAnsweredAsCPythonAnswersIt() throws IOException {
+    void everyNameIsAnsweredAsCPythonAnswersIt() {
         List<String> missed = new ArrayList<>();
         List<String> needless = new ArrayList<>();
         int reserved = 0;
-        List<String> table = table();
-        assertThat(table.getFirst()).as("which CPython wrote the table").startsWith("# CPython ");
-        for (String line : table.subList(1, table.size())) {
-            String name = unescaped(line.substring(2));
-            boolean expected = line.charAt(0) == '1';
-            reserved += expected ? 1 : 0;
-            if (Output.takesAsAName(name) == expected && !IN_A_PATH.contains(name)) {
-                (expected ? missed : needless).add(line.substring(2));
+        for (DiskTables.Line line : DiskTables.lines("windows-reserved-names.txt", "CPython")) {
+            String name = line.names().getFirst();
+            reserved += line.holds() ? 1 : 0;
+            if (Output.takesAsAName(name) == line.holds() && !IN_A_PATH.contains(name)) {
+                (line.holds() ? missed : needless).add(line.written());
             }
         }
         assertThat(IN_A_PATH).noneMatch(Output::takesAsAName);
@@ -96,28 +89,4 @@ class NoNameWindowsKeepsNoFileOfIsWrittenTest {
                 .isInstanceOf(NotBindable.class).hasMessageContaining("Windows");
     }
 
-    private static List<String> table() throws IOException {
-        try (InputStream in = Objects.requireNonNull(
-                NoNameWindowsKeepsNoFileOfIsWrittenTest.class.getResourceAsStream(
-                        "windows-reserved-names.txt"), "windows-reserved-names.txt")) {
-            return new String(in.readAllBytes(), StandardCharsets.US_ASCII).lines().toList();
-        }
-    }
-
-    /**
-     * A name as the table writes it: a backslash, {@code u} and four hexadecimal digits for a
-     * backslash and for what is not printable ASCII.
-     */
-    private static String unescaped(String written) {
-        StringBuilder name = new StringBuilder();
-        for (int at = 0; at < written.length(); at++) {
-            if (written.startsWith("\\u", at)) {
-                name.append((char) Integer.parseInt(written.substring(at + 2, at + 6), 16));
-                at += 5;
-            } else {
-                name.append(written.charAt(at));
-            }
-        }
-        return name.toString();
-    }
 }
