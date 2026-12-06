@@ -52,6 +52,26 @@ class TheNamesGoTakesAndRefusesTest {
         assertThat(GoNames.packageName("example.com/acme/v2")).isEqualTo("acme");
     }
 
+    /**
+     * A name a package of the binding cannot be called is one a module's package cannot be called
+     * either: each is refused where it names the binding, and written before a hyphen where it
+     * names a module, by the one rule of what a package clause may say.
+     */
+    @Test
+    void aNameNoPackageClauseSaysNamesNeitherTheBindingNorAModulesPackage() {
+        for (String name : List.of("acme", "Order", "main", "init", "type", "go")) {
+            boolean refused = GoNames.directory(name).endsWith("-");
+            if (refused) {
+                assertThatThrownBy(() -> GoNames.importPath("example.com/" + name)).as(name)
+                        .isInstanceOf(NotBindable.class);
+            } else {
+                assertThat(GoNames.importPath("example.com/" + name)).as(name)
+                        .isEqualTo("example.com/" + name);
+            }
+        }
+        assertThat(GoNames.directory("init")).isEqualTo("init-");
+    }
+
     @Test
     void aModuleIsADirectoryOfEachPartAndOneGoOrTheToolsReadAsMoreIsWrittenBeforeAHyphen() {
         assertThat(GoNames.modulePath("cart.lines")).containsExactly("cart", "lines");
@@ -75,6 +95,21 @@ class TheNamesGoTakesAndRefusesTest {
             assertThatThrownBy(() -> GoNames.exported(refused, "a type")).as(refused)
                     .isInstanceOf(NotBindable.class);
         }
+    }
+
+    /**
+     * A name the generator writes in a function yields to the model's names there, whichever names
+     * the generator would have chosen: a requirement called {@code fn} or {@code dependency0}
+     * keeps its name, and the generator's local of that name is written apart, the same each time.
+     */
+    @Test
+    void aNameTheGeneratorWritesYieldsToAModelsNameInTheSameFunction() {
+        Names scope = new Names(List.of("fn", "dependency0"));
+
+        assertThat(scope.fixed("fn")).isEqualTo("fn_1");
+        assertThat(scope.fixed("dependency0")).isEqualTo("dependency0_1");
+        assertThat(scope.fixed("fn")).isEqualTo("fn_1");
+        assertThat(scope.fixed("dependency1")).isEqualTo("dependency1");
     }
 
     @Test

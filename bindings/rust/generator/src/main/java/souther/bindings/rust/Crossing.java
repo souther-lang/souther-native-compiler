@@ -9,6 +9,7 @@ import souther.bindings.Manifest.Word;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -43,8 +44,19 @@ sealed interface Crossing {
     /** How the value crosses, as the manifest says. */
     Shape shape();
 
-    /** The type Rust is handed a value of this as, and keeps. */
-    String owned();
+    /** The lifetime of the run a value is good for, as a signature of the crate writes it. */
+    String RUN = "'run";
+
+    /**
+     * The type Rust is handed a value of this as, and keeps, good for the run {@code run} names:
+     * a lifetime, written where the type holds a value of the run and nowhere else.
+     */
+    String owned(String run);
+
+    /** The type Rust is handed a value of this as, and keeps, good for {@link #RUN}. */
+    default String owned() {
+        return owned(RUN);
+    }
 
     /** The type Rust hands a value of this over as. */
     String view();
@@ -119,19 +131,14 @@ sealed interface Crossing {
         return expression.equals(name) ? "" : "let " + name + " = " + expression + ";";
     }
 
-    /** {@code path} without the lifetime a type is written with. */
-    private static String bare(String path) {
-        int at = path.indexOf('<');
-        return at < 0 ? path : path.substring(0, at);
-    }
-
     /**
      * One word of the library's that is the value itself: a primitive, or a value of a declared
      * type as the handle generated for it. Held the same way both ways.
      *
-     * @param type Rust's type of it, and for a handle its path as {@code crate::m::Name}
+     * @param type  Rust's type of it, and for a handle its path as {@code crate::m::Name}
+     * @param reads what notes the runtime's words read where a value of it is made or read
      */
-    record Whole(Shape.Leaf shape, Kind kind, String type) implements Crossing {
+    record Whole(Shape.Leaf shape, Kind kind, String type, Reads reads) implements Crossing {
 
         enum Kind { INT, BOOL, STRING, DECIMAL, DATE, TIME, DATETIME, INSTANT, HANDLE }
 
@@ -157,7 +164,7 @@ sealed interface Crossing {
          * or the runtime's, or null where this binding has no way to hold that pair. Both are
          * asked, the name and the word, as the PHP binding asks them.
          */
-        static @Nullable Whole primitive(Manifest.Primitive primitive, Word word) {
+        static @Nullable Whole primitive(Manifest.Primitive primitive, Word word, Reads reads) {
             Kind kind = switch (primitive) {
                 case INT -> word == Word.INT ? Kind.INT : null;
                 case BOOL -> word == Word.BOOL ? Kind.BOOL : null;
@@ -186,17 +193,17 @@ sealed interface Crossing {
                 case INSTANT -> "rt::Instant";
                 case HANDLE -> throw new IllegalStateException("a primitive is no handle");
             };
-            return new Whole(new Shape.Leaf(word), kind, type);
+            return new Whole(new Shape.Leaf(word), kind, type, reads);
         }
 
         /** A value of a declared type, as the handle generated for it. */
-        static Whole handle(String type) {
-            return new Whole(new Shape.Leaf(Word.VALUE), Kind.HANDLE, type);
+        static Whole handle(String type, Reads reads) {
+            return new Whole(new Shape.Leaf(Word.VALUE), Kind.HANDLE, type, reads);
         }
 
         @Override
-        public String owned() {
-            return kind == Kind.HANDLE ? type + "<'run>" : type;
+        public String owned(String run) {
+            return kind == Kind.HANDLE ? type + "<" + run + ">" : type;
         }
 
         @Override
@@ -214,15 +221,15 @@ sealed interface Crossing {
             return List.of(switch (kind) {
                 case INT -> value;
                 case BOOL -> "u8::from(" + value + ")";
-                case STRING -> "library.__words.string(run, " + value + ")?";
+                case STRING -> reads.words() + ".string(run, " + value + ")?";
                 // The unscaled digits never go through String admission (souther-native-compiler#109):
                 // an integer's text is never the value's written form, so it is not fallible on a
                 // String's own capacity.
-                case DECIMAL -> "library.__words.decimal(run, " + value + ")?";
-                case DATE -> "library.__words.date(run, " + value + ")?";
-                case TIME -> "library.__words.time(run, " + value + ")?";
-                case DATETIME -> "library.__words.date_time(run, " + value + ")?";
-                case INSTANT -> "library.__words.instant(run, " + value + ")?";
+                case DECIMAL -> reads.words() + ".decimal(run, " + value + ")?";
+                case DATE -> reads.words() + ".date(run, " + value + ")?";
+                case TIME -> reads.words() + ".time(run, " + value + ")?";
+                case DATETIME -> reads.words() + ".date_time(run, " + value + ")?";
+                case INSTANT -> reads.words() + ".instant(run, " + value + ")?";
                 case HANDLE -> type + "::__word(" + value + ", run)?";
             });
         }
@@ -233,12 +240,12 @@ sealed interface Crossing {
             return switch (kind) {
                 case INT -> word;
                 case BOOL -> word + " != 0";
-                case STRING -> "unsafe { library.__words.text(" + word + ") }";
-                case DECIMAL -> "unsafe { library.__words.amount(" + word + ") }";
-                case DATE -> "unsafe { library.__words.date_of(" + word + ") }";
-                case TIME -> "unsafe { library.__words.time_of(" + word + ") }";
-                case DATETIME -> "unsafe { library.__words.date_time_of(" + word + ") }";
-                case INSTANT -> "unsafe { library.__words.instant_of(" + word + ") }";
+                case STRING -> "unsafe { " + reads.words() + ".text(" + word + ") }";
+                case DECIMAL -> "unsafe { " + reads.words() + ".amount(" + word + ") }";
+                case DATE -> "unsafe { " + reads.words() + ".date_of(" + word + ") }";
+                case TIME -> "unsafe { " + reads.words() + ".time_of(" + word + ") }";
+                case DATETIME -> "unsafe { " + reads.words() + ".date_time_of(" + word + ") }";
+                case INSTANT -> "unsafe { " + reads.words() + ".instant_of(" + word + ") }";
                 case HANDLE -> "unsafe { " + type + "::__held(library, " + word + ") }";
             };
         }
@@ -268,8 +275,8 @@ sealed interface Crossing {
         }
 
         @Override
-        public String owned() {
-            return "Option<" + of.owned() + ">";
+        public String owned(String run) {
+            return "Option<" + of.owned(run) + ">";
         }
 
         @Override
@@ -334,8 +341,8 @@ sealed interface Crossing {
         }
 
         @Override
-        public String owned() {
-            return tuple(members.stream().map(Crossing::owned).toList());
+        public String owned(String run) {
+            return tuple(members.stream().map(it -> it.owned(run)).toList());
         }
 
         @Override
@@ -389,9 +396,10 @@ sealed interface Crossing {
      * @param construct the field of the symbol table building one, or null where nothing does
      * @param length    the field reading how many elements one holds, or null where nothing does
      * @param at        the field reading one element, or null where nothing does
+     * @param reads     what notes each of them called where the call is written
      */
     record Listed(Crossing element, ListCrossing crossing, @Nullable String construct,
-                  @Nullable String length, @Nullable String at) implements Crossing {
+                  @Nullable String length, @Nullable String at, Reads reads) implements Crossing {
 
         public Listed {
             if (!crossing.element().equals(element.shape())) {
@@ -411,8 +419,8 @@ sealed interface Crossing {
         }
 
         @Override
-        public String owned() {
-            return "Vec<" + element.owned() + ">";
+        public String owned(String run) {
+            return "Vec<" + element.owned(run) + ">";
         }
 
         @Override
@@ -443,7 +451,7 @@ sealed interface Crossing {
             }
             block.append(" } let count = i64::try_from(elements.len()).expect(\"a list's length is a"
                     + " 64-bit count\"); let mut list = std::ptr::null(); let made = unsafe {"
-                    + " (library.__symbols.").append(construct).append(")(count");
+                    + " (").append(reads.call(construct)).append(")(count");
             for (int column = 0; column < words.size(); column++) {
                 block.append(", column").append(column).append(".as_ptr()");
             }
@@ -457,7 +465,7 @@ sealed interface Crossing {
             Objects.requireNonNull(at, "a list handed over is read by something");
             List<Word> rooms = element.words();
             StringBuilder block = new StringBuilder("{ let list = ").append(words.getFirst())
-                    .append("; let count = unsafe { (library.__symbols.").append(length)
+                    .append("; let count = unsafe { (").append(reads.call(Objects.requireNonNull(length)))
                     .append(")(list) }; let mut elements = Vec::with_capacity(usize::try_from(count)"
                             + ".expect(\"a list's length is never below nought\")); for index in"
                             + " 0..count {");
@@ -468,7 +476,7 @@ sealed interface Crossing {
                         .append(Crossing.nothing(rooms.get(room))).append(";");
                 held.add("room" + room);
             }
-            block.append(" let inside = unsafe { (library.__symbols.").append(at).append(")(list, index");
+            block.append(" let inside = unsafe { (").append(reads.call(at)).append(")(list, index");
             for (String room : held) {
                 block.append(", &mut ").append(room);
             }
@@ -491,17 +499,28 @@ sealed interface Crossing {
      * a reference to one, since a member may be one Rust owns; handed to Rust only where the library
      * says which case it is, which a behavior's answer does ({@code told}).
      *
-     * @param type    the enum, as {@code crate::m::Name}, with its lifetime where a member has one
+     * @param path    the enum, as {@code crate::m::Name}
      * @param members each member, in the order the union names them
      * @param told    how each case the library counts is made, in its order, and what counts it;
      *                null where the library says nothing of which case a value is
+     * @param reads   what notes each function of the table called where the call is written
      */
-    record OneOf(String type, List<Member> members, @Nullable Told told, Written written)
-            implements Crossing {
+    record OneOf(String path, List<Member> members, @Nullable Told told, Written written,
+                 Reads reads) implements Crossing {
 
         @Override
         public void write() {
             written.now();
+        }
+
+        /** Whether a value of the union holds one of the run: where a member is a declared type's. */
+        boolean borrows() {
+            return borrows(members);
+        }
+
+        /** Whether a union of {@code members} holds a value of the run. */
+        static boolean borrows(List<Member> members) {
+            return members.stream().anyMatch(it -> it.whole().kind() == Whole.Kind.HANDLE);
         }
 
         /**
@@ -518,8 +537,12 @@ sealed interface Crossing {
         record Told(String which, List<Arm> arms) {
         }
 
-        /** One case the library counts: the member it is made as, and how, of {@code value}. */
-        record Arm(Member member, String made) {
+        /**
+         * One case the library counts: the member it is made as, and how, of {@code value}. How is
+         * kept and not written, since the union may turn out to have no way to a host after it was
+         * asked: what reads the library is written where the union is.
+         */
+        record Arm(Member member, Supplier<String> made) {
         }
 
         public OneOf {
@@ -532,13 +555,13 @@ sealed interface Crossing {
         }
 
         @Override
-        public String owned() {
-            return type;
+        public String owned(String run) {
+            return borrows() ? path + "<" + run + ">" : path;
         }
 
         @Override
         public String view() {
-            return "&" + type;
+            return "&" + owned();
         }
 
         @Override
@@ -546,10 +569,10 @@ sealed interface Crossing {
             StringBuilder arms = new StringBuilder("match " + value + " {");
             for (Member member : members) {
                 String word = member.whole().given(member.whole().viewOf("held")).getFirst();
-                arms.append(" ").append(bare(type)).append("::").append(member.variant())
+                arms.append(" ").append(path).append("::").append(member.variant())
                         .append("(held) => ").append(member.make() == null ? word
-                                : "{ let word = " + word + "; unsafe { (library.__symbols."
-                                + member.make() + ")(word) } }").append(",");
+                                : "{ let word = " + word + "; unsafe { (" + reads.call(member.make())
+                                + ")(word) } }").append(",");
             }
             return List.of(arms.append(" }").toString());
         }
@@ -558,11 +581,12 @@ sealed interface Crossing {
         public String of(List<String> words) {
             Objects.requireNonNull(told, "a union is handed to Rust only where it is told its case");
             StringBuilder arms = new StringBuilder("{ let value = " + words.getFirst() + "; match"
-                    + " unsafe { (library.__symbols." + told.which() + ")(value) } {");
+                    + " unsafe { (" + reads.call(told.which()) + ")(value) } {");
             for (int place = 0; place < told.arms().size(); place++) {
                 Arm arm = told.arms().get(place);
-                arms.append(" ").append(place).append(" => ").append(bare(type)).append("::")
-                        .append(arm.member().variant()).append("(").append(arm.made()).append("),");
+                arms.append(" ").append(place).append(" => ").append(path).append("::")
+                        .append(arm.member().variant()).append("(").append(arm.made().get())
+                        .append("),");
             }
             return arms.append(" _ => unreachable!(\"the library answered a case the union does not"
                     + " have\"), } }").toString();
@@ -581,10 +605,10 @@ sealed interface Crossing {
      * the run it is handed over in. Handed over as a reference to one, and handed to Rust as one
      * the library made.
      *
-     * @param type    the enum, as {@code crate::m::Name<'run>}
+     * @param path    the enum, as {@code crate::m::Name}, which is good for a run
      * @param written the enum, written where something written holds a value of it
      */
-    record Function(String type, Shape.FunctionOf shape, Written written) implements Crossing {
+    record Function(String path, Shape.FunctionOf shape, Written written) implements Crossing {
 
         @Override
         public void write() {
@@ -592,23 +616,23 @@ sealed interface Crossing {
         }
 
         @Override
-        public String owned() {
-            return type;
+        public String owned(String run) {
+            return path + "<" + run + ">";
         }
 
         @Override
         public String view() {
-            return "&" + type;
+            return "&" + owned();
         }
 
         @Override
         public List<String> given(String value) {
-            return List.of(bare(type) + "::__word(" + value + ", run)?");
+            return List.of(path + "::__word(" + value + ", run)?");
         }
 
         @Override
         public String of(List<String> words) {
-            return "unsafe { " + bare(type) + "::__held(library, " + words.getFirst() + ") }";
+            return "unsafe { " + path + "::__held(library, " + words.getFirst() + ") }";
         }
 
         @Override

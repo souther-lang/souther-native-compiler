@@ -26,7 +26,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -67,7 +66,7 @@ public final class RustBindings {
     static final List<String> ROOT = List.of("Library", "Run", "Scope", "Decoding", "AlreadyRunning",
             "Construction", "Date", "DateTime", "Decimal", "Failure", "HostError", "Instant",
             "LoadError", "NotADecimal", "NotATemporal", "NotRun", "Reading", "Row", "RowIdentity",
-            "RowKind", "RowOutcome", "Time", "raoh", "__ffi", "__library");
+            "RowKind", "RowOutcome", "Time", "raoh", "rt", "__ffi", "__library");
 
     /** Rust's own {@code Result}, written so that a place naming a {@code Result} of its own reads it. */
     private static final String RESULT = "std::result::Result";
@@ -88,8 +87,8 @@ public final class RustBindings {
     /** What stands for each behavior where another requires it, by {@code module.name}. */
     private final Map<String, BehaviorType> behaviorTypes = new LinkedHashMap<>();
 
-    /** The type of every function the generated code calls, by its symbol, in the order first asked for. */
-    private final Map<String, String> symbols = new LinkedHashMap<>();
+    /** What the crate's code reads of the library, noted as each expression reading it is written. */
+    private final Reads reads = new Reads();
 
     private RustBindings(Manifest manifest, SurfaceFingerprint surface, String crate) {
         this.manifest = manifest;
@@ -239,7 +238,8 @@ public final class RustBindings {
     /** How Rust holds {@code value}, crossing the way {@code way} says, or null where it has no way. */
     private @Nullable Crossing held(Manifest.Module module, ValueCrossing value, Manifest.Way way) {
         Crossing made = switch (value) {
-            case ValueCrossing.Primitive it -> Crossing.Whole.primitive(it.type().primitive(), it.word());
+            case ValueCrossing.Primitive it -> Crossing.Whole.primitive(it.type().primitive(), it.word(),
+                    reads);
             case ValueCrossing.Handle it -> it.word() == Word.VALUE
                     ? handle(it.type().module(), it.type().name()) : null;
             // Handed to Rust only as a behavior's answer, which says which case it is
@@ -261,7 +261,7 @@ public final class RustBindings {
                 yield new Crossing.Listed(element, listed,
                         listed.construct() == null ? null : symbol(listed.construct()),
                         read == null ? null : symbol(read.length()),
-                        read == null ? null : symbol(read.at()));
+                        read == null ? null : symbol(read.at()), reads);
             }
             case ValueCrossing.FunctionValue it -> {
                 FunctionEnum function = functionEnum(module, it);
@@ -269,7 +269,7 @@ public final class RustBindings {
                 // the library; handed over, it may be one of the host's, which the library calls.
                 yield function == null
                         || !(way == Manifest.Way.HANDED ? function.called() : function.hosted())
-                        ? null : new Crossing.Function(function.type(), it.shape(),
+                        ? null : new Crossing.Function(function.path(), it.shape(),
                                 function.written());
             }
         };
@@ -333,7 +333,7 @@ public final class RustBindings {
     private final Map<List<Object>, UnionEnum> unions = new LinkedHashMap<>();
 
     /** A union's enum: where it stands, and its members. */
-    private record UnionEnum(String type, List<Crossing.OneOf.Member> members, Written written) {
+    private record UnionEnum(String path, List<Crossing.OneOf.Member> members, Written written) {
     }
 
     /**
@@ -350,7 +350,7 @@ public final class RustBindings {
             return null;
         }
         if (told == null) {
-            return new Crossing.OneOf(made.type(), made.members(), null, made.written());
+            return new Crossing.OneOf(made.path(), made.members(), null, made.written(), reads);
         }
         List<Crossing.OneOf.Arm> arms = new ArrayList<>();
         for (Case of : told.cases()) {
@@ -360,9 +360,9 @@ public final class RustBindings {
             }
             arms.add(arm);
         }
-        return new Crossing.OneOf(made.type(), made.members(),
+        return new Crossing.OneOf(made.path(), made.members(),
                 new Crossing.OneOf.Told(symbol(Objects.requireNonNull(told.which())), arms),
-                made.written());
+                made.written(), reads);
     }
 
     /**
@@ -374,9 +374,10 @@ public final class RustBindings {
             Crossing.OneOf.Member member = made.members().get(at);
             Case each = union.cases().get(at);
             if (each.equals(of)) {
-                return new Crossing.OneOf.Arm(member, member.read() == null
-                        ? member.whole().of(List.of("value"))
-                        : carried(member.read(), member.whole()));
+                String read = member.read();
+                return new Crossing.OneOf.Arm(member, read == null
+                        ? () -> member.whole().of(List.of("value"))
+                        : () -> carried(read, member.whole()));
             }
         }
         if (of instanceof Case.Declared leaf) {
@@ -386,7 +387,7 @@ public final class RustBindings {
                         && it.declaration() instanceof Declaration.Sum sum
                         && cases(sum).contains(leaf.module() + "." + leaf.name())) {
                     Crossing.OneOf.Member member = made.members().get(at);
-                    return new Crossing.OneOf.Arm(member, member.whole().of(List.of("value")));
+                    return new Crossing.OneOf.Arm(member, () -> member.whole().of(List.of("value")));
                 }
             }
         }
@@ -427,14 +428,14 @@ public final class RustBindings {
                 case Case.Declared d -> {
                     Declared it = declared.get(d.module() + "." + d.name());
                     yield it == null ? null
-                            : new Crossing.OneOf.Member(it.name(), Crossing.Whole.handle(it.type()),
-                            null, null);
+                            : new Crossing.OneOf.Member(it.name(),
+                            Crossing.Whole.handle(it.type(), reads), null, null);
                 }
                 case Case.Primitive p -> {
                     Manifest.CaseCrossing crossing = manifest.crossing(p);
                     Word held = crossing.holds();
                     Crossing.Whole whole = held == null ? null
-                            : Crossing.Whole.primitive(p.primitive(), held);
+                            : Crossing.Whole.primitive(p.primitive(), held, reads);
                     yield whole == null ? null : new Crossing.OneOf.Member(p.primitive().spelt(), whole,
                             symbol(crossing.make()), symbol(Objects.requireNonNull(crossing.read())));
                 }
@@ -451,10 +452,9 @@ public final class RustBindings {
         String name = Structure.of(module.name(), union);
         List<String> path = path(module.name());
         Place at = moduleAt(path).shape;
-        boolean holds = members.stream().anyMatch(it -> it.whole().kind() == Crossing.Whole.Kind.HANDLE);
-        String lifetime = holds ? "<'run>" : "";
+        String lifetime = Crossing.OneOf.borrows(members) ? "<" + Crossing.RUN + ">" : "";
         String what = spelt(union);
-        return new UnionEnum("crate::" + String.join("::", path) + "::data::shape::" + name + lifetime,
+        return new UnionEnum("crate::" + String.join("::", path) + "::data::shape::" + name,
                 members, new Written(() -> {
                     if (!twice.isEmpty()) {
                         throw new NotBindable("the union `" + what + "` has two members that would"
@@ -476,7 +476,7 @@ public final class RustBindings {
      * The enum a function type is written as: where it stands, and whether a value the library made
      * can be called ({@code called}) and a host's own function handed over ({@code hosted}).
      */
-    private record FunctionEnum(String type, boolean called, boolean hosted, Written written) {
+    private record FunctionEnum(String path, boolean called, boolean hosted, Written written) {
     }
 
     /**
@@ -532,7 +532,7 @@ public final class RustBindings {
         String name = Structure.of(module.name(), value.type());
         List<String> path = path(module.name());
         FunctionEnum made = new FunctionEnum(
-                "crate::" + String.join("::", path) + "::data::shape::" + name + "<'run>", called, hosted,
+                "crate::" + String.join("::", path) + "::data::shape::" + name, called, hosted,
                 new Written(() -> write(module, value, name, called, hosted, takes, answers,
                         handed, answering)));
         functions.put(key, made);
@@ -552,15 +552,13 @@ public final class RustBindings {
         // Where a value the library made is called, these are what is handed over and answered.
         List<Crossing> handedOver = takes;
         Crossing answered = answers;
-        int before = at.items.length();
-
         List<String> inputs = java.util.stream.IntStream.range(0, takes.size())
                 .mapToObj(it -> "input" + it).toList();
         String host = name + "_Host";
         String kind = name + "_Kind";
-        String signed = "dyn for<'x> Fn(&mut crate::Run<'x>" + takes.stream()
-                .map(it -> ", " + it.owned().replace("'run", "'x")).collect(Collectors.joining())
-                + ") -> Result<" + answers.owned().replace("'run", "'x") + ", crate::HostError>";
+        String any = takes.stream().map(it -> ", " + it.owned("'x")).collect(Collectors.joining());
+        String signed = "dyn for<'x> Fn(&mut crate::Run<'x>" + any + ") -> Result<"
+                + answers.owned("'x") + ", crate::HostError>";
         String parameters = java.util.stream.IntStream.range(0, takes.size())
                 .mapToObj(it -> ", " + inputs.get(it) + ": " + takes.get(it).owned())
                 .collect(Collectors.joining());
@@ -589,8 +587,8 @@ public final class RustBindings {
             }
             List<String> rooms = rooms(callArm, "                ", answered.words());
             rooms.forEach(room -> given.add("&mut " + room));
-            callArm.append("                run.call(|| unsafe { (library.__symbols.")
-                    .append(symbol(Objects.requireNonNull(crossing.call()))).append(")(")
+            callArm.append("                run.call(|| unsafe { (")
+                    .append(reads.call(symbol(Objects.requireNonNull(crossing.call())))).append(")(")
                     .append(String.join(", ", given)).append(") })?;\n")
                     .append("                Ok(").append(answered.of(rooms)).append(")\n")
                     .append("            }\n");
@@ -605,19 +603,19 @@ public final class RustBindings {
         String function = name + "_hosted";
         if (hosted) {
             Manifest.FunctionMaking making = Objects.requireNonNull(crossing.make());
-            symbols.putIfAbsent(making.implement(), "rt::FunctionImplementFn");
+            String implement = reads.call(reads.ask(making.implement(), "rt::FunctionImplementFn"));
             wordArm.append("""
-                            @KIND@::Host(function) => {
+                            %s::Host(function) => {
                                 let library = run.library();
                                 let key = std::rc::Rc::as_ptr(function).cast::<()>() as usize;
                                 let hosted = %s { library, function: function.clone() };
                                 // SAFETY: the function is the library's making a value of this shape,
                                 // and the entry below is of the type it calls, reading the dispatch.
                                 Ok(unsafe {
-                                    run.host_function(library.__symbols.%s, %s as *const std::ffi::c_void, key, hosted)
+                                    run.host_function(%s, %s as *const std::ffi::c_void, key, hosted)
                                 })
                             }
-                    """.formatted(dispatch, making.implement(), function));
+                    """.formatted(kind, dispatch, implement, function));
             List<String> cParameters = new ArrayList<>();
             List<String> handedWords = new ArrayList<>();
             List<String> roomWords = new ArrayList<>();
@@ -735,15 +733,11 @@ public final class RustBindings {
                 %s        }
                     }
                 }
-                %s""".formatted(what, host, signed,
+                %s""".replace("@KIND@", kind).formatted(what, host, signed,
                 what.substring(0, 1).toUpperCase() + what.substring(1), name, host,
-                name, takes.stream().map(it -> ", " + it.owned().replace("'run", "'x"))
-                        .collect(Collectors.joining()), answers.owned().replace("'run", "'x"), name,
+                name, any, answers.owned("'x"), name,
                 parameters, answers.owned(), inputs.stream().map(it -> ", " + it)
                         .collect(Collectors.joining()), callArm, name, wordArm, entry));
-        // The one name the private enum has, filled into everything written above.
-        at.items.replace(before, at.items.length(),
-                at.items.substring(before).replace("@KIND@", kind));
     }
 
     /**
@@ -783,18 +777,15 @@ public final class RustBindings {
     /** The handle of the declared type {@code module.name}, or null where it has none. */
     private Crossing.@Nullable Whole handle(String module, String name) {
         Declared it = declared.get(module + "." + name);
-        return it == null ? null : Crossing.Whole.handle(it.type());
+        return it == null ? null : Crossing.Whole.handle(it.type(), reads);
     }
 
-    /** The field of the symbol table {@code function} is called through, noted to be looked up. */
+    /**
+     * The field of the symbol table {@code function} is called through, asked for: looked up where
+     * an expression calls through it ({@link Reads#call}).
+     */
     private String symbol(Function function) {
-        String type = functionType(function.takes(), function.answers());
-        String before = symbols.putIfAbsent(function.name(), type);
-        if (before != null && !before.equals(type)) {
-            throw new IllegalArgumentException("the manifest says " + function.name()
-                    + " is both " + before + " and " + type);
-        }
-        return function.name();
+        return reads.ask(function.name(), functionType(function.takes(), function.answers()));
     }
 
     /** The type of a pointer to a C function taking {@code takes} and answering {@code answers}. */
@@ -843,12 +834,6 @@ public final class RustBindings {
     /** The place of the behavior Rust calls {@code name} in {@code at}. */
     private static Place behavior(RustModule at, String name) {
         return at.behaviors.computeIfAbsent(name, key -> new Place());
-    }
-
-    /** {@code rust} with four columns taken off the front of every line. */
-    private static String outdented(String rust) {
-        return rust.lines().map(it -> it.startsWith("    ") ? it.substring(4) : it)
-                .map(it -> it + "\n").collect(Collectors.joining());
     }
 
     /** {@code rust} with four columns put before every line that has anything on it. */
@@ -933,12 +918,12 @@ public final class RustBindings {
         List<String> handed = given(body, "    ", names, takes);
         body.append("    let mut reading: rt::Word = std::ptr::null();\n");
         handed.add("&mut reading");
-        body.append("    run.call(|| unsafe { (library.__symbols.").append(function)
+        body.append("    run.call(|| unsafe { (").append(reads.call(function))
                 .append(")(").append(String.join(", ", handed)).append(") })?;\n");
         body.append("    // SAFETY: the library answered the reading, and the value it built, in"
                 + " this run.\n");
         body.append("    Ok(crate::Construction::of(unsafe {\n");
-        body.append("        library.__words.reading(reading, |value| {\n");
+        body.append("        ").append(reads.words()).append(".reading(reading, |value| {\n");
         body.append("            ").append(it.type())
                 .append("::__held(library, value.as_ptr().cast_const())\n");
         body.append("        })\n");
@@ -975,11 +960,11 @@ public final class RustBindings {
                     let length = i64::try_from(json.len()).expect("text's length is a 64-bit count");
                     let mut reading: rt::Word = std::ptr::null();
                     run.call(|| unsafe {
-                        (library.__symbols.%s)(json.as_ptr(), length, &mut reading)
+                        (%s)(json.as_ptr(), length, &mut reading)
                     })?;
                     // SAFETY: the library answered the reading, and the value it read, in this run.
                     Ok(unsafe {
-                        library.__words.reading(reading, |value| {
+                        %s.reading(reading, |value| {
                             %s::__held(library, value.as_ptr().cast_const())
                         })
                     })
@@ -993,7 +978,8 @@ public final class RustBindings {
                 ) -> impl crate::raoh::Decoder<crate::raoh::json::Json, Output = %s<'run>> + 'a {
                     decoding.reading(decode)
                 }
-                """.formatted(it.key(), it.type(), symbol(decode), it.type(), it.type()));
+                """.formatted(it.key(), it.type(), reads.call(symbol(decode)), reads.words(), it.type(),
+                it.type()));
     }
 
     /** {@code encode}: the value in its external form. */
@@ -1008,9 +994,9 @@ public final class RustBindings {
                     let (library, value) = value.held.own();
                     // SAFETY: the value is its library's and good for its run, and the text is
                     // read before anything else is made.
-                    unsafe { library.__words.text((library.__symbols.%s)(value)) }
+                    unsafe { %s.text((%s)(value)) }
                 }
-                """.formatted(it.key(), it.type(), symbol(encode)));
+                """.formatted(it.key(), it.type(), reads.words(), reads.call(symbol(encode))));
     }
 
     private void reader(Place at, Manifest.Module module, Declared it, Manifest.Field field) {
@@ -1031,7 +1017,7 @@ public final class RustBindings {
         rooms.forEach(room -> handed.add("&mut " + room));
         body.append("        // SAFETY: the value is its library's and good for `'run`, and so is what it"
                 + " holds.\n");
-        body.append("        unsafe { (library.__symbols.").append(symbol(read.function())).append(")(")
+        body.append("        unsafe { (").append(reads.call(symbol(read.function()))).append(")(")
                 .append(String.join(", ", handed)).append(") };\n");
         body.append("        ").append(crossing.of(rooms)).append("\n");
         at.items.append("""
@@ -1058,35 +1044,34 @@ public final class RustBindings {
                 matched.append("        ").append(place).append(" => Case::").append(arm.variant())
                         .append("(").append(arm.made()).append("),\n");
             }
-            String lifetime = lifetime(arms);
             at.items.append("""
 
                     /// Which case `value` is, as the value of that case.
-                    pub fn which%s(value: &%s<%s>) -> Case%s {
+                    pub fn which<'run>(value: &%s<'run>) -> Case<'run> {
                         let sum = *value;
                         let (library, value) = sum.held.own();
                         // SAFETY: the value is its library's and good for its run.
-                        match unsafe { (library.__symbols.%s)(value) } {
+                        match unsafe { (%s)(value) } {
                     %s        _ => unreachable!("the library answered a case `%s` does not have"),
                         }
                     }
-                    """.formatted(lifetime, it.type(), lifetime.isEmpty() ? "'_" : "'run", lifetime,
-                    symbol(Objects.requireNonNull(sum.which())), matched, it.key()));
+                    """.formatted(it.type(), reads.call(symbol(Objects.requireNonNull(sum.which()))),
+                    matched, it.key()));
             StringBuilder variants = new StringBuilder();
             for (CaseArm arm : new LinkedHashSet<>(arms)) {
                 if (arm.variant().equals(KEPT)) {
                     variants.append("    /// A case the model does not publish, as the value of `")
                             .append(it.key()).append("` it is.\n");
                 }
-                variants.append("    ").append(arm.variant()).append("(").append(arm.holds())
-                        .append("),\n");
+                variants.append("    ").append(arm.variant()).append("(").append(arm.type())
+                        .append("<'run>),\n");
             }
             at.items.append("""
 
                     /// The case a value of `%s` is, holding the value of that case.
-                    pub enum Case%s {
+                    pub enum Case<'run> {
                     %s}
-                    """.formatted(it.key(), lifetime, variants));
+                    """.formatted(it.key(), variants));
         }
         // A value of a case, or of a narrower sum, is a value of the sum as it is.
         Set<String> cases = cases(sum);
@@ -1109,13 +1094,11 @@ public final class RustBindings {
         }
     }
 
-    /** {@code <'run>} where a case holds a value of the run, and nothing where none does. */
-    private static String lifetime(List<CaseArm> arms) {
-        return arms.stream().anyMatch(it -> it.holds().contains("'run")) ? "<'run>" : "";
-    }
-
-    /** One case of a sum as {@code case} answers it: its variant, what it holds, and how it is made. */
-    private record CaseArm(String variant, String holds, String made) {
+    /**
+     * One case of a sum as {@code which} answers it: its variant, the type of the handle it holds,
+     * which is good for the run, and how it is made.
+     */
+    private record CaseArm(String variant, String type, String made) {
     }
 
     /**
@@ -1139,10 +1122,10 @@ public final class RustBindings {
         }
         List<CaseArm> arms = new ArrayList<>();
         Set<String> variants = new java.util.HashSet<>();
-        CaseArm kept = new CaseArm(KEPT, of.type() + "<'run>", "sum");
+        CaseArm kept = new CaseArm(KEPT, of.type(), "sum");
         for (Case.Declared each : sum.cases()) {
             Declared it = declared.get(each.module() + "." + each.name());
-            CaseArm arm = it == null ? kept : new CaseArm(it.name(), it.type() + "<'run>",
+            CaseArm arm = it == null ? kept : new CaseArm(it.name(), it.type(),
                     "unsafe { " + it.type() + "::__held(library, value) }");
             if (!variants.add(arm.variant()) && arm != kept) {
                 throw new NotBindable("two cases of `" + of.key() + "` would both be `"
@@ -1158,10 +1141,10 @@ public final class RustBindings {
      * and made as {@code whole} makes one: the word read first, so that what reads it and what
      * makes of it are two blocks and not one inside the other.
      */
-    private static String carried(String read, Crossing.Whole whole) {
+    private String carried(String read, Crossing.Whole whole) {
         // Read as the case the library said the value is, which it answers it is.
-        String word = "{ let mut held = unsafe { std::mem::zeroed() }; if unsafe { (library.__symbols."
-                + read + ")(value, &mut held) } == 0 { unreachable!(\"the library read a value as a"
+        String word = "{ let mut held = unsafe { std::mem::zeroed() }; if unsafe { ("
+                + reads.call(read) + ")(value, &mut held) } == 0 { unreachable!(\"the library read a value as a"
                 + " case it said it is not\") } held }";
         String made = whole.of(List.of("held"));
         return made.equals("held") ? word : "{ let held = " + word + "; " + made + " }";
@@ -1208,9 +1191,9 @@ public final class RustBindings {
             return;
         }
         at.result = true;
-        String lifetime = union.type().endsWith("<'run>") ? "<'run>" : "";
+        String lifetime = union.borrows() ? "<" + Crossing.RUN + ">" : "";
         at.items.append("\n/// What `").append(key).append("` answers: one of the members of the"
-                + " union.\npub type Result").append(lifetime).append(" = ").append(union.type())
+                + " union.\npub type Result").append(lifetime).append(" = ").append(union.owned())
                 .append(";\n");
     }
 
@@ -1274,7 +1257,7 @@ public final class RustBindings {
         handed.addAll(given(body, inner, names, takes));
         List<String> rooms = rooms(body, inner, answers.words());
         rooms.forEach(room -> handed.add("&mut " + room));
-        body.append(inner).append("run.call(|| unsafe { (library.__symbols.").append(symbol(function))
+        body.append(inner).append("run.call(|| unsafe { (").append(reads.call(symbol(function)))
                 .append(")(").append(String.join(", ", handed)).append(") })?;\n");
         body.append(inner).append("Ok(").append(answers.of(rooms)).append(")\n");
         return "\n" + indent + "/// " + doc + "\n" + indent + declared + "("
@@ -1426,7 +1409,7 @@ public final class RustBindings {
         List<String> names = RustNames.parameters(injection.parameters().stream()
                 .map(Manifest.NamedParameter::name).toList(), "a parameter of " + what);
         result(at, it.key(), answers);
-        symbols.putIfAbsent(injection.implement(), "rt::ImplementFn");
+        String implement = reads.ask(injection.implement(), "rt::ImplementFn");
 
         List<String> parameters = new ArrayList<>();
         for (int place = 0; place < takes.size(); place++) {
@@ -1492,7 +1475,7 @@ public final class RustBindings {
                     let implemented = unsafe {
                         rt::Implemented::new(
                             rt::Loaded::runtime(library),
-                            library.__symbols.%s,
+                            %s,
                             entry as *const std::ffi::c_void,
                             dispatch,
                         )
@@ -1526,7 +1509,7 @@ public final class RustBindings {
                 }
                 """.formatted(it.key(), it.key(),
                 parameters.stream().map(p -> ", " + p).collect(Collectors.joining()), RESULT,
-                answers.owned(), it.key(), it.key(), injection.implement(), rows.listed(),
+                answers.owned(), it.key(), it.key(), reads.call(implement), rows.listed(),
                 rows.evaluated(), String.join(", ", cParameters),
                 made, arguments.stream().map(a -> ", " + a).collect(Collectors.joining()),
                 written));
@@ -1566,12 +1549,12 @@ public final class RustBindings {
                 case Manifest.Row.Unreproducible(String why) ->
                         "crate::RowKind::Unreproducible(" + RustNames.literal(why) + ")";
             };
-            rows.append("            crate::Row::new(\n")
-                    .append("                ").append(RustNames.literal(it.key())).append(",\n")
-                    .append("                ").append(example.at()).append(",\n")
-                    .append("                ").append(identity).append(",\n")
-                    .append("                ").append(kind).append(",\n")
-                    .append("            ),\n");
+            rows.append("        crate::Row::new(\n")
+                    .append("            ").append(RustNames.literal(it.key())).append(",\n")
+                    .append("            ").append(example.at()).append(",\n")
+                    .append("            ").append(identity).append(",\n")
+                    .append("            ").append(kind).append(",\n")
+                    .append("        ),\n");
             switch (example.row()) {
                 case Manifest.Row.Asserted asserted when asserted.run().available() != null ->
                         arms.append("""
@@ -1580,30 +1563,31 @@ public final class RustBindings {
                                         let mut answer: rt::Word = std::ptr::null();
                                         // SAFETY: the function is the row's, handed what it takes.
                                         let called = run.call(|| unsafe {
-                                            (library.__symbols.%s)(capabilities, &mut kept, &mut answer)
+                                            (%s)(capabilities, &mut kept, &mut answer)
                                         });
                                         // SAFETY: read only where the call answered and wrote the
                                         // answer, a string of this run.
                                         crate::RowOutcome::asserted(called, kept, answer, |answer| unsafe {
-                                            library.__words.text(answer)
+                                            %s.text(answer)
                                         })
                                     }
                         """.formatted(example.at(),
-                                symbol(Objects.requireNonNull(asserted.run().available()))));
+                                reads.call(symbol(Objects.requireNonNull(asserted.run().available()))),
+                                reads.words()));
                 case Manifest.Row.Owed(Function run) -> arms.append("""
                                     %s => {
                                         let mut answer: rt::Word = std::ptr::null();
                                         // SAFETY: the function is the row's, handed what it takes.
                                         let called = run.call(|| unsafe {
-                                            (library.__symbols.%s)(capabilities, &mut answer)
+                                            (%s)(capabilities, &mut answer)
                                         });
                                         // SAFETY: read only where the call answered and wrote the
                                         // answer, a string of this run.
                                         crate::RowOutcome::owed(called, answer, |answer| unsafe {
-                                            library.__words.text(answer)
+                                            %s.text(answer)
                                         })
                                     }
-                        """.formatted(example.at(), symbol(run)));
+                        """.formatted(example.at(), reads.call(symbol(run)), reads.words()));
                 default -> {
                 }
             }
@@ -1639,7 +1623,7 @@ public final class RustBindings {
                 %s    ];
                     ROWS
                 }
-                """.formatted(it.key(), outdented(rows.toString())), """
+                """.formatted(it.key(), rows), """
 
                     /// What `row`, one of [`examples`], comes to with this implementation answering
                     /// it, run in `run`: whether the answer keeps the row, as the library's equality says,
@@ -1682,7 +1666,7 @@ public final class RustBindings {
             }
         }
         String bind = construction == null || construction.bind() == null ? "None"
-                : "Some(library.__symbols." + symbol(construction.bind()) + ")";
+                : "Some(" + reads.call(symbol(construction.bind())) + ")";
         List<String> requirementNames = RustNames.parameters(requires.stream()
                 .map(Manifest.Required::name).toList(), "what " + what + " requires");
         List<String> requirementParameters = new ArrayList<>();
@@ -1735,17 +1719,6 @@ public final class RustBindings {
     // The crate.
 
     /**
-     * Everything written in the crate's modules, which what the crate root holds is asked of. What
-     * is asked is whether the code reads a field of the library, and the fields begin with
-     * {@code __}, which begins no name of a model's: so a name of the model's written there, in
-     * code or in a comment, is never read as one.
-     */
-    private String modulesWritten() {
-        return tree.values().stream().flatMap(it -> it.places().stream()).map(it -> it.items)
-                .collect(Collectors.joining());
-    }
-
-    /**
      * The crate's root, which names the model's top modules beside what the binding offers of its
      * own, and the module that defines the library, which holds no name of the model's.
      */
@@ -1778,13 +1751,17 @@ public final class RustBindings {
 
                 pub use self::__library::{Decoding, Library, Run, Scope};
 
+                // The runtime, as every module's code names it: a name the root declares is one no
+                // module of the crate holds, so `rt::` is the runtime's wherever it is written.
+                extern crate souther_binding_runtime as rt;
+
                 mod __ffi;
                 mod __library;
                 %s""".formatted(modules));
         // The runtime's own functions for text, a Decimal, a temporal and a reading are loaded
         // where something reads them, and a binding whose values hold none of them has no field
         // nothing reads.
-        boolean words = modulesWritten().contains("library.__words.");
+        boolean words = reads.readsWords();
         String rust = header() + """
                 //! The library the binding was generated for, and a run of it.
 
@@ -1891,31 +1868,14 @@ public final class RustBindings {
     }
 
     /**
-     * The table of every function the crate calls, and of nothing else: what is written is read for
-     * each field it calls through, so a function asked for and never called (one way of the two a
-     * union is carried through, say) is not looked up.
-     *
-     * @throws IllegalStateException where the crate calls through a field no function was asked for
+     * The table of every function the crate calls, and of nothing else: each the code calls through
+     * as it was written ({@link Reads}), so a function asked for and never called (one way of the
+     * two a union is carried through, say) is not looked up.
      */
     private void ffi() throws IOException {
-        java.util.regex.Matcher called = java.util.regex.Pattern.compile("\\.__symbols\\.([A-Za-z0-9_]+)")
-                .matcher(modulesWritten());
-        Set<String> calls = new LinkedHashSet<>();
-        while (called.find()) {
-            calls.add(called.group(1));
-        }
-        for (String name : calls) {
-            if (!symbols.containsKey(name)) {
-                throw new IllegalStateException("the crate calls " + name + ", which nothing asked"
-                        + " the table for");
-            }
-        }
         StringBuilder fields = new StringBuilder();
         StringBuilder loads = new StringBuilder();
-        for (Map.Entry<String, String> it : symbols.entrySet()) {
-            if (!calls.contains(it.getKey())) {
-                continue;
-            }
+        for (Map.Entry<String, String> it : reads.called().entrySet()) {
             fields.append("    pub(crate) ").append(it.getKey()).append(": ").append(it.getValue())
                     .append(",\n");
             loads.append("                ").append(it.getKey()).append(": library.function(\"")
@@ -1923,8 +1883,6 @@ public final class RustBindings {
         }
         String rust = header() + """
                 //! Every function of the library the binding calls, as the manifest says it is.
-
-                use souther_binding_runtime as rt;
 
                 pub(crate) struct Symbols {
                 %s}
@@ -2011,17 +1969,9 @@ public final class RustBindings {
         return rust.toString();
     }
 
-    /**
-     * The runtime named as a place's code names it: {@code rt::} where a path begins, and not the
-     * end of a longer segment ({@code cart::}) or a segment inside a path ({@code crate::rt::}).
-     */
-    private static final Pattern RUNTIME = Pattern.compile("(?<![\\w:])rt::");
-
     /** {@code place} as the module {@code declared} declares, said to be {@code doc}. */
     private static String placed(String doc, String declared, Place place) {
-        String uses = RUNTIME.matcher(place.items).find()
-                ? "use ::souther_binding_runtime as rt;\n" : "";
-        return "\n/// " + doc + "\n" + declared + " {\n" + indented(uses + place.items) + "}\n";
+        return "\n/// " + doc + "\n" + declared + " {\n" + indented(place.items.toString()) + "}\n";
     }
 
     private void cargo() throws IOException {

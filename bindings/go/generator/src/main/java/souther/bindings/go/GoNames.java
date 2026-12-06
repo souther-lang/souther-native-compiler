@@ -107,13 +107,22 @@ final class GoNames {
     }
 
     /**
+     * Whether Go refuses {@code name} as the name a package clause gives a package another one
+     * imports: what is no identifier, the blank one, a word of Go, {@code main}, which is a
+     * program and is not imported, and {@code init}, which a file declares only as a function.
+     */
+    private static boolean namesNoImportedPackage(String name) {
+        return !isIdentifier(name) || name.equals("_") || KEYWORDS.contains(name)
+                || name.equals("main") || name.equals("init");
+    }
+
+    /**
      * Whether Go takes {@code name}, a name of the model's, for no package's name, reads a
      * directory of that name as more than a package, or takes it for no part of the path a host
      * imports the package by.
      */
     private static boolean namesNoPackage(String name) {
-        return KEYWORDS.contains(name) || name.equals("main") || name.equals("init")
-                || DIRECTORIES.contains(name) || !isPathPart(name);
+        return namesNoImportedPackage(name) || DIRECTORIES.contains(name) || !isPathPart(name);
     }
 
     /**
@@ -201,8 +210,7 @@ final class GoNames {
             String[] parts = importPath.split("/");
             name = parts[parts.length - 2].replaceAll("[^A-Za-z0-9_]", "_");
         }
-        if (!isIdentifier(name) || Character.isDigit(name.charAt(0))
-                || KEYWORDS.contains(name) || name.equals("main") || name.equals("_")) {
+        if (namesNoImportedPackage(name)) {
             throw new NotBindable("the package `" + importPath + "` is named `" + name
                     + "`, which Go cannot name a package");
         }

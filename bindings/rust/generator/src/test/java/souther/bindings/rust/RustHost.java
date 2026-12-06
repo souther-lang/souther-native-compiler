@@ -255,12 +255,14 @@ final class RustHost extends HostSuite {
 
     /**
      * What a scope holding a name of the model's is written of, line by line: a comment, an
-     * attribute, a module declared, a name offered from where it is defined, and the two modules
-     * the generated places are under. Nothing that does anything is among them, so no name a model
-     * chooses is read where generated code meant Rust's own or the runtime's.
+     * attribute, a module declared, the runtime named as the places name it, a name offered from
+     * where it is defined, and the two modules the generated places are under. Nothing that does
+     * anything is among them, so no name a model chooses is read where generated code meant Rust's
+     * own or the runtime's.
      */
     private static final java.util.regex.Pattern NO_CODE = java.util.regex.Pattern.compile(
-            "|//.*|#!?\\[.*|\\)\\]|mod __\\w+;|pub mod (behavior|data) \\{|\\}"
+            "|//.*|#!?\\[.*|\\)\\]|mod __\\w+;|extern crate souther_binding_runtime as rt;"
+                    + "|pub mod (behavior|data) \\{|\\}"
                     + "|pub use (::souther_binding_runtime::\\{|self::__library::\\{.*\\};"
                     + "|self::data::declared::(r#)?\\w+::Type as (r#)?\\w+;)|\\};");
 
