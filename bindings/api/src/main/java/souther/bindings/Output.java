@@ -15,11 +15,19 @@ import java.util.Objects;
 
 /**
  * The files a binding is, each taken where it is to be written before any is written, so that no
- * two things a generator writes are one file or one directory anywhere a binding is unpacked.
+ * two things a generator writes are one file or one directory by the rule names are compared with
+ * here.
+ *
+ * <p>That rule is one this applies wherever it runs, and not what some file system does: two names
+ * are one where they are the same letters once case is folded ({@code toUpperCase} and then
+ * {@code toLowerCase}, of no locale) and they are composed the one way (NFC). It is what keeps a
+ * binding the same on a disk that tells case apart and on one that does not. It says nothing of a
+ * name a file system or a tool takes for no file at all, which is for the generator that knows
+ * its tools to ask.
  *
  * <p>Three questions are asked of every place, at each directory on the way to it and not of the
- * path as a whole. Whether the name is another's there to a file system that does not tell case
- * apart: two spellings of one such name are refused, whatever disk this is written to. Whose the
+ * path as a whole. Whether the name is another's there by that rule: two spellings of one such
+ * name are refused, whatever disk this is written to. Whose the
  * directory is: one is either shared, with several things written under it and each of them taking
  * its own name there, or it is the directory of one thing the generator writes, and then nothing
  * else is written under it, a module of the model's least of all. And whether the file is written
@@ -177,8 +185,8 @@ public final class Output {
     }
 
     /**
-     * {@code name} as a file system that does not tell case apart compares it: every letter's case
-     * folded, and composed the one way.
+     * {@code name} as names are compared here: every letter's case folded, and composed the one
+     * way.
      */
     private static String folded(String name) {
         return Normalizer.normalize(

@@ -5,6 +5,7 @@ import souther.bindings.NotBindable;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -75,17 +76,52 @@ final class GoNames {
     private static final Set<String> DIRECTORIES = Set.of("internal", "vendor", "testdata");
 
     /**
-     * Whether Go takes {@code name}, a name of the model's, for no package's name or reads a
-     * directory of that name as more than a package.
+     * What Windows reads as a device and not a file, in small letters. Go takes none of them as a
+     * part of an import path, in whatever case and wherever it runs.
      */
-    private static boolean namesNoPackage(String name) {
-        return KEYWORDS.contains(name) || name.equals("main") || DIRECTORIES.contains(name);
+    private static final Set<String> DEVICES = Set.of("con", "prn", "aux", "nul", "com1", "com2",
+            "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4",
+            "lpt5", "lpt6", "lpt7", "lpt8", "lpt9");
+
+    /** Whether Go takes {@code letter} in a part of the import path of a module. */
+    private static boolean inAPath(int letter) {
+        return letter < 0x80 && (Character.isLetterOrDigit(letter) || "-._~".indexOf(letter) >= 0);
     }
 
     /**
-     * The directory of the package written for {@code name} of the model's: the name, or the name
-     * and a hyphen where Go would not take the name. No name of a model has a hyphen, so the
-     * directory is no other name's, and it depends on the name alone.
+     * Whether Go takes {@code part} as one part of the import path of a module, as its own check of
+     * a path does: letters and digits of ASCII and {@code -._~}, not ending in a dot nor starting
+     * with one, and not a device's name before its first dot.
+     */
+    static boolean isPathPart(String part) {
+        if (part.isEmpty() || part.startsWith(".") || part.endsWith(".")
+                || !part.codePoints().allMatch(GoNames::inAPath)) {
+            return false;
+        }
+        int dot = part.indexOf('.');
+        return !DEVICES.contains(asciiLower(dot < 0 ? part : part.substring(0, dot)));
+    }
+
+    private static String asciiLower(String name) {
+        return name.toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * Whether Go takes {@code name}, a name of the model's, for no package's name, reads a
+     * directory of that name as more than a package, or takes it for no part of the path a host
+     * imports the package by.
+     */
+    private static boolean namesNoPackage(String name) {
+        return KEYWORDS.contains(name) || name.equals("main") || DIRECTORIES.contains(name)
+                || !isPathPart(name);
+    }
+
+    /**
+     * The directory of the package written for {@code name} of the model's, which is a part of the
+     * path a host imports it by: the name, or the name and a hyphen where Go would not take the
+     * name. No name of a model has a hyphen, so the directory is no other name's, and it depends on
+     * the name alone. Every letter of a name the binding writes is one an import path has
+     * ({@link #isIdentifier}), so the hyphen is all a name ever needs.
      */
     static String directory(String name) {
         return namesNoPackage(name) ? name + "-" : name;
@@ -143,12 +179,10 @@ final class GoNames {
      * host depends on it by.
      */
     static String importPath(String path) {
-        if (path.isEmpty() || path.startsWith("/") || path.endsWith("/") || path.contains("//")
-                || !path.matches("[A-Za-z0-9._~/-]+")
-                || Arrays.stream(path.split("/")).anyMatch(part -> part.equals(".")
-                        || part.equals("..") || part.startsWith("."))) {
+        if (path.startsWith("-") || !Arrays.stream(path.split("/", -1)).allMatch(GoNames::isPathPart)) {
             throw new NotBindable("a package is named by an import path of letters, digits and"
-                    + " `._~-` in parts between `/`, and not `" + path + "`");
+                    + " `._~-` in parts between `/`, none of them the name of a device, and not `"
+                    + path + "`");
         }
         if (!path.split("/")[0].contains(".")) {
             throw new NotBindable("a package another module depends on has a `.` in the first part of"

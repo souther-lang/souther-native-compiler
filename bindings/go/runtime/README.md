@@ -167,7 +167,8 @@ package is named as the model names what it is of (`shop/data/declared/Order` is
 `shop/behavior/lineOf` is package `lineOf`), so a host that has a variable of a behavior's name
 imports the behavior's package by another. Where Go takes the name for no package's, or reads a
 directory of that name as more than a package (a word of Go, `main`, `internal`, `vendor`,
-`testdata`), the directory is the name and a hyphen and the package the name and an underscore
+`testdata`), or takes in no import path (a device's name to Windows in any case, as `CON`, `nul`,
+`com1`, which Go refuses wherever it runs), the directory is the name and a hyphen and the package the name and an underscore
 (`behavior/select-`, package `select_`), and a part of a module's name is written the same way
 (`example.com/acme/internal-` for the module `internal`). Two names under one directory that differ only in case
 are refused, wherever the binding is generated, since some file systems would write them as one.

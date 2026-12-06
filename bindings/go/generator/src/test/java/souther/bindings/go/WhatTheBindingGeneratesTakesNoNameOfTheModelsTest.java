@@ -30,15 +30,16 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
 
     /**
      * Fields called what a value is held by and what the binding does with one, types called what
-     * the binding writes for a type and for a behavior, and behaviors called a word of Go's and a
-     * word of the binding's.
+     * the binding writes for a type and for a behavior, behaviors called a word of Go's and a
+     * word of the binding's, and a type and a behavior called what no import path has a part
+     * called.
      */
     private static final String NAMES = """
             module m exposing ( Order, Paid, Unpaid, State, NewOrder, OrderCase, OrderDecoder,
                                 DecodeOrder, StateCase, StateFromPaid, StateKept, CaseKept, PickImplementation,
                                 ImplementPick, PickExamples, BindUseIt, UseItBound, Result, Bound,
                                 Call, Case, New, Which, Behavior, Tri, Kept, orderOf, stateOf, useIt,
-                                pickBound, select, main, calling, bind, triOf )
+                                pickBound, select, main, calling, bind, triOf, CON, nul )
 
             data Order = { ref__: Int, cap__: Int, host__: Int, encode: Int, decode: Int,
                            which: Int, call: Int, ref: Int }
@@ -101,6 +102,11 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
 
             behavior triOf : (n: Int) -> Tri
             let triOf (n) = if n > 1 then Kept(n) else if n > 0 then Hidden(n) else Paid
+
+            data CON = Int
+
+            behavior nul : (n: Int) -> CON
+            let nul (n) = CON(n)
             """;
 
     /**
@@ -128,6 +134,8 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
             	"example.com/names/internal-/behavior/cOf"
             	"example.com/names/m"
             	"example.com/names/m/behavior/bind"
+            	nul_ "example.com/names/m/behavior/nul-"
+            	CON_ "example.com/names/m/data/declared/CON-"
             	"example.com/names/m/behavior/calling"
             	main_ "example.com/names/m/behavior/main-"
             	"example.com/names/m/behavior/orderOf"
@@ -206,6 +214,8 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
             				fmt.Println("tri: the type called Kept", it.Value())
             			}
             		}
+            		var device m.CON = made(CON_.New(r, 11))
+            		fmt.Println("devices:", device.Value(), made(nul_.Call(r, 12)).Value())
             		var held internal_.C = made(cOf.Call(r, 9))
             		fmt.Println("internal:", held.C())
             		return nil
@@ -232,6 +242,7 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
                 tri: paid
                 tri: kept by the model
                 tri: the type called Kept 2
+                devices: 11 12
                 internal: 9
                 """);
     }

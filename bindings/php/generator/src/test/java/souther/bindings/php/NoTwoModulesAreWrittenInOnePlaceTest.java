@@ -30,6 +30,13 @@ class NoTwoModulesAreWrittenInOnePlaceTest {
                 "`shop.Data.Declared`", "data of module `shop`");
     }
 
+    /** Two modules PHP would write as one namespace, and every class of the two as one another's. */
+    @Test
+    void twoModulesThatAreOneNamespaceAreRefused(@TempDir Path into) {
+        refused(into, TestLibrary.ofModules("shop.order", "Shop.order"),
+                "`shop.order`", "`Shop.order`");
+    }
+
     @Test
     void modulesWhoseNamespacesAreOneShareIt(@TempDir Path into) throws Exception {
         PhpBindings.generate(TestLibrary.ofModules("shop.order", "Shop.customer", "shop"),

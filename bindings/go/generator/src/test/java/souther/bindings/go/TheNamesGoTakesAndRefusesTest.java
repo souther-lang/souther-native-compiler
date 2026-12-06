@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import souther.bindings.NotBindable;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -17,10 +18,30 @@ class TheNamesGoTakesAndRefusesTest {
         assertThat(GoNames.importPath("example.com/a-b/c_d~e")).isEqualTo("example.com/a-b/c_d~e");
         for (String refused : List.of("acme", "", "/example.com/x", "example.com/x/", "example.com//x",
                 "example.com/../x", "example.com/./x", "example.com/a b", "example.com/.hidden",
-                "example.com/1x", "example.com/main", "example.com/type", "example.com/é")) {
+                "example.com/1x", "example.com/main", "example.com/type", "example.com/é",
+                "example.com/con/x", "example.com/NUL.d/x", "example.com/x./y", "-x.com/y")) {
             assertThatThrownBy(() -> GoNames.importPath(refused)).as(refused)
                     .isInstanceOf(NotBindable.class);
         }
+    }
+
+    /**
+     * A name is a part of the path a host imports its package by, and Go takes fewer names there
+     * than it takes for a package's: no name of a device, in any case, wherever Go runs. Each is
+     * written before a hyphen as a word of Go's is, and what starts with one is left as it is.
+     */
+    @Test
+    void aNameOfADeviceIsNoPartOfAnImportPathAndIsWrittenBeforeAHyphen() {
+        Map<String, String> directories = Map.of("Order", "Order", "select", "select-",
+                "CON", "CON-", "nul", "nul-", "Com1", "Com1-", "lpt9", "lpt9-", "prn", "prn-",
+                "console", "console", "com10", "com10", "aux_", "aux_");
+
+        directories.forEach((name, directory) -> {
+            assertThat(GoNames.directory(name)).as(name).isEqualTo(directory);
+            assertThat(GoNames.isPathPart(directory)).as(directory).isTrue();
+        });
+        assertThat(GoNames.packageIn("CON-")).isEqualTo("CON_");
+        assertThat(GoNames.modulePath("shop.aux")).containsExactly("shop", "aux-");
     }
 
     @Test
