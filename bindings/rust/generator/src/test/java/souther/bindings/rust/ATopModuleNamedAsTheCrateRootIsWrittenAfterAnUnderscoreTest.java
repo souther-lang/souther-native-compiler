@@ -18,7 +18,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * declares there. A top module called what the root declares is written after a {@code _}, which
  * begins no name of a model's: a host reaches it at that path, beside the root's own of the name,
  * and the crate is one rustc builds. A module of that name under another is written as it is
- * called.
+ * called. The runtime is one of the root's names, {@code rt}, which every generated module's code
+ * calls through: a model's {@code rt} at the top and one under a module whose code calls it leave
+ * that code calling the runtime.
  */
 class ATopModuleNamedAsTheCrateRootIsWrittenAfterAnUnderscoreTest {
 
@@ -53,7 +55,15 @@ class ATopModuleNamedAsTheCrateRootIsWrittenAfterAnUnderscoreTest {
             """;
 
     private static final HostSuite.Scenario SCENARIO =
-            RustHost.HOSTS.scenario(HOST, "rooted", DECODING);
+            RustHost.HOSTS.scenario(HOST, "rooted", DECODING, """
+                    module rt exposing ( Tag )
+
+                    data Tag = Int
+                    """, """
+                    module Decoding.rt exposing ( Mark )
+
+                    data Mark = Int
+                    """);
 
     @Test
     void aHostReachesATopModuleNamedAsTheDecodingARunLendsBesideIt() throws Exception {
