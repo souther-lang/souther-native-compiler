@@ -18,6 +18,14 @@ on:
   pull_request:
   workflow_call:
 
+# Maven keeps what it downloads under ~/.m2/repository/cached and what a build installs under
+# ~/.m2/repository/installed, so a job caches the first and never what it built itself. It is also
+# told not to fetch the list of prefixes a repository holds before resolving from it: the list only
+# lets it skip asking for what the repository lacks, and Central answers that fetch with HTTP 429 as
+# it does any other. MAVEN_ARGS is read by Maven 3.9 and later.
+env:
+  MAVEN_ARGS: -Daether.enhancedLocalRepository.split=true -Daether.remoteRepositoryFilter.prefixes=false
+
 jobs:
   build:
     if: github.event_name != 'pull_request' || github.head_ref != 'develop'
@@ -33,7 +41,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+
+      # The Maven the runner has, which has to be 3.9 or later for MAVEN_ARGS above to be read.
+      - run: mvn --version
+
+      # A cache of this job's own, of what Maven downloaded. A key is saved once, by the first job to
+      # finish, so a key the jobs shared would keep only what that job resolved. What a job resolves
+      # is set by the POMs and by the commands this workflow and the scripts it runs give Maven, so
+      # the key hashes those; a key not found starts from the job's last cache.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.m2/repository/cached
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ matrix.on }}-${{ hashFiles('**/pom.xml', '.github/workflows/build.yml', 'scripts/souther-native', 'scripts/upstream-premises.sh') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ matrix.on }}-
 
       # PHP with FFI, because what a build hands a host is held to a reader of C declarations
       # that has no preprocessor, and PHP's `FFI::cdef` is the one the tests run. The version is
@@ -220,7 +240,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+      # A cache of this job's own, as the build's is, for the reason given there.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.m2/repository/cached
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('**/pom.xml', '.github/workflows/build.yml', 'scripts/souther-native', 'scripts/upstream-premises.sh') }}
+          restore-keys: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
       - run: scripts/upstream-premises.sh
         env:
           GH_TOKEN: ${{ github.token }}

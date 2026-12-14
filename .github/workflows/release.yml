@@ -15,6 +15,12 @@ on:
 permissions:
   contents: read
 
+# What Maven downloads is kept apart from what a build installs, and the list of prefixes is not
+# fetched, as in the build (whose workflow says why). A called workflow does not take this one's
+# env, so the build sets its own.
+env:
+  MAVEN_ARGS: -Daether.enhancedLocalRepository.split=true -Daether.remoteRepositoryFilter.prefixes=false
+
 jobs:
   # The build of the commit that is tagged, run here and not remembered from when it was pushed: a tag
   # can be put on any commit, and what is published from a commit that does not pass is a compiler that
@@ -77,7 +83,18 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+
+      # A cache of this job's own, of what Maven downloaded, as each job of the build has. A tag is a
+      # ref of its own and reads no cache develop saved, so where this job has none yet it starts
+      # from what the build's Linux job saved earlier in this run, which resolved the same reactor.
+      # The publication's plugins are what it fetches on top.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.m2/repository/cached
+          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('**/pom.xml', '.github/workflows/release.yml') }}
+          restore-keys: |
+            maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
+            maven-${{ runner.os }}-${{ runner.arch }}-build-ubuntu-latest-
 
       - name: The version the tag names
         run: |
