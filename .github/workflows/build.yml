@@ -245,11 +245,11 @@ jobs:
       # A cache of this job's own, as the build's is, for the reason given there.
       - uses: ./.github/actions/maven-repository-restore
         with:
-          cache: probe-${{ github.run_id }}
-      - run: scripts/upstream-premises.sh && exit 1
+          cache: premises
+      - run: scripts/upstream-premises.sh
         env:
           GH_TOKEN: ${{ github.token }}
       - if: success() || failure()
         uses: ./.github/actions/maven-repository-save
         with:
-          cache: probe-${{ github.run_id }}
+          cache: premises
