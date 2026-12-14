@@ -84,17 +84,15 @@ jobs:
           distribution: temurin
           java-version: '25'
 
-      # A cache of this job's own, of what Maven downloaded, as each job of the build has. A tag is a
-      # ref of its own and reads no cache develop saved, so where this job has none yet it starts
-      # from what the build's Linux job saved earlier in this run, which resolved the same reactor.
-      # The publication's plugins are what it fetches on top.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      # A cache of this job's own, of what Maven downloaded, as each job of the build has. A run for
+      # a tag restores only what was saved for that tag or for the default branch, main, and nothing
+      # saves a Maven cache for main. So the first run for a tag finds no cache of this job's, and
+      # starts from the one the build's Linux job saved earlier in the run, which resolved the same
+      # reactor; a rerun for the tag finds this job's own.
+      - uses: ./.github/actions/maven-repository-restore
         with:
-          path: ~/.m2/repository/cached
-          key: maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('**/pom.xml', '.github/workflows/release.yml') }}
-          restore-keys: |
-            maven-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
-            maven-${{ runner.os }}-${{ runner.arch }}-build-ubuntu-latest-
+          cache: release
+          fallback: build-ubuntu-latest
 
       - name: The version the tag names
         run: |
@@ -124,6 +122,13 @@ jobs:
         run: >-
           mvn --batch-mode -Ppublication -DskipTests -Dexec.skip=true deploy
           -DaltDeploymentRepository=release::file:./maven-repo
+
+      # After the last step that resolves into this job's local repository: the testkit's
+      # acceptance below resolves into one of its own.
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: release
 
       # This job resolves Souther again, apart from the build it called. The two are the same Souther
       # only where souther.version names a release, which no repository can change, so a publication
