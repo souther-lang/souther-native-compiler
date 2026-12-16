@@ -36,6 +36,14 @@ sealed interface Crossing {
     /** The zero value of {@link #type}, which a function answers alongside a failure. */
     String zero(Body.Imports imports);
 
+    /**
+     * Whether {@link #type} is Go's own {@code string}, as a type's identity goes, and not only
+     * spelt so: what a method answering it implements depends on that.
+     */
+    default boolean isGoString() {
+        return false;
+    }
+
     /** The words it is handed over as, in order. */
     default List<Word> words() {
         return shape().words();
@@ -117,6 +125,11 @@ sealed interface Crossing {
                 case INSTANT -> imports.souther() + ".Instant";
                 case HANDLE -> imports.named(declared.importPath(), declared.name());
             };
+        }
+
+        @Override
+        public boolean isGoString() {
+            return kind == Kind.STRING;
         }
 
         @Override

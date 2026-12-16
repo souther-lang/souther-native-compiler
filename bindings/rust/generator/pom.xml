@@ -51,6 +51,22 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- What the runtime crate says of itself, its version and the Rust it asks for in its
+                 Cargo.toml and its protocol in its lib.rs, which the crates are written against:
+                 copied in, so that it is stated only there. -->
+            <resource>
+                <directory>${project.basedir}/../runtime</directory>
+                <includes>
+                    <include>Cargo.toml</include>
+                    <include>src/lib.rs</include>
+                </includes>
+                <targetPath>souther/bindings/rust/runtime</targetPath>
+            </resource>
+        </resources>
         <plugins>
             <!-- Which generator the jar is and what it is compatible with, read by the command before
                  any of the jar's code runs (souther.bindings.BindingApi). -->

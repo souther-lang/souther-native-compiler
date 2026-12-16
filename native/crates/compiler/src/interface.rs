@@ -29,9 +29,9 @@ use cranelift::module::{Linkage, Module};
 use cranelift::object::ObjectModule;
 use object::{Object, ObjectSection};
 use souther_native_abi::{
-    ABI_GENERATION, ANSWERED, DECODED_ISSUES, DECODED_MALFORMED, DECODED_VALUE, EXECUTION_STATUSES,
-    HOST_CASES, HOST_RUNTIME, HOST_STATUSES, HostEntry, HostLeaf, HostParameter, HostShape,
-    HostWord, Representation,
+    ABI_GENERATION, ADMISSION_STATUSES, ANSWERED, DECODED_ISSUES, DECODED_MALFORMED,
+    DECODED_UNREADABLE, DECODED_VALUE, EXECUTION_STATUSES, HOST_CASES, HOST_RUNTIME, HOST_STATUSES,
+    HostEntry, HostLeaf, HostParameter, HostShape, HostWord, Representation,
 };
 use std::collections::BTreeMap;
 use target_lexicon::BinaryFormat;
@@ -1262,6 +1262,7 @@ fn statuses() -> Vec<(&'static str, u32)> {
     );
     statuses.extend(HOST_STATUSES.iter().copied());
     statuses.extend(EXECUTION_STATUSES.iter().copied());
+    statuses.extend(ADMISSION_STATUSES.iter().copied());
     statuses
 }
 
@@ -1271,6 +1272,7 @@ fn outcomes() -> Vec<(&'static str, i32)> {
         ("VALUE", DECODED_VALUE),
         ("ISSUES", DECODED_ISSUES),
         ("MALFORMED", DECODED_MALFORMED),
+        ("UNREADABLE", DECODED_UNREADABLE),
     ]
 }
 

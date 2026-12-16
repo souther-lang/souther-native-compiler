@@ -13,10 +13,11 @@ import java.util.regex.Pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * What the generator writes for and what the runtime module offers are two files, and what both
- * state is stated once in each: the protocol a package is written for, and how many members a tuple
- * has. Held here, so that one moving without the other is a failure of this and not a package that
- * does not build, or a tuple that is not written where the runtime has its type.
+ * What the generator writes for and what the runtime module offers: the protocol a package is
+ * written for, which the generator reads from the copy of the runtime's {@code protocol.go} built
+ * into it, and how many members a tuple has, which is stated once in each. Held here, so that one
+ * moving without the other is a failure of this and not a package that does not build, or a tuple
+ * that is not written where the runtime has its type.
  */
 class TheGeneratorAndTheRuntimeAgreeOnWhatBothStateTest {
 
@@ -29,7 +30,7 @@ class TheGeneratorAndTheRuntimeAgreeOnWhatBothStateTest {
         Matcher protocol = Pattern.compile("const Protocol = (\\d+)").matcher(runtime("protocol.go"));
 
         assertThat(protocol.find()).isTrue();
-        assertThat(GoBindings.RUNTIME_PROTOCOL).isEqualTo(Integer.parseInt(protocol.group(1)));
+        assertThat(RuntimeModule.the().protocol()).isEqualTo(Integer.parseInt(protocol.group(1)));
     }
 
     @Test

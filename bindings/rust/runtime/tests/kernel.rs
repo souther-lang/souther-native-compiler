@@ -14,6 +14,7 @@ const ANSWERED: Status = 0;
 const DIVISION_BY_ZERO: Status = 4;
 const HOST_EXCEPTION: Status = 0x7fff_ffff;
 const RUN_NO_ROOM: Status = 0x7fff_fffb;
+const DUPLICATE_KEY: Status = 0x7fff_fffa;
 
 /// What the stand-in numbers its statuses, as a manifest says them.
 const STATUSES: &[(&str, Status)] = &[
@@ -23,6 +24,7 @@ const STATUSES: &[(&str, Status)] = &[
     ("INJECTION_PROTOCOL_VIOLATION", 0x7fff_fffe),
     ("HOST_EXCEPTION", HOST_EXCEPTION),
     ("RUN_NO_ROOM", RUN_NO_ROOM),
+    ("HOST_ADMISSION_DUPLICATE_KEY", DUPLICATE_KEY),
     ("REQUIRED_FORM_HAS_NO_PLACE", 7),
 ];
 
@@ -233,6 +235,24 @@ fn a_call_with_no_room_ends_that_call_and_leaves_the_run_open() {
             let made = orders::make(run);
             assert!(matches!(run.call(|| RUN_NO_ROOM), Err(Failure::RunNoRoom)));
             assert_eq!(orders::taken(), 1);
+            assert!(made.word_in(run).is_ok());
+            assert!(run.call(|| ANSWERED).is_ok());
+        })
+        .unwrap();
+}
+
+/// A map refused for two keys the model holds equal ends that call and nothing else: no `Abort`,
+/// what was made before it stays held, and the next call is made as any other.
+#[test]
+fn a_duplicate_key_ends_that_call_and_leaves_the_run_open() {
+    let runtime = orders::runtime();
+    runtime
+        .run(|run| {
+            let made = orders::make(run);
+            assert!(matches!(
+                run.call(|| DUPLICATE_KEY),
+                Err(Failure::DuplicateKey)
+            ));
             assert!(made.word_in(run).is_ok());
             assert!(run.call(|| ANSWERED).is_ok());
         })

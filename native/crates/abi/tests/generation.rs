@@ -52,6 +52,23 @@ fn constants() -> Vec<(&'static str, i128)> {
         ("DECODED_VALUE", DECODED_VALUE.into()),
         ("DECODED_ISSUES", DECODED_ISSUES.into()),
         ("DECODED_MALFORMED", DECODED_MALFORMED.into()),
+        ("DECODED_UNREADABLE", DECODED_UNREADABLE.into()),
+        ("HOST_VALUE_MISSING", HOST_VALUE_MISSING.into()),
+        ("HOST_VALUE_NULL", HOST_VALUE_NULL.into()),
+        ("HOST_VALUE_FALSE", HOST_VALUE_FALSE.into()),
+        ("HOST_VALUE_TRUE", HOST_VALUE_TRUE.into()),
+        ("HOST_VALUE_STRING", HOST_VALUE_STRING.into()),
+        ("HOST_VALUE_NUMBER", HOST_VALUE_NUMBER.into()),
+        ("HOST_VALUE_FLOAT", HOST_VALUE_FLOAT.into()),
+        ("HOST_VALUE_ARRAY", HOST_VALUE_ARRAY.into()),
+        ("HOST_VALUE_OBJECT", HOST_VALUE_OBJECT.into()),
+        (
+            "HOST_VALUE_EMPTY_ARRAY_OR_OBJECT",
+            HOST_VALUE_EMPTY_ARRAY_OR_OBJECT.into(),
+        ),
+        ("HOST_VALUE_UNSUPPORTED", HOST_VALUE_UNSUPPORTED.into()),
+        ("HOST_VALUE_DEEPER", HOST_VALUE_DEEPER.into()),
+        ("HOST_VALUE_DEEPEST", HOST_VALUE_DEEPEST.into()),
         ("ANSWERED", ANSWERED.into()),
         ("INJECTION_UNBOUND", INJECTION_UNBOUND.into()),
         (
@@ -61,6 +78,10 @@ fn constants() -> Vec<(&'static str, i128)> {
         ("HOST_EXCEPTION", HOST_EXCEPTION.into()),
         ("FAKE_NO_OUTPUT", FAKE_NO_OUTPUT.into()),
         ("RUN_NO_ROOM", RUN_NO_ROOM.into()),
+        (
+            "HOST_ADMISSION_DUPLICATE_KEY",
+            HOST_ADMISSION_DUPLICATE_KEY.into(),
+        ),
         ("SETTLED_WROTE", SETTLED_WROTE.into()),
         ("SETTLED_NO_PLACE", SETTLED_NO_PLACE.into()),
         ("SETTLED_NO_ROOM", SETTLED_NO_ROOM.into()),
@@ -101,6 +122,7 @@ fn surface() -> BTreeSet<String> {
     for (name, status) in HOST_STATUSES
         .iter()
         .chain(EXECUTION_STATUSES)
+        .chain(ADMISSION_STATUSES)
         .chain(EXAMPLE_STATUSES)
     {
         lines.insert(format!("status {name} = {status}"));
@@ -124,6 +146,10 @@ fn surface() -> BTreeSet<String> {
     for (name, promise) in HOST_INPUT_CONTRACT {
         lines.insert(format!("input {name}: {promise}"));
     }
+    for (name, promise) in HOST_VALUE_FORM {
+        lines.insert(format!("host value {name}: {promise}"));
+    }
+    lines.insert(format!("host value containers {HOST_VALUE_CONTAINERS:?}"));
     for (name, promise) in SCOPE_CONTRACT {
         lines.insert(format!("scope {name}: {promise}"));
     }

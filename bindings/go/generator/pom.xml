@@ -55,13 +55,14 @@
             <resource>
                 <directory>src/main/resources</directory>
             </resource>
-            <!-- What the runtime module says of itself, its path and its version, which the packages
-                 are written against: copied in, so that it is stated only there. -->
+            <!-- What the runtime module says of itself, its path, its version and its protocol, which
+                 the packages are written against: copied in, so that it is stated only there. -->
             <resource>
                 <directory>${project.basedir}/../runtime</directory>
                 <includes>
                     <include>go.mod</include>
                     <include>VERSION</include>
+                    <include>protocol.go</include>
                 </includes>
                 <targetPath>souther/bindings/go/runtime</targetPath>
             </resource>

@@ -8,11 +8,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * A set crosses as a slice of its members and a map as a slice of its entries, each a tuple of the
  * key and the value, in the order the library has them, which the language says nothing of.
+ *
+ * <p>Two members that are one are one member. A map handed over under two keys that are one is
+ * refused with {@code ErrDuplicateKey}, whether it is an argument, a field a value is built with or
+ * what an implementation answers, and the run goes on.
  */
 class AGoHostHandsOverAndReadsBackASetAndAMapTest {
 
     private static final String TALLY = """
-            module tally exposing ( Tally, sized, counted, total, tallied )
+            module tally exposing ( Tally, sized, counted, total, tallied, heavy )
 
             data Tally = { tags: Set<String>, counts: Map<String, Int> }
 
@@ -28,25 +32,48 @@ class AGoHostHandsOverAndReadsBackASetAndAMapTest {
 
             behavior tallied : (t: Tally) -> Int
             let tallied (t) = Set.size(t.tags) * 100 + Map.size(t.counts)
+
+            behavior weighed : (n: Int) -> Map<String, Int>
+
+            behavior heavy : (n: Int) -> Int
+                depends on weighed
+            let heavy (n, weighed) = Map.size(weighed(n))
             """;
 
     private static final String HOST = """
             package main
 
             import (
+            	"errors"
             	"fmt"
             	"os"
             	"slices"
 
             	"example.com/tallybinding"
             	"example.com/tallybinding/tally/behavior/counted"
+            	"example.com/tallybinding/tally/behavior/heavy"
             	"example.com/tallybinding/tally/behavior/sized"
             	"example.com/tallybinding/tally/behavior/tallied"
             	"example.com/tallybinding/tally/behavior/total"
+            	"example.com/tallybinding/tally/behavior/weighed"
             	"example.com/tallybinding/tally/data/declared/Tally"
 
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             )
+
+            // weighing answers a map under the keys it is given, a and then second.
+            type weighing struct{ second string }
+
+            func (w weighing) Apply(r *tallybinding.Run, n int64) ([]souther.Tuple2[string, int64], error) {
+            	return []souther.Tuple2[string, int64]{entry("a", n), entry(w.second, 1)}, nil
+            }
+
+            func refused[T any](_ T, err error) string {
+            	if errors.Is(err, souther.ErrDuplicateKey) {
+            		return "refused"
+            	}
+            	return fmt.Sprintf("not refused: %v", err)
+            }
 
             func made[T any](value T, err error) T {
             	if err != nil {
@@ -71,7 +98,12 @@ class AGoHostHandsOverAndReadsBackASetAndAMapTest {
             			return compare(a.V0, b.V0)
             		})
             		fmt.Printf("counted: %v\\n", counts)
-            		fmt.Printf("total: %d\\n", made(total.Call(r, []souther.Tuple2[string, int64]{entry("a", 1), entry("b", 2), entry("a", 5)})))
+            		fmt.Printf("total: %d\\n", made(total.Call(r, []souther.Tuple2[string, int64]{entry("a", 1), entry("b", 2), entry("c", 4)})))
+            		fmt.Printf("total of a key twice: %s\\n", refused(total.Call(r, []souther.Tuple2[string, int64]{entry("a", 1), entry("b", 2), entry("a", 5)})))
+            		fmt.Printf("built with a key twice: %s\\n", refused(Tally.New(r, nil, []souther.Tuple2[string, int64]{entry("k", 1), entry("k", 2)})))
+            		fmt.Printf("heavy: %d\\n", made(heavy.Bind(r, weighed.Implement(r, weighing{"b"})).Call(r, 5)))
+            		fmt.Printf("heavy of a key twice: %s\\n", refused(heavy.Bind(r, weighed.Implement(r, weighing{"a"})).Call(r, 5)))
+            		fmt.Printf("then: %d\\n", made(sized.Call(r, []int64{1, 2})))
 
             		held := made(Tally.New(r, []string{"y", "x", "y"}, []souther.Tuple2[string, int64]{entry("k", 1), entry("j", 2)}))
             		tags := held.Tags()
@@ -108,6 +140,11 @@ class AGoHostHandsOverAndReadsBackASetAndAMapTest {
                 sized: 3
                 counted: [{a 1} {b 2}]
                 total: 7
+                total of a key twice: refused
+                built with a key twice: refused
+                heavy: 2
+                heavy of a key twice: refused
+                then: 2
                 tags: [x y]
                 tallied: 202
                 written: {"tags":["x","y"],"counts":{"j":2,"k":1}}

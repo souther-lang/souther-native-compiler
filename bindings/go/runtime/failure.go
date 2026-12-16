@@ -15,6 +15,7 @@ type statusTable struct {
 	protocolViolation Status
 	hostException     Status
 	runNoRoom         Status
+	duplicateKey      Status
 	noPlace           Status
 	named             map[string]Status
 	names             map[Status]string
@@ -62,6 +63,7 @@ func newStatuses(named map[string]Status) (statusTable, error) {
 		{"INJECTION_PROTOCOL_VIOLATION", &s.protocolViolation},
 		{"HOST_EXCEPTION", &s.hostException},
 		{"RUN_NO_ROOM", &s.runNoRoom},
+		{"HOST_ADMISSION_DUPLICATE_KEY", &s.duplicateKey},
 		{"REQUIRED_FORM_HAS_NO_PLACE", &s.noPlace},
 	} {
 		if *one.into, err = of(one.name); err != nil {
@@ -118,6 +120,14 @@ var (
 	// stay open, what was made in them is good until they end, and the next call is made as any
 	// other.
 	ErrRunNoRoom = errors.New("the library had no room to work out the answer at the width it needs")
+	// ErrDuplicateKey is a map handed to the library, or answered to it by a host implementation,
+	// under two keys the model's equality holds one, which no map of the model is. Nothing was run
+	// over the value: the call is over, it is no [*Abort] and no [*HostError], and the runs open
+	// around it stay open. Two keys a Go map had already made one are not seen. A call refused so
+	// answers this error itself; a host implementation that returns it, from a call it made, is a
+	// [*HostError] wrapping it, which errors.Is sees through, so ask errors.As for a [*HostError]
+	// first to tell whose map it was.
+	ErrDuplicateKey = errors.New("a map handed over holds two keys the model holds equal")
 )
 
 // HostError is a call that a host implementation it called back answered a failure of its own
@@ -174,6 +184,8 @@ func (s statusTable) outcome(status Status, c *caught) error {
 		return ErrUnbound
 	case s.runNoRoom:
 		return ErrRunNoRoom
+	case s.duplicateKey:
+		return ErrDuplicateKey
 	}
 	name, ok := s.names[status]
 	if !ok {
@@ -201,8 +213,9 @@ var (
 	ErrRunOnAnotherGoroutine = errors.New("a run belongs to the goroutine that opened it")
 	// ErrNotTheInnermostRun is something made through a run while a run inside it is open.
 	ErrNotTheInnermostRun = errors.New("something was made through a run that is not the innermost one")
-	// ErrNoValue is a value that was never made: the zero value of a handle.
-	ErrNoValue = errors.New("this handle holds no value: it is a zero value, and was not made by the library")
+	// ErrNoValue is a value that was never made: the zero value of a handle, or a zero [Date] or
+	// a [DateTime] on one, handed to the library.
+	ErrNoValue = errors.New("this holds no value: it is a zero value, and was never made")
 	// ErrNoCallOpen is a host implementation the library reached while no call is open through
 	// the run it was made in: one made in a run and handed to a call of another library.
 	ErrNoCallOpen = errors.New("a host implementation was reached by no call open through the run it was made in")
