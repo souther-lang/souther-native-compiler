@@ -97,9 +97,9 @@ staging="$scratch/staging"
 # has to hold that record, and this directory has to be, file for file, what it records: that is the
 # publication whose compiler was accepted, and Central keeps it for good. A rehearsal asks the same,
 # so it too needs the release.
-record="$scratch/publication-checksums.sha256"
-released_publication_record "$version" "$record"
-require_accepted_publication "$repository" "$version" "$record"
+mkdir "$scratch/released"
+released_publication_record "$version" "$scratch/released"
+require_accepted_publication "$repository" "$version" "$scratch/released/publication-checksums.sha256"
 
 # The version directories and nothing else of the repository: maven-metadata.xml describes a
 # repository, and Central writes its own.

@@ -34,18 +34,19 @@ publication_digest() {
     )
 }
 
-# Fetches the publication record of the release v<version> into <file>, as the release workflow
-# attached it. `gh` is $GH where that is set. Says which of three it is when it cannot: there is no
-# such release, the release has no record (it was made before records were, or not by the workflow),
-# or GitHub could not be asked; in each, nothing is to be published.
+# Fetches the publication record of the release v<version>, as the release workflow attached it, to
+# <directory>/publication-checksums.sha256, a directory of the caller's that holds no such file. `gh`
+# is $GH where that is set. Says which of three it is when it cannot: there is no such release, the
+# release has no record (it was made before records were, or not by the workflow), or GitHub could
+# not be asked; in each, nothing is to be published. What gh says beside is kept apart from the
+# record, in <directory>/gh-said, and read only to tell those apart.
 #
-# usage: released_publication_record <version> <file>
+# usage: released_publication_record <version> <directory>
 released_publication_record() {
-    local version="$1" file="$2" dir err
-    dir="$(mktemp -d "${TMPDIR:-/tmp}/souther-record.XXXXXX")"
-    if ! err="$("${GH:-gh}" release download "v$version" --repo souther-lang/souther-native-compiler \
-            -p publication-checksums.sha256 -D "$dir" 2>&1)"; then
-        rm -rf "$dir"
+    local version="$1" directory="$2" err
+    if ! "${GH:-gh}" release download "v$version" --repo souther-lang/souther-native-compiler \
+            -p publication-checksums.sha256 -D "$directory" 2> "$directory/gh-said"; then
+        err="$(cat "$directory/gh-said")"
         case "$err" in
             *"release not found"*)
                 echo "there is no release v$version: it is created only once every bundle is accepted, so this publication is not one to publish" >&2 ;;
@@ -57,8 +58,6 @@ released_publication_record() {
         esac
         return 1
     fi
-    mv "$dir/publication-checksums.sha256" "$file"
-    rm -rf "$dir"
 }
 
 # Whether the publication of <version> in <maven repository> is, file for file, the one <record>

@@ -114,14 +114,18 @@ stub gh-no-record 'echo "no assets match the file pattern" >&2; exit 1'
 stub gh-unreachable 'echo "error connecting to api.github.com" >&2; exit 1'
 stub gh-record "dir=\"\$(printf '%s\n' \"\$@\" | sed -n '/^-D\$/{n;p;}')\"; cp '$record' \"\$dir/publication-checksums.sha256\""
 
+for case in no-release no-record unreachable record; do
+    mkdir "$scratch/fetched-$case"
+done
 GH="$scratch/gh-no-release" refused "no release" "there is no release v$version" \
-    released_publication_record "$version" "$scratch/fetched"
+    released_publication_record "$version" "$scratch/fetched-no-release"
 GH="$scratch/gh-no-record" refused "a release with no record" "has no publication-checksums.sha256" \
-    released_publication_record "$version" "$scratch/fetched"
+    released_publication_record "$version" "$scratch/fetched-no-record"
 GH="$scratch/gh-unreachable" refused "GitHub not reached" "could not be read" \
-    released_publication_record "$version" "$scratch/fetched"
-GH="$scratch/gh-record" accepted "the release's record" released_publication_record "$version" "$scratch/fetched"
-if ! cmp -s "$record" "$scratch/fetched"; then
+    released_publication_record "$version" "$scratch/fetched-unreachable"
+GH="$scratch/gh-record" accepted "the release's record" \
+    released_publication_record "$version" "$scratch/fetched-record"
+if ! cmp -s "$record" "$scratch/fetched-record/publication-checksums.sha256"; then
     fail "the record fetched is not the release's"
 fi
 
