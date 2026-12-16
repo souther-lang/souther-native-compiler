@@ -52,7 +52,7 @@ final class InjectionSlot
     {
         $ffi = $this->library->ffi();
         $token = $this->next++;
-        $this->implementations[$token] = $implementation;
+        $this->implementations[$token] = ImplementationFailed::guarding($implementation);
         $capability = $ffi->new('souther_capability');
         $hosted = $ffi->new('souther_hosted');
         $userdata = $ffi->new('int64_t');

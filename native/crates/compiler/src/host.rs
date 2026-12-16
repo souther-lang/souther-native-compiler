@@ -1786,8 +1786,8 @@ fn element_at(builder: &mut FunctionBuilder, element: &HostShape, given: &[ir::V
 /// type's reader, and the reading handed to the host, which asks it what it came to.
 ///
 /// `begin` is what the bytes are read as: text in the external form ([`Runtime::DecodeBegin`]), or
-/// a value a host built of ordered maps ([`Runtime::DecodeHostBegin`]). The type's reader is the
-/// same either way, and so is everything after the reading begins.
+/// a value of a host's as its Raoh observed it ([`Runtime::DecodeHostBegin`]). The type's reader
+/// is the same either way, and so is everything after the reading begins.
 ///
 /// Where a clause the reading ran ended without a value, the reading is dropped and the host is
 /// answered that status, as it would be by the type's constructor: the document is not what went

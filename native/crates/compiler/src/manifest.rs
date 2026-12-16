@@ -810,7 +810,7 @@ pub(crate) enum Declaration {
         fields: Vec<Field>,
         construct: Reach<Construct>,
         decode: Option<Function>,
-        /// Reads a value a host built of ordered maps ([`souther_native_abi::host_decode_host_value_symbol`]).
+        /// Reads a value of a host's as its Raoh observed it ([`souther_native_abi::host_decode_host_value_symbol`]).
         #[serde(rename = "decodehost")]
         decode_host: Option<Function>,
         encode: Option<Function>,
@@ -820,7 +820,7 @@ pub(crate) enum Declaration {
         field: Field,
         construct: Reach<Construct>,
         decode: Option<Function>,
-        /// Reads a value a host built of ordered maps ([`souther_native_abi::host_decode_host_value_symbol`]).
+        /// Reads a value of a host's as its Raoh observed it ([`souther_native_abi::host_decode_host_value_symbol`]).
         #[serde(rename = "decodehost")]
         decode_host: Option<Function>,
         encode: Option<Function>,
@@ -829,7 +829,7 @@ pub(crate) enum Declaration {
         name: String,
         construct: Reach<Construct>,
         decode: Option<Function>,
-        /// Reads a value a host built of ordered maps ([`souther_native_abi::host_decode_host_value_symbol`]).
+        /// Reads a value of a host's as its Raoh observed it ([`souther_native_abi::host_decode_host_value_symbol`]).
         #[serde(rename = "decodehost")]
         decode_host: Option<Function>,
         encode: Option<Function>,
@@ -843,7 +843,7 @@ pub(crate) enum Declaration {
         /// Which of `cases` a value is, where a host can be handed a value of every case.
         case: Option<Function>,
         decode: Option<Function>,
-        /// Reads a value a host built of ordered maps ([`souther_native_abi::host_decode_host_value_symbol`]).
+        /// Reads a value of a host's as its Raoh observed it ([`souther_native_abi::host_decode_host_value_symbol`]).
         #[serde(rename = "decodehost")]
         decode_host: Option<Function>,
         encode: Option<Function>,

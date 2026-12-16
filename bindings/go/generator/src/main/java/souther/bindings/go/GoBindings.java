@@ -49,18 +49,6 @@ public final class GoBindings {
 
     /** What says a directory is a Go binding this wrote, and may be replaced whole. */
 
-    /**
-     * The protocol of the runtime module this writes for: what its public surface is, as recorded
-     * under {@code bindings/go/runtime/protocol}. A test holds it to the runtime's own.
-     */
-    static final int RUNTIME_PROTOCOL = 10;
-
-    /**
-     * The version of Raoh the runtime module asks for, which a package that imports it asks for as
-     * well; held to the runtime's own go.mod by a test.
-     */
-    static final String RAOH_VERSION = "v0.9.0";
-
     /** The runtime module every import of it names, and every go.mod requires. */
     private final RuntimeModule runtime = RuntimeModule.the();
 
@@ -898,12 +886,15 @@ public final class GoBindings {
     /** The struct a value of {@code it} is held as, with what reads it and makes it. */
     private void handleType(GoModule at, Declared it) {
         Declaration declaration = it.declaration();
-        Claimed methods = new Claimed("the methods of `" + it.key() + "`");
-        List<String> readers = new ArrayList<>();
+        List<@Nullable Crossing> answered = new ArrayList<>();
         for (Manifest.Field field : declaration.fields()) {
-            String what = "field `" + it.key() + "." + field.name() + "`";
-            readers.add(methods.claim(GoNames.reader(field.name(), what), what));
+            answered.add(readerAnswers(at, field));
         }
+        List<String> readers = GoNames.readers(
+                declaration.fields().stream().map(Manifest.Field::name).toList(),
+                answered.stream().map(crossing -> crossing != null && crossing.isGoString()).toList(),
+                name -> "field `" + it.key() + "." + name + "`",
+                new Claimed("the methods of `" + it.key() + "`"));
         at.type(at.own(it), "// " + it.offered() + " is a value of `" + it.key() + "`, held where the"
                 + " library made it. Its zero value holds none.", it.name());
         at.items.append("\n// ").append(it.name()).append(" is a value of `").append(it.key())
@@ -924,10 +915,13 @@ public final class GoBindings {
         if (construct != null) {
             construct(at, it, construct);
         }
-        decode(at, it, declaration.decode());
+        decode(at, it, declaration.decode(), declaration.decodeHost());
         encode(at, it, declaration.encode());
         for (int field = 0; field < declaration.fields().size(); field++) {
-            reader(at, it, declaration.fields().get(field), readers.get(field));
+            Crossing crossing = answered.get(field);
+            if (crossing != null) {
+                reader(at, it, declaration.fields().get(field), readers.get(field), crossing);
+            }
         }
         if (declaration instanceof Declaration.Sum sum) {
             sum(at, it, sum);
@@ -1113,12 +1107,9 @@ public final class GoBindings {
         }
         String what = "the constructor of `" + it.key() + "`";
         String name = at.claim("New" + it.name(), what);
-        Claimed claimed = new Claimed("the parameters of " + what);
-        List<String> names = new ArrayList<>();
-        for (Manifest.Field field : fields) {
-            names.add(claimed.claim(GoNames.local(field.name(),
-                    "field `" + it.key() + "." + field.name() + "`"), "field `" + field.name() + "`"));
-        }
+        List<String> names = GoNames.locals(fields.stream().map(Manifest.Field::name).toList(),
+                field -> "field `" + it.key() + "." + field + "`",
+                new Claimed("the parameters of " + what));
         Crossing made = Crossing.Whole.handle(it);
         at.items.append(function(at, at.of(it, "New"), "// New is a value of `" + it.key() + "`, or the"
                 + " issue where what is handed over does not hold what the type\n// states, as a"
@@ -1126,15 +1117,14 @@ public final class GoBindings {
                 name, null, names, takes, made, construct.function(), null, true));
     }
 
-    /** {@code Decode<Type>}: a value of the type read out of its external form, or the issues found in it. */
-    private void decode(GoModule at, Declared it, @Nullable Function decode) {
-        if (decode == null) {
-            return;
-        }
-        String name = at.claim("Decode" + it.name(), "the reader of `" + it.key() + "`");
+    /**
+     * The body of a function that reads a value of {@code it} out of the bytes named {@code bytes}
+     * through {@code reader}, the type's decoder of text or of a host's value.
+     */
+    private Body reading(GoModule at, Declared it, Function reader, String bytes) {
         String souther = at.imports.souther();
         String unsafe = at.imports.unsafe();
-        Names scope = new Names(List.of("json"));
+        Names scope = new Names(List.of(bytes));
         String err = scope.fixed("err");
         Body body = new Body(at.imports, at::shim, scope, GoNames.RUN, "return " + it.name() + "{}, " + err, 1);
         String fn = scope.fixed("fn");
@@ -1142,21 +1132,47 @@ public final class GoBindings {
         String failed = scope.fixed("failed");
         String value = scope.fixed("value");
         body.line(souther + ".Making(r)");
-        body.line(fn + " := r.Library().Symbol(\"" + decode.name() + "\")");
+        body.line(fn + " := r.Library().Symbol(\"" + reader.name() + "\")");
         body.line("var " + reading + " " + unsafe + ".Pointer");
         body.line(failed + " := " + souther + ".Called(r, func() " + souther + ".Status {");
-        body.line("\treturn " + souther + ".Status(" + at.shim(decode) + "(" + fn + ", " + souther
-                + ".Addr(json), C.int64_t(len(json)), &" + reading + "))");
+        body.line("\treturn " + souther + ".Status(" + at.shim(reader) + "(" + fn + ", " + souther
+                + ".Addr(" + bytes + "), C.int64_t(len(" + bytes + ")), &" + reading + "))");
         body.line("})");
         body.open("if " + failed + " != nil").line("return " + it.name() + "{}, " + failed).close();
         body.line(value + ", " + err + " := " + souther + ".Reading(r, " + reading + ")").checked();
         body.line("return " + it.name() + "{ref: " + souther + ".NewRef(r, " + value + ")}, nil");
+        return body;
+    }
+
+    /**
+     * {@code Decode<Type>}: a value of the type read out of its external form, or the issues found
+     * in it; and {@code <Type>Decoder}, the raoh decoder that reads a value of a host's own as raoh
+     * observed it, through the type's decoder of a host's value.
+     */
+    private void decode(GoModule at, Declared it, @Nullable Function decode,
+                        @Nullable Function decodeHost) {
+        if (decode == null && decodeHost == null) {
+            return;
+        }
+        if (decode == null || decodeHost == null) {
+            throw new IllegalStateException("`" + it.key() + "` is read out of text or out of a"
+                    + " host's value, and not both, which a type with a decoder always is");
+        }
+        String name = at.claim("Decode" + it.name(), "the reader of `" + it.key() + "`");
+        String host = at.claim("decodeHost" + it.name(),
+                "the reader of a host's value of `" + it.key() + "`");
         at.items.append("\n// ").append(name).append(" is a value of `").append(it.key())
                 .append("` read out of its external form, or the issues found in it as a\n")
                 .append("// *raoh.Issues, or an invalid_format issue where the text is not JSON.\n")
                 .append("func ").append(name).append("(r *").append(at.imports.lib())
-                .append(".Run, json []byte) (").append(it.name()).append(", error) {\n").append(body)
-                .append("}\n");
+                .append(".Run, json []byte) (").append(it.name()).append(", error) {\n")
+                .append(reading(at, it, decode, "json")).append("}\n");
+        at.items.append("\n// ").append(host).append(" is a value of `").append(it.key())
+                .append("` read out of a value of the host's, as raoh observed it and\n")
+                .append("// the runtime wrote it, or the issues found in it as a *raoh.Issues.\n")
+                .append("func ").append(host).append("(r *").append(at.imports.lib())
+                .append(".Run, observed []byte) (").append(it.name()).append(", error) {\n")
+                .append(reading(at, it, decodeHost, "observed")).append("}\n");
         String decoder = at.claim(it.name() + "Decoder", "the raoh decoder of `" + it.key() + "`");
         at.function(at.of(it, "Decode"), "// Decode is a value of `" + it.key() + "` read out of its"
                 + " external form, or the issues found in it as a\n// *raoh.Issues, or an"
@@ -1177,7 +1193,8 @@ public final class GoBindings {
                 .append("// inside the run, not kept past it or shared, which raoh's own decoders can be.\n")
                 .append("func ").append(decoder).append("(r *").append(at.imports.lib()).append(".Run) ")
                 .append(at.imports.raoh()).append(".Decoder[any, ").append(it.name()).append("] {\n")
-                .append("\treturn ").append(souther).append(".Decoder(r, ").append(name).append(")\n}\n");
+                .append("\treturn ").append(at.imports.souther()).append(".Decoder(r, ").append(host)
+                .append(")\n}\n");
     }
 
     /** {@code Encode}: the value in its external form. */
@@ -1200,15 +1217,19 @@ public final class GoBindings {
                 .append("\treturn ").append(souther).append(".Text(run, text)\n}\n");
     }
 
-    private void reader(GoModule at, Declared it, Manifest.Field field, String name) {
+    /**
+     * What the reader of {@code field} answers, or null where no reader is written for it: the
+     * manifest offers no way to read it, or Go has no way to hold what it answers.
+     */
+    private @Nullable Crossing readerAnswers(GoModule at, Manifest.Field field) {
         Manifest.Read read = field.read().available();
-        if (read == null) {
-            return;
-        }
-        Crossing crossing = held(at.module, read.answers(), Manifest.Way.HANDED);
-        if (crossing == null) {
-            return;
-        }
+        return read == null ? null : held(at.module, read.answers(), Manifest.Way.HANDED);
+    }
+
+    /** The method {@code name} reading {@code field}, answering {@code crossing}. */
+    private void reader(GoModule at, Declared it, Manifest.Field field, String name,
+                        Crossing crossing) {
+        Manifest.Read read = Objects.requireNonNull(field.read().available());
         crossing.write();
         Body body = new Body(at.imports, at::shim, new Names(List.of()), "run", "return", 1);
         body.line("value := v.ref.Read()");
@@ -1243,16 +1264,7 @@ public final class GoBindings {
             String what = "behavior `" + at.module.name() + "." + behavior.name() + "`";
             GoNames.exported(behavior.name(), what);
             String name = at.claim(defined('B', behavior.name()), what);
-            Claimed claimed = new Claimed("the parameters of " + what);
-            List<String> names = switch (behavior.parameters()) {
-                case Manifest.Parameters.Named named -> named.parameters().stream()
-                        .map(it -> claimed.claim(GoNames.local(it.name(),
-                                "parameter `" + it.name() + "` of " + what),
-                                "parameter `" + it.name() + "`"))
-                        .toList();
-                case Manifest.Parameters.Positional positional -> java.util.stream.IntStream
-                        .range(0, positional.types().size()).mapToObj(it -> "input" + it).toList();
-            };
+            List<String> names = parameterNames(behavior.parameters(), what);
             at.items.append(function(at, at.ofBehavior(behavior.name(), "Call"),
                     "// Call calls " + what + ".", name, null,
                     names, takes, answers, call.function(), frame -> "nil", false));
@@ -1526,13 +1538,11 @@ public final class GoBindings {
 
     /** The names a behavior's parameters are written under. */
     private static List<String> parameterNames(Manifest.Parameters parameters, String what) {
-        Claimed claimed = new Claimed("the parameters of " + what);
         return switch (parameters) {
-            case Manifest.Parameters.Named named -> named.parameters().stream()
-                    .map(it -> claimed.claim(GoNames.local(it.name(),
-                            "parameter `" + it.name() + "` of " + what),
-                            "parameter `" + it.name() + "`"))
-                    .toList();
+            case Manifest.Parameters.Named named -> GoNames.locals(
+                    named.parameters().stream().map(Manifest.NamedParameter::name).toList(),
+                    name -> "parameter `" + name + "` of " + what,
+                    new Claimed("the parameters of " + what));
             case Manifest.Parameters.Positional positional -> java.util.stream.IntStream
                     .range(0, positional.types().size()).mapToObj(it -> "input" + it).toList();
         };
@@ -2251,7 +2261,7 @@ public final class GoBindings {
                 + "import souther \"" + runtime.path() + "\"\n\n"
                 + "// This binding is written for one protocol of the runtime, and does not compile against"
                 + " another:\n// the surface of each is recorded, and a change to it is a new one.\n"
-                + "var _ = [1]struct{}{}[souther.Protocol-" + RUNTIME_PROTOCOL + "]\n\n"
+                + "var _ = [1]struct{}{}[souther.Protocol-" + runtime.protocol() + "]\n\n"
                 + "// Tag is this binding's: a run of another generated binding is not a run of this"
                 + " one.\ntype Tag struct{}\n\n"
                 + "// Library is the library this binding was generated for.\n"
@@ -2320,7 +2330,7 @@ public final class GoBindings {
         file(List.of("go.mod"), "// Generated by souther-native-compiler from souther.json. Written"
                 + " again on every build.\nmodule " + importPath + "\n\ngo " + runtime.go()
                 + "\n\nrequire (\n\t"
-                + Body.Imports.RAOH + " " + RAOH_VERSION + "\n\t" + runtime.path() + " "
+                + Body.Imports.RAOH + " " + runtime.raoh() + "\n\t" + runtime.path() + " "
                 + runtime.requirement() + "\n)\n");
     }
 

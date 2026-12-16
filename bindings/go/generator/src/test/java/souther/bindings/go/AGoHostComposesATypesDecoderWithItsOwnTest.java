@@ -11,8 +11,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * handed on as the type, checking what the type states and telling a sum's cases apart.
  *
  * <p>What the model finds wrong is an issue at the path the decoder was reached at, beside raoh's
- * own, so a host answers both the same way. What raoh hands on is its input model, an object in the
- * order its members came in, which is written back as the JSON it is for the library to read.
+ * own, so a host answers both the same way. What raoh hands on is its input model, which the
+ * library is handed as raoh observes it and reads as it reads text.
  */
 class AGoHostComposesATypesDecoderWithItsOwnTest {
 

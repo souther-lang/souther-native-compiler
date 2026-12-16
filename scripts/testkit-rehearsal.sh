@@ -54,4 +54,4 @@ scripts/record-release-checksums.sh \
 mvn --batch-mode --quiet -DskipTests -Dexec.skip=true -Dsouther.skipReleaseCheck=true deploy \
     -DaltDeploymentRepository="rehearsal::file:$scratch/maven-repo"
 
-"$root/scripts/testkit-acceptance.sh" "$scratch/maven-repo" "$version" "$scratch/dist"
+"$root/scripts/testkit-acceptance.sh" "$scratch/maven-repo" "$version" "$scratch/dist" "$platform"

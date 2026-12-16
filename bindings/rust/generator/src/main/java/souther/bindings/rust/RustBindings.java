@@ -48,15 +48,6 @@ import java.util.stream.Collectors;
  */
 public final class RustBindings {
 
-    /** The version of the runtime crate what this writes calls; held to the crate's by a test. */
-    static final String RUNTIME_VERSION = "0.3";
-
-    /**
-     * The oldest Rust a crate this writes builds with, which is the runtime crate's, since it depends
-     * on that crate and on Raoh, which asks for no newer; held to the crate's by a test.
-     */
-    static final String RUST_VERSION = "1.88";
-
     /**
      * Every name the root of the crate offers a host beside the model's top modules, which a top
      * module of one of these names is written apart from ({@link #path}): both are a host's to
@@ -76,6 +67,7 @@ public final class RustBindings {
     private final Manifest manifest;
     private final SurfaceFingerprint surface;
     private final String crate;
+    private final RuntimeCrate runtime = RuntimeCrate.the();
 
     /** What each declared type is, by {@code module.Name}. */
     private final Map<String, Declared> declared = new LinkedHashMap<>();
@@ -897,7 +889,7 @@ public final class RustBindings {
         if (construct != null) {
             construct(at, module, it, declaration.fields(), construct);
         }
-        decode(at, it, declaration.decode());
+        decode(at, it, declaration.decode(), declaration.decodeHost());
         encode(at, it, declaration.encode());
     }
 
@@ -944,44 +936,70 @@ public final class RustBindings {
                 """.formatted(it.key(), String.join(", ", parameters), it.type(), body));
     }
 
-    /** {@code decode}: a value of the type read out of its external form, or the issues found in it. */
-    private void decode(Place at, Declared it, @Nullable Function decode) {
-        if (decode == null) {
+    /**
+     * {@code decode}: a value of the type read out of its external form, or the issues found in it;
+     * and {@code decoder}, the raoh decoder that reads a value of a host's own as raoh views it,
+     * through the type's reading of a host's value ({@code decode_host}).
+     */
+    private void decode(Place at, Declared it, @Nullable Function decode, @Nullable Function decodeHost) {
+        if (decode == null && decodeHost == null) {
             return;
+        }
+        if (decode == null || decodeHost == null) {
+            throw new IllegalStateException("`" + it.key() + "` is read out of text or out of a"
+                    + " host's value, and not both, which a type with a decoder always is");
         }
         at.items.append("""
 
-                /// A value of `%s` read out of its external form, or the issues found in it.
+                /// A value of `%1$s` read out of its external form, or the issues found in it.
                 ///
                 /// # Errors
                 ///
                 /// What the call comes to where it answers neither.
                 pub fn decode<'run>(run: &mut crate::Run<'run>, json: &str)
-                    -> Result<crate::Reading<%s<'run>>, crate::Failure> {
+                    -> Result<crate::Reading<%2$s<'run>>, crate::Failure> {
                     let library = run.library();
                     let length = i64::try_from(json.len()).expect("text's length is a 64-bit count");
                     let mut reading: __rt::Word = std::ptr::null();
                     run.call(|| unsafe {
-                        (%s)(json.as_ptr(), length, &mut reading)
+                        (%3$s)(json.as_ptr(), length, &mut reading)
                     })?;
                     // SAFETY: the library answered the reading, and the value it read, in this run.
                     Ok(unsafe {
-                        %s.reading(reading, |value| {
-                            %s::__held(library, value.as_ptr().cast_const())
+                        %4$s.reading(reading, |value| {
+                            %2$s::__held(library, value.as_ptr().cast_const())
                         })
                     })
                 }
 
-                /// [`decode`] as a raoh decoder of what a host decoded, reading in the run
-                /// `decoding` lends: composed with a host's own decoders, its issues come back
-                /// with theirs, at the path it is reached at.
+                /// A value of `%1$s` read out of a value of the host's, as raoh viewed it and the
+                /// runtime wrote it, or the issues found in it.
+                fn decode_host<'run>(run: &mut crate::Run<'run>, observed: &[u8])
+                    -> Result<crate::Reading<%2$s<'run>>, crate::Failure> {
+                    let library = run.library();
+                    let length = i64::try_from(observed.len()).expect("a value's length is a 64-bit count");
+                    let mut reading: __rt::Word = std::ptr::null();
+                    run.call(|| unsafe {
+                        (%5$s)(observed.as_ptr(), length, &mut reading)
+                    })?;
+                    // SAFETY: the library answered the reading, and the value it read, in this run.
+                    Ok(unsafe {
+                        %4$s.reading(reading, |value| {
+                            %2$s::__held(library, value.as_ptr().cast_const())
+                        })
+                    })
+                }
+
+                /// A value of `%1$s` read out of what a host decoded, as a raoh decoder reading in
+                /// the run `decoding` lends: composed with a host's own decoders, its issues come
+                /// back with theirs, at the path it is reached at.
                 pub fn decoder<'a, 'run>(
                     decoding: &'a crate::Decoding<'_, 'run>,
-                ) -> impl crate::raoh::Decoder<crate::raoh::json::Json, Output = %s<'run>> + 'a {
-                    decoding.reading(decode)
+                ) -> impl crate::raoh::Decoder<crate::raoh::json::Json, Output = %2$s<'run>> + 'a {
+                    decoding.reading(decode_host)
                 }
-                """.formatted(it.key(), it.type(), reads.call(symbol(decode)), reads.words(), it.type(),
-                it.type()));
+                """.formatted(it.key(), it.type(), reads.call(symbol(decode)), reads.words(),
+                reads.call(symbol(decodeHost))));
     }
 
     /** {@code encode}: the value in its external form. */
@@ -1036,7 +1054,7 @@ public final class RustBindings {
     private void sum(Place at, Declared it, Declaration.Sum sum) {
         handleStruct(at, "A value of `" + it.key() + "`: one of its cases, which `which` says.");
         at.items.append("}\n");
-        decode(at, it, sum.decode());
+        decode(at, it, sum.decode(), sum.decodeHost());
         encode(at, it, sum.encode());
         List<CaseArm> arms = arms(it, sum);
         if (arms != null) {
@@ -1848,7 +1866,15 @@ public final class RustBindings {
                 words ? "    pub(crate) __words: souther_binding_runtime::Words,\n" : "",
                 words ? "                let words = souther_binding_runtime::Words::load(&native,"
                         + " OUTCOMES)?;\n" : "",
-                words ? "__words: words, " : "");
+                words ? "__words: words, " : "") + """
+
+                // This crate is written for one protocol of the runtime crate, and does not build
+                // against another, whatever version of it Cargo takes.
+                const _: () = assert!(
+                    souther_binding_runtime::PROTOCOL == %d,
+                    "this binding was written for another protocol of souther-binding-runtime"
+                );
+                """.formatted(runtime.protocol());
         file(List.of("src", "__library.rs"), rust);
     }
 
@@ -1989,7 +2015,7 @@ public final class RustBindings {
 
                 [dependencies]
                 souther-binding-runtime = "%s"
-                """.formatted(crate, RUST_VERSION, RUNTIME_VERSION);
+                """.formatted(crate, runtime.rust(), runtime.requirement());
         file(List.of("Cargo.toml"), toml);
     }
 

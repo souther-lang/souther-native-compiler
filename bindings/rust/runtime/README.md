@@ -148,10 +148,18 @@ keeps one in, comes to `Failure::RunNoRoom`, read by the name the manifest gives
 the language gives, so it is not a `Failure::Abort`. Only that call is over: the run it was made in
 stays open, what was made in it before stays good, and the next call is made as any other.
 
-Every other status a call answers is a `Failure::Abort` with the name the manifest gives it, which
-`Abort::name` answers. The manifest names every status the library can answer, and the library was
-linked beside the manifest the binding was generated from, so a status it does not name is the
-library breaking that manifest and not a reason the computation ended: the call panics.
+A map handed to the library, or answered to it by a host implementation, under two keys the
+model's equality holds one comes to `Failure::DuplicateKey` (`HOST_ADMISSION_DUPLICATE_KEY`).
+Nothing was run over the value, and only that call is over, as for `RUN_NO_ROOM`. An implementation
+that fails with a `Failure::DuplicateKey` of a call it made itself comes back as `Failure::Host`
+holding it, so `Failure::DuplicateKey` is always the refusal of the call it came out of. Two keys a
+Rust map had already made one before it was handed over are not seen.
+
+Every other status a call answers below the range the ABI reserves is a `Failure::Abort` with the
+name the manifest gives it, which `Abort::name` answers. The manifest names every status the library
+can answer, and the library was linked beside the manifest the binding was generated from, so a
+status it does not name, or a reserved one this crate does not know, is the library breaking that
+manifest and not a reason the computation ended: the call panics.
 
 What the types cannot see is which library a value is of: a lifetime says for how long a value is
 good and not which arena it stands in, and a root run of one library opened inside a root run of
@@ -176,8 +184,10 @@ constraint states), and `decode` takes the run and the JSON text and answers a `
 or Raoh's issues, or `invalid_format` where the text is not JSON); each answers a `Failure` outside
 that where the call ended for another reason. `encode` writes the value in its external form
 (`declared::Line::encode(&line)`), and
-`decoder` is `decode` as a raoh decoder of a `serde_json::Value`, which a host composes with its own
-the way a JVM host composes a type's `decoder()`. It reads in the run a `Decoding` lends the
+`decoder` is the type's reading as a raoh decoder of any value of raoh's input model, a
+`serde_json::Value` among them, which a host composes with its own the way a JVM host composes a
+type's `decoder()`: the value reaches the library as raoh views it, a member that is not there as
+one and a number as its lexeme. It reads in the run a `Decoding` lends the
 decoders of one decode (`Decoding::read`), which also makes a constructor into a decoder
 (`decoding.of`), and what the library finds wrong is an issue at the path it is reached at. A raoh
 decoder answers issues or a value and nothing else, so a step that ends the run for a reason of its
@@ -210,8 +220,8 @@ answers that it could not build it, the call comes to `Failure::ProtocolViolatio
 handing over a list that is not one. A set is the list of its members and a map the list of its
 entries, each a tuple of the key and the value: a `Map<String, Int>` is handed over as
 `&[(String, i64)]` and handed back as `Vec<(String, i64)>`, not as a `HashMap`. The library makes a
-set of what it is handed, two members that are one being one, and a map of the entries, the later of
-two under one key winning. What it hands back is in the order it holds them, which the language says
+set of what it is handed, two members that are one being one, and refuses a map with two entries
+under keys that are one with `Failure::DuplicateKey`. What it hands back is in the order it holds them, which the language says
 nothing of; written in the external form (`encode`), a set's members and a map's keys are in
 ascending order, as [the coverage document](../../../docs/language-coverage.md) says. A union no
 declaration names is an enum with a variant for each member, handed over by reference and handed

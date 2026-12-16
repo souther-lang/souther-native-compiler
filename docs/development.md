@@ -187,8 +187,27 @@ it and runs [`scripts/publish-to-central.sh`](../scripts/publish-to-central.sh) 
     gh run download <run> -n maven-repository -D <directory>
     scripts/publish-to-central.sh <directory>
 
-The script refuses a directory that does not hold one version of this repository's artifacts, a
-snapshot, and a jar without its sources and Javadoc. It holds each checksum the deploy wrote to its
+The workflow keeps `maven-repository` as soon as it is built, and runs every bundle before it
+creates the GitHub release: the `acceptance` job runs, on each platform's runner, the testkit of the
+publication against that platform's bundle alone, as an author outside this repository would, with
+the driver the publication's compiler fetches and holds to its checksum
+([`scripts/testkit-acceptance.sh`](../scripts/testkit-acceptance.sh)). Two records go on the release,
+of two things. `release-checksums.properties` is what the compiler fetches, the bundles and the
+generators, and the compiler carries it and checks each fetch against it.
+`publication-checksums.sha256` is what Central is given: every file of the publication and its
+SHA-256, as [`scripts/central-publication.sh`](../scripts/central-publication.sh) defines them,
+written by `publication` and attached by `release` once every bundle has been accepted. That one
+definition is also what the script copies, compares, signs and bundles: it stages those files alone,
+compares what it staged with the record, and signs and bundles nothing else. A directory or a link
+under a version directory is refused, not left out. The script publishes only a publication that
+is, file for file, the one that record holds: it refuses one when
+the release does not exist, when the release has no record (every release before this record was
+kept), when GitHub cannot be asked, and when a file is another, missing or extra, and says which.
+`--rehearse` asks the same, so it too needs the release of its version.
+[`scripts/verify-central-publication.sh`](../scripts/verify-central-publication.sh) holds each of
+those answers on every build, of a publication of a few files, with a `gh` that answers in place of
+GitHub. The script refuses as well a directory that does not hold one version of this repository's
+artifacts, a snapshot, and a jar without its sources and Javadoc. It holds each checksum the deploy wrote to its
 file, writes the MD5, SHA-1, SHA-256 and SHA-512 that are missing, signs every file with
 `gpg --armor --detach-sign` (gpg asks for the passphrase; `SOUTHER_GPG_KEY` chooses a key other than
 gpg's default), zips the repository's layout into a bundle, and uploads it to the Central Portal's

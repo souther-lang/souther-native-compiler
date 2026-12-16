@@ -5017,7 +5017,7 @@ fn call_function(
 /// Where an indirect call's answer is written through, and where a direct one's is: a stack slot
 /// this function owns, wide enough for one slot, read back once the callee has answered
 /// `ANSWERED`.
-fn out_slot(builder: &mut FunctionBuilder) -> ir::Value {
+pub(crate) fn out_slot(builder: &mut FunctionBuilder) -> ir::Value {
     let slot = builder.create_sized_stack_slot(ir::StackSlotData::new(
         ir::StackSlotKind::ExplicitSlot,
         SLOT as u32,

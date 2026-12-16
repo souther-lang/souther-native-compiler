@@ -26,7 +26,8 @@ class NoFunctionReliesOnSetETest {
 
     /** The scripts these are, and what they source: what publishes, builds, and the verifications' commits. */
     private static final Pattern HELD = Pattern.compile(
-            "asking\\.sh|[a-z]+-runtime\\.sh|git-alone\\.sh|verifying\\.sh|publish-[a-z]+-runtime\\.sh|[a-z]+-cart-example\\.sh");
+            "asking\\.sh|[a-z]+-runtime\\.sh|git-alone\\.sh|verifying\\.sh|publish-[a-z-]+\\.sh|central-publication\\.sh"
+                    + "|[a-z]+-cart-example\\.sh");
 
     /** Words a step begins with that cannot fail, or that a step's failure is read by. */
     private static final Set<String> CANNOT_FAIL = Set.of(

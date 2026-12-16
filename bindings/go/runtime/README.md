@@ -136,7 +136,9 @@ own tag type, so a run of another generated binding is another type and does not
   something made through a run that has a run inside it are what Rust refuses to compile. They
   panic with a `*souther.Misuse` (`ErrExpired`, `ErrRunOnAnotherGoroutine`,
   `ErrNotTheInnermostRun`), as does the zero value of a handle, which holds no value
-  (`ErrNoValue`). Being on the run's thread is being in its goroutine, since no other goroutine
+  (`ErrNoValue`), and a zero `Date`, or a `DateTime` on one, handed to the library: neither is a
+  day. A zero `Time` is midnight and a zero `Instant` the epoch, and both are handed over as the
+  values they are. Being on the run's thread is being in its goroutine, since no other goroutine
   runs on a locked thread.
 - A value another runtime made, or a behavior bound to one at any depth, and a second root run of
   one runtime on one thread, are what Rust also reports at run time. They are errors
@@ -191,12 +193,13 @@ of the type's package answers the value, or the Raoh issue as an error
 a pattern and `invariant_violation` naming the `module`, the `type` and the `clause` for one no
 constraint states. `Decode` answers the value read out of its external form, or Raoh's issues
 (`*raoh.Issues`), or `invalid_format` where the text is not JSON. `Encode(v)` answers the value's
-external form. `Decoder(r)` is `Decode` as a raoh-go decoder of what a host decoded,
+external form. `Decoder(r)` is the type's reading as a raoh-go decoder of what a host decoded,
 reading in `r`, which a host composes with its own decoders the way a JVM host composes a type's
-`decoder()`: the value it is handed is written back as the JSON it is, in the order of an object's
-members, and what the library finds wrong is an issue at the path it is reached at. A member that is
-not there is raoh's to report, as for any field. A decoder holds `r`, so it is made for one decode
-inside the run and not kept past it.
+`decoder()`: the value it is handed reaches the library as raoh-go observes it, a member that is not
+there as one, a `json.Number` as its text, an integer as its decimal and a float as the float64 it
+is, and what the library finds wrong, a member that is required included, is an issue at the path it
+is reached at. A decoder holds `r`, so it is made for one decode inside the run and not kept past
+it.
 
 A sum's package has `Which`, answering the value as the type of its case (`shop.Owed`), which is
 marked as one of the sum's cases (`Case`); a case the model does not publish is a `Kept`, holding
@@ -232,8 +235,8 @@ An optional is a `souther.Option`, at every depth, since a pointer cannot tell a
 nothing from nothing. A tuple is a `souther.Tuple2` and its like up to eight members. A list is a
 slice. A set is the slice of its members and a map the slice of its entries, each a `souther.Tuple2`
 of the key and the value, not a Go map: a `Map<String, Int>` is a `[]souther.Tuple2[string, int64]`.
-The library makes a set of what it is handed, two members that are one being one, and a map of the
-entries, the later of two under one key winning. What it hands back is in the order it holds them,
+The library makes a set of what it is handed, two members that are one being one, and refuses a map
+with two entries under keys that are one with `souther.ErrDuplicateKey`. What it hands back is in the order it holds them,
 which the language says nothing of; written in the external form (`Encode`), a set's members and a
 map's keys are in ascending order, as [the coverage document](../../../docs/language-coverage.md)
 says.
@@ -278,6 +281,16 @@ the manifest gives it. A call the library had no room to work out the answer of,
 width an exact answer needs (`RUN_NO_ROOM`), is `souther.ErrRunNoRoom`: the language gives no reason
 for it, so it is no `*souther.Abort`. The call is over and nothing else is: the runs open around it
 stay open, what was made in them is good until they end, and the next call is made as any other.
+
+A map handed to the library under two keys the model's equality holds one, as an argument, a field
+a value is built with or what an implementation answers, is `souther.ErrDuplicateKey`
+(`HOST_ADMISSION_DUPLICATE_KEY`). Nothing was run over it, and as with `ErrRunNoRoom` only the call
+is over. It is no `*souther.HostError` where an implementation answered it. An implementation that
+returns `ErrDuplicateKey` itself, from a call it made, comes back as a `*souther.HostError` wrapping
+it, which `errors.Is` sees through: compare the error with `ErrDuplicateKey` itself, or ask
+`errors.As` for a `*souther.HostError` first, to tell the call's own refusal from the
+implementation's. Two keys a Go map had already made one before the map was turned into a slice are
+not seen.
 
 ## Holding an implementation to the rows of its behavior
 
@@ -334,10 +347,15 @@ behavior is another type.
 ## Names
 
 A type, a field's method and a published value are the model's name with its first letter a
-capital, which is what Go exports. A field's method that Go's own packages would call on any value
-is written with an underscore after it, as protoc-gen-go writes one: the field `string` is read by
-`String_()`, `error` by `Error_()` and `goString` by `GoString_()`, so that no value is a
-`fmt.Stringer`, an `error` or a `fmt.GoStringer` because of what its fields are called. A name
+capital, which is what Go exports. A field's method that Go's own packages would call on any value,
+`String() string`, `Error() string` or `GoString() string`, is written with an underscore after
+it, as protoc-gen-go writes one: a field `string` of type `String` is read by `String_()`, `error`
+by `Error_()` and `goString` by `GoString_()`, so that no value is a `fmt.Stringer`, an `error` or
+a `fmt.GoStringer` because of what its fields are called. A field of one of those names and another
+type keeps its name, since `String() int64` implements nothing. Where the name with one underscore
+is another field's, it gets as many more as it takes, and the field keeping its own name has it
+first, whichever is declared first: beside a field `string_`, a `String` field `string` is read by
+`String__()`. A parameter named what Go declares is named the same way. A name
 whose first letter has no capital (a letter of a script without case) is refused, and two of the
 model's names that come to one in a package are refused with both named. A parameter or a field is named as the
 model names it, with an underscore after it where the name means something in Go already (a word

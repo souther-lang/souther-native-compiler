@@ -10,7 +10,6 @@ import souther.nativecode.Generated;
 import souther.nativecode.Php;
 import souther.nativecode.Repository;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -147,11 +146,11 @@ class APhpHostCallsALibraryThroughItsBindingTest {
                 $money = Declared\\Money::new(3)->getOrThrow();
                 echo "money: ", $money->value(), ", standard ", Values::standardPrice()->value(), "\\n";
                 echo "below: ", issues(Declared\\Money::new(-1)), "\\n";
-                echo "none: ", issues(Declared\\Line::new($money, 0)), "\\n";
+                echo "none: ", issues(Declared\\Line::new($money, 0, null)), "\\n";
 
                 $line = Declared\\Line::new($money, 2, 'gift wrap')->getOrThrow();
                 echo "line: ", $line->quantity(), " at ", $line->price()->value(), ", ", $line->note(), "\\n";
-                echo "bare: ", var_export(Declared\\Line::new($money, 2)->getOrThrow()->note(), true), "\\n";
+                echo "bare: ", var_export(Declared\\Line::new($money, 2, null)->getOrThrow()->note(), true), "\\n";
                 echo "written: ", Declared\\Line::encode($line), "\\n";
 
                 $owed = Behavior\\Settle::call($line, 2);
@@ -204,7 +203,7 @@ class APhpHostCallsALibraryThroughItsBindingTest {
 
             $discounts = Behavior\\DiscountFor::implement(fn (Line $line): int => $line->quantity());
             echo "discounted: ", $binding->run(
-                fn (): int => Behavior\\Discounted::call(Declared\\Line::new(Declared\\Money::new(3)->getOrThrow(), 2)->getOrThrow()),
+                fn (): int => Behavior\\Discounted::call(Declared\\Line::new(Declared\\Money::new(3)->getOrThrow(), 2, null)->getOrThrow()),
                 $discounts), "\\n";
 
             $charging = Behavior\\ChooseCharge::implement(fn (int $paid): Owed|Settled =>
@@ -224,7 +223,7 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             $down = new LogicException('the price list is down');
             try {
                 $binding->run(
-                    fn (): int => Behavior\\Discounted::call(Declared\\Line::new(Declared\\Money::new(3)->getOrThrow(), 2)->getOrThrow()),
+                    fn (): int => Behavior\\Discounted::call(Declared\\Line::new(Declared\\Money::new(3)->getOrThrow(), 2, null)->getOrThrow()),
                     Behavior\\DiscountFor::implement(function (Line $line) use ($down): int {
                         throw $down;
                     }));
@@ -235,7 +234,7 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             echo "nested runs: ", $binding->run(function () use ($binding): int {
                 $money = Declared\\Money::new(5)->getOrThrow();
                 return $binding->run(fn (): int =>
-                    Behavior\\Owing::call(Behavior\\Settle::call(Declared\\Line::new($money, 1)->getOrThrow(), 1)));
+                    Behavior\\Owing::call(Behavior\\Settle::call(Declared\\Line::new($money, 1, null)->getOrThrow(), 1)));
             }), "\\n";
 
             // A fiber suspended inside a run holds the library's runs until it ends them: another
@@ -278,7 +277,7 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             try {
                 $binding->run(function () use ($again) {
                     $money = Declared\\Money::new(3)->getOrThrow();
-                    return $again->run(fn () => Declared\\Line::new($money, 1));
+                    return $again->run(fn () => Declared\\Line::new($money, 1, null));
                 });
             } catch (ForeignHandle $foreign) {
                 echo "foreign: ", $foreign->getMessage(), "\\n";
@@ -291,7 +290,7 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             // A field read out of an outer value is a value the outer one holds, which lives as long,
             // whichever run it was read in.
             $binding->run(function () use ($binding): void {
-                $line = Declared\\Line::new(Declared\\Money::new(3)->getOrThrow(), 1)->getOrThrow();
+                $line = Declared\\Line::new(Declared\\Money::new(3)->getOrThrow(), 1, null)->getOrThrow();
                 $price = $binding->run(fn (): Money => $line->price());
                 echo "read in inner: still ", $price->value(), "\\n";
             });
@@ -424,7 +423,7 @@ class APhpHostCallsALibraryThroughItsBindingTest {
 
                 $binding = Binding::preloaded('souther_shop');
                 echo $binding->run(fn (): int => Behavior\\Owing::call(Behavior\\Settle::call(
-                    Declared\\Line::new(Declared\\Money::new(3)->getOrThrow(), 2)->getOrThrow(), 2))), "\\n";
+                    Declared\\Line::new(Declared\\Money::new(3)->getOrThrow(), 2, null)->getOrThrow(), 2))), "\\n";
                 """, StandardCharsets.UTF_8);
 
         assertThat(Php.ran(List.of("-d", "opcache.enable_cli=1",
