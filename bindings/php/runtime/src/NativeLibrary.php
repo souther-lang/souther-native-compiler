@@ -24,7 +24,7 @@ final class NativeLibrary
      * The ABI generation this runtime calls a library as, which a library is asked for before
      * anything else and refused where it answers another ({@see UnsupportedGeneration}).
      */
-    public const ABI_GENERATION = 16;
+    public const ABI_GENERATION = 17;
 
     /** The statuses this runtime tells apart, which a binding that numbers none of one is refused for. */
     private const TOLD_APART = [

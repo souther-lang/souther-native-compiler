@@ -1372,6 +1372,20 @@ fn functions() -> Vec<(&'static str, Shape)> {
             shape_of(souther_issue_path as unsafe extern "C" fn(*const Issue) -> T),
         ),
         (
+            "souther_issue_steps",
+            shape_of(souther_issue_steps as unsafe extern "C" fn(*const Issue) -> Count),
+        ),
+        (
+            "souther_issue_step_key",
+            shape_of(souther_issue_step_key as unsafe extern "C" fn(*const Issue, Count) -> T),
+        ),
+        (
+            "souther_issue_step_index",
+            shape_of(
+                souther_issue_step_index as unsafe extern "C" fn(*const Issue, Count) -> Count,
+            ),
+        ),
+        (
             "souther_issue_message_key",
             shape_of(souther_issue_message_key as unsafe extern "C" fn(*const Issue) -> T),
         ),
@@ -1985,14 +1999,52 @@ fn hostile() -> Vec<(&'static str, Hostile)> {
                 let none = unsafe { souther_decode_begin(document.as_ptr(), Count(-1)) };
                 assert_eq!(unsafe { souther_decoded_malformed_at(none) }, Count(0));
                 // So is a count above nought at no address.
-                let nowhere = unsafe { souther_decode_host_begin(std::ptr::null(), Count(2)) };
+                let nowhere = unsafe { souther_decode_begin(std::ptr::null(), Count(2)) };
                 assert_eq!(unsafe { souther_decoded_malformed_at(nowhere) }, Count(0));
+                // And bytes handed as a host value that are none, or that are not the form, are
+                // no input, and end nothing.
+                for (bytes, count) in [
+                    (std::ptr::null(), Count(2)),
+                    (document.as_ptr(), Count(-1)),
+                    (document.as_ptr(), Count(2)),
+                ] {
+                    let unread = unsafe { souther_decode_host_begin(bytes, count) };
+                    assert_eq!(
+                        unsafe { souther_decoded_outcome(unread) },
+                        souther_native_abi::DECODED_UNREADABLE
+                    );
+                }
                 souther_scope_close(scope);
             }),
         ),
         ("souther_issue_code", HandlesOnly),
         ("souther_issue_message_key", HandlesOnly),
         ("souther_issue_path", HandlesOnly),
+        ("souther_issue_steps", HandlesOnly),
+        (
+            "souther_issue_step_key",
+            Refuses(|| unsafe {
+                let scope = souther_scope_open();
+                let issue = an_issue_at_a_key_and_an_index();
+                for at in [i64::MIN, -1, 2, i64::MAX] {
+                    assert!(souther_issue_step_key(issue, Count(at)).is_null());
+                }
+                assert!(souther_issue_step_key(issue, Count(1)).is_null());
+                souther_scope_close(scope);
+            }),
+        ),
+        (
+            "souther_issue_step_index",
+            Refuses(|| unsafe {
+                let scope = souther_scope_open();
+                let issue = an_issue_at_a_key_and_an_index();
+                for at in [i64::MIN, -1, 2, i64::MAX] {
+                    assert_eq!(souther_issue_step_index(issue, Count(at)), Count(-1));
+                }
+                assert_eq!(souther_issue_step_index(issue, Count(0)), Count(-1));
+                souther_scope_close(scope);
+            }),
+        ),
         ("souther_issue_meta", HandlesOnly),
         (
             "souther_case_int_make",
@@ -2055,6 +2107,30 @@ fn hostile() -> Vec<(&'static str, Hostile)> {
         ("souther_case_datetime_read", Refuses(read_as_another_case)),
         ("souther_case_instant_read", Refuses(read_as_another_case)),
     ]
+}
+
+/// An issue found at `/a/0`, under the member keyed `a` and at its first element, in the scope open
+/// on the calling thread.
+///
+/// # Safety
+/// A scope is open on the calling thread.
+unsafe fn an_issue_at_a_key_and_an_index() -> *const Issue {
+    let document = br#"{"a":[true]}"#;
+    let key = "a";
+    let mut a = std::ptr::null_mut();
+    unsafe {
+        souther_string_of_utf8(key.as_ptr(), Count(1), &mut a);
+        let decoding = souther_decode_begin(document.as_ptr(), Count(document.len() as i64));
+        let element = souther_read_element(
+            souther_read_member(souther_decode_root(decoding), a),
+            Count(0),
+        );
+        let path = souther_path_at(souther_path_below(std::ptr::null(), a), Count(0));
+        let mut out = 0;
+        souther_read_int(element, path, decoding, &mut out);
+        souther_decode_end(decoding, std::ptr::null());
+        souther_decoded_issue(decoding, Count(0))
+    }
 }
 
 /// Which case a value is, is read off the value: a value of one case read as every other is

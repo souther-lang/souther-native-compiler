@@ -23,7 +23,7 @@
 
 use crate::amount::Amount;
 use crate::decimal::{Decimal, amount, decimal_of};
-use crate::document::{Form, Node, parsed};
+use crate::document::{Node, Unobserved, observed, parsed};
 use crate::external::Form as Said;
 use crate::temporal::{
     Date, DateTime, Instant, Time, date_of, date_time_of, instant_of, parse_date, parse_date_time,
@@ -32,7 +32,8 @@ use crate::temporal::{
 use crate::{Bool, Count, STRING_HOLDS, Text, Value, handed_bytes, souther_alloc, string_of, text};
 use souther_json_syntax::NotAnInt;
 use souther_native_abi::{
-    DECODED_ISSUES, DECODED_MALFORMED, DECODED_VALUE, META_TYPES, case_names_read,
+    DECODED_ISSUES, DECODED_MALFORMED, DECODED_UNREADABLE, DECODED_VALUE, META_TYPES,
+    case_names_read,
 };
 use std::ptr;
 
@@ -44,6 +45,8 @@ pub struct Decoding {
     document: *mut Node,
     /// Where the bytes stopped being a document, or below nought where they are one.
     malformed_at: i64,
+    /// Whether the bytes handed as a host value are not the host value form, and so no input.
+    unreadable: bool,
     first: *mut Issue,
     last: *mut Issue,
     count: i64,
@@ -53,16 +56,27 @@ pub struct Decoding {
     value: *const u8,
 }
 
-/// Where in a document a place is: the place it is below, and the key or index it is below it by.
-/// The document's root is no path at all, a null.
+/// Where in a document a place is: the place it is below, and the step it is below it by. The
+/// document's root is no path at all, a null.
 ///
-/// Made a step at a time as a reader walks down, and written out as a JSON Pointer only when an
-/// issue is found there, so a document read without a mistake writes none.
+/// Made a step at a time as a reader walks down. An issue found at a place holds the place, and a
+/// host is answered each step as what it is, a key or an index: the JSON Pointer of a place is
+/// written from the steps where a host asks for one, and never read back into them, since `/0`
+/// is the pointer of a member keyed `0` as much as of the first element.
 #[repr(C)]
 pub struct Path {
     above: *const Path,
-    /// A string of the runtime's layout.
-    step: *const u8,
+    step: Step,
+}
+
+/// What a place is below the place above it by.
+#[repr(C)]
+#[derive(Clone, Copy)]
+enum Step {
+    /// A member's key, as a string of the runtime's layout.
+    Key(*const u8),
+    /// An element's index: never below nought.
+    Index(i64),
 }
 
 /// One thing found wrong.
@@ -70,7 +84,9 @@ pub struct Path {
 pub struct Issue {
     code: *const u8,
     message_key: *const u8,
-    path: *const u8,
+    /// Each step from the document's root down to where the issue was found, in the arena.
+    steps: *const Step,
+    step_count: i64,
     /// The metadata, as the JSON object it is written as.
     meta: *const u8,
     next: *mut Issue,
@@ -85,22 +101,44 @@ fn held<T>(value: T) -> *mut T {
     at
 }
 
-/// The JSON Pointer of `path`: each step after a `/`, with `~` written `~0` and `/` written `~1`
-/// so that a key holding either is one step and not two (RFC 6901).
+/// The steps of `path`, from the document's root down, laid out in the arena once, so a host
+/// reaches the n-th without walking the ones below it.
 ///
 /// # Safety
-/// `path` is null or a path made here whose steps are strings of the runtime's layout.
-unsafe fn pointer(path: *const Path) -> String {
+/// `path` is null or a path made here.
+unsafe fn laid_out(path: *const Path) -> (*const Step, i64) {
     let mut steps = Vec::new();
     let mut at = path;
-    while let Some(step) = unsafe { at.as_ref() } {
-        steps.push(unsafe { text(&step.step) }.as_str());
-        at = step.above;
+    while let Some(place) = unsafe { at.as_ref() } {
+        steps.push(place.step);
+        at = place.above;
     }
+    let room = souther_alloc(Count((steps.len() * size_of::<Step>()) as i64)).cast::<Step>();
+    const { assert!(align_of::<Step>() <= souther_native_abi::SLOT as usize) };
+    for (n, step) in steps.iter().rev().enumerate() {
+        unsafe { room.add(n).write(*step) };
+    }
+    (room, steps.len() as i64)
+}
+
+/// The JSON Pointer of `steps`: each step after a `/`, an index in decimal and a key with `~`
+/// written `~0` and `/` written `~1`, so that a key holding either is one step and not two
+/// (RFC 6901).
+///
+/// # Safety
+/// `steps` are an issue's, whose keys are strings of the runtime's layout.
+unsafe fn pointer(steps: &[Step]) -> String {
     let mut written = Vec::new();
-    for step in steps.iter().rev() {
+    for step in steps {
         written.push(b'/');
-        written.extend(souther_json_syntax::reference_token(step.as_bytes()));
+        match *step {
+            Step::Key(key) => {
+                written.extend(souther_json_syntax::reference_token(
+                    unsafe { text(&key) }.as_bytes(),
+                ));
+            }
+            Step::Index(index) => written.extend(index.to_string().bytes()),
+        }
     }
     String::from_utf8(written).expect("a step escaped is the text it was, with ASCII for ASCII")
 }
@@ -215,8 +253,8 @@ fn words(text: &str) -> Meta {
 /// under its code where it does not.
 ///
 /// # Safety
-/// `decoding` is one [`souther_decode_begin`] answered and still reading, and `path` is as
-/// [`pointer`] says.
+/// `decoding` is one [`souther_decode_begin`] answered and still reading, and `path` is null or
+/// a path made here.
 unsafe fn found(
     decoding: *mut Decoding,
     code: &str,
@@ -224,10 +262,12 @@ unsafe fn found(
     path: *const Path,
     meta: Vec<(&str, Meta)>,
 ) {
+    let (steps, step_count) = unsafe { laid_out(path) };
     let issue = held(Issue {
         code: string(code),
         message_key: string(key.unwrap_or(code)),
-        path: string(&unsafe { pointer(path) }),
+        steps,
+        step_count,
         meta: string(&metadata(meta)),
         next: ptr::null_mut(),
     });
@@ -253,10 +293,11 @@ mod wanted {
 }
 
 /// Records that `node` is not the kind of input a reading takes at `path`: `required` where it is
-/// `null`, which Raoh's decoders take as no value given and not as a value of the wrong kind, and
-/// otherwise `type_mismatch`, with the kind found and the kind `wanted` (one of [`wanted`]).
+/// `null` or not there, which Raoh's decoders take as no value given and not as a value of the
+/// wrong kind, and otherwise `type_mismatch`, with the kind found and the kind `wanted` (one of
+/// [`wanted`]).
 unsafe fn mismatched(decoding: *mut Decoding, path: *const Path, node: &Node, wanted: &str) {
-    if matches!(node, Node::Null) {
+    if node.is_absent() {
         unsafe { found(decoding, "required", None, path, Vec::new()) };
         return;
     }
@@ -300,16 +341,24 @@ unsafe fn admitted_text<'a>(
 /// not null, for as long as this call runs: nothing after it reads them.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn souther_decode_begin(bytes: *const u8, length: Count) -> *mut Decoding {
-    unsafe { begun(bytes, length, Form::Text) }
+    // A count no bytes have is no document: the text stops being JSON before it starts.
+    let parsing = match unsafe { handed_bytes(bytes, length) } {
+        Some(bytes) => parsed(bytes),
+        None => Err(souther_json_syntax::Malformed { at: 0 }),
+    };
+    match parsing {
+        Ok(root) => reading(Some(root), -1, false),
+        Err(malformed) => reading(None, malformed.at as i64, false),
+    }
 }
 
-/// Begins reading `length` bytes at `bytes` as a value a host built of ordered maps, every one of
-/// them written as an object keyed as the host keyed it ([`Form::HostValue`]).
+/// Begins reading `length` bytes at `bytes` as a value of a host's own, as its Raoh observed it,
+/// in the host value form ([`souther_native_abi::HOST_VALUE_FORM`]).
 ///
-/// The same reading as [`souther_decode_begin`] in every place but one: where the reader takes an
-/// array, a map whose keys are its indices is one, since that is what a list is to such a host.
-/// So a host whose empty list is its empty object hands over either and is read as whichever the
-/// position holds.
+/// The same reading as [`souther_decode_begin`] of the tree the bytes write. A value that goes on
+/// deeper than the form nests is no document at byte nought, as text that nests deeper is; bytes
+/// that are not the form are no input at all, and the reading comes to
+/// [`souther_native_abi::DECODED_UNREADABLE`], with nothing read.
 ///
 /// # Safety
 /// As [`souther_decode_begin`].
@@ -318,7 +367,15 @@ pub unsafe extern "C" fn souther_decode_host_begin(
     bytes: *const u8,
     length: Count,
 ) -> *mut Decoding {
-    unsafe { begun(bytes, length, Form::HostValue) }
+    let observing = match unsafe { handed_bytes(bytes, length) } {
+        Some(bytes) => observed(bytes),
+        None => Err(Unobserved::Unreadable),
+    };
+    match observing {
+        Ok(root) => reading(Some(root), -1, false),
+        Err(Unobserved::Deeper) => reading(None, 0, false),
+        Err(Unobserved::Unreadable) => reading(None, -1, true),
+    }
 }
 
 /// Begins a reading of no document, for a host's construction of a value: nothing is read, and
@@ -326,32 +383,15 @@ pub unsafe extern "C" fn souther_decode_host_begin(
 /// type records it (`souther_native_abi::CONSTRUCT_BEGIN`).
 #[unsafe(no_mangle)]
 pub extern "C" fn souther_construct_begin() -> *mut Decoding {
-    held(Decoding {
-        document: ptr::null_mut(),
-        malformed_at: -1,
-        first: ptr::null_mut(),
-        last: ptr::null_mut(),
-        count: 0,
-        issues: ptr::null(),
-        value: ptr::null(),
-    })
+    reading(None, -1, false)
 }
 
-/// # Safety
-/// As [`souther_decode_begin`].
-unsafe fn begun(bytes: *const u8, length: Count, form: Form) -> *mut Decoding {
-    // A count no bytes have is no document: the text stops being JSON before it starts.
-    let parsing = match unsafe { handed_bytes(bytes, length) } {
-        Some(bytes) => parsed(bytes, form),
-        None => Err(souther_json_syntax::Malformed { at: 0 }),
-    };
-    let (document, malformed_at) = match parsing {
-        Ok(root) => (Box::into_raw(Box::new(root)), -1),
-        Err(malformed) => (ptr::null_mut(), malformed.at as i64),
-    };
+/// A reading of `document`, where there is one, begun with nothing found yet.
+fn reading(document: Option<Node>, malformed_at: i64, unreadable: bool) -> *mut Decoding {
     held(Decoding {
-        document,
+        document: document.map_or(ptr::null_mut(), |root| Box::into_raw(Box::new(root))),
         malformed_at,
+        unreadable,
         first: ptr::null_mut(),
         last: ptr::null_mut(),
         count: 0,
@@ -388,7 +428,7 @@ fn dropped(decoding: &mut Decoding) {
 pub unsafe extern "C" fn souther_decode_end(decoding: *mut Decoding, value: *const Value) {
     let decoding = unsafe { &mut *decoding };
     dropped(decoding);
-    if decoding.malformed_at < 0 && decoding.count == 0 {
+    if decoding.malformed_at < 0 && !decoding.unreadable && decoding.count == 0 {
         assert!(
             !value.is_null(),
             "a document with nothing wrong in it reads as a value"
@@ -425,23 +465,23 @@ pub unsafe extern "C" fn souther_decode_abandon(decoding: *mut Decoding) {
 pub unsafe extern "C" fn souther_path_below(path: *const Path, step: *const Text) -> *const Path {
     held(Path {
         above: path,
-        step: step.cast(),
+        step: Step::Key(step.cast()),
     })
 }
 
-/// The place of the element at `index` below `path`, the index written as a JSON Pointer writes
-/// one: in decimal, with no sign and no leading nought.
-///
-/// Here and not in generated code, which would otherwise be writing a number out as text for a
-/// path that is only ever written out where an issue is found.
+/// The place of the element at `index` below `path`: an index, and not the key its decimal would
+/// spell.
 ///
 /// # Safety
-/// `path` is null or one this or [`souther_path_below`] answered; `index` is not negative.
+/// `path` is null or one this or [`souther_path_below`] answered.
+/// # Panics
+/// Where `index` is below nought, which no element is at.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn souther_path_at(path: *const Path, index: Count) -> *const Path {
+    assert!(index.0 >= 0, "an element's index is not below nought");
     held(Path {
         above: path,
-        step: string(&index.0.to_string()),
+        step: Step::Index(index.0),
     })
 }
 
@@ -567,7 +607,7 @@ pub unsafe extern "C" fn souther_path_below_member(
     let step = std::str::from_utf8(written).expect("a key the parser read is text");
     held(Path {
         above: path,
-        step: string(step),
+        step: Step::Key(string(step)),
     })
 }
 
@@ -592,14 +632,14 @@ pub unsafe extern "C" fn souther_read_missing(path: *const Path, decoding: *mut 
     unsafe { found(decoding, "required", None, path, Vec::new()) };
 }
 
-/// Whether `node` is `null`, which is what absence is written as where there is no key to leave
-/// out.
+/// Whether `node` is no value: `null`, which is what absence is written as where there is no key
+/// to leave out, or a value a host handed as not there.
 ///
 /// # Safety
 /// `node` is a place in a document being read.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn souther_read_null(node: *const Node) -> Bool {
-    Bool::from(matches!(unsafe { &*node }, Node::Null))
+    Bool::from(unsafe { &*node }.is_absent())
 }
 
 /// Writes what a scalar reader read through `out`, and answers whether it read one.
@@ -631,12 +671,64 @@ pub unsafe extern "C" fn souther_read_int(
     unsafe { answered(out, read, 0) }
 }
 
-unsafe fn int(node: &Node, path: *const Path, decoding: *mut Decoding) -> Option<i64> {
-    let Node::Number(written) = node else {
-        unsafe { mismatched(decoding, path, node, wanted::INT) };
+/// The integer a float a host handed is, as Raoh's Go decoder of an integer reads one: a float
+/// with no fraction is the integer it is, out of range where an `Int` does not hold it, and any
+/// other, an infinity or NaN among them, is no integer.
+fn float_integer(float: f64) -> Result<i64, NotAnInt> {
+    if !float.is_finite() || float.trunc() != float {
+        return Err(NotAnInt::WrittenAsAnAmount);
+    }
+    // 2⁶³ is a float exactly, and the least one past what an i64 holds.
+    const PAST: f64 = 9_223_372_036_854_775_808.0;
+    if !(-PAST..PAST).contains(&float) {
+        return Err(NotAnInt::OutOfRange);
+    }
+    Ok(float as i64)
+}
+
+/// The lexeme of the decimal a float a host handed is, as Raoh's Go decoder of a decimal reads one:
+/// what Go's `strconv.FormatFloat(f, 'g', -1, 64)` writes, its shortest digits with an exponent
+/// where the point would be more than six places right of the first digit or more than four left,
+/// and none otherwise. The scale is the lexeme's, so `1e+06` is read at scale -6 and `0.5` at
+/// scale 1. None for an infinity or NaN, which is no decimal.
+fn float_lexeme(float: f64) -> Option<String> {
+    if !float.is_finite() {
         return None;
+    }
+    // Rust writes the shortest digits that read back as the float, as Go does: `1.2345e6`.
+    let written = format!("{float:e}");
+    let (mantissa, exponent) = written
+        .split_once('e')
+        .expect("a float written in scientific form has an exponent");
+    let exponent: i64 = exponent.parse().expect("an exponent is an integer");
+    let (sign, mantissa) = match mantissa.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", mantissa),
     };
-    match souther_json_syntax::integer(written) {
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let fraction = digits.len() as i64 - 1;
+    let scale = if !(-4..6).contains(&exponent) {
+        fraction - exponent
+    } else {
+        (fraction - exponent).max(0)
+    };
+    // The digits as an integer, scaled down by the scale: a lexeme whose fraction is empty and
+    // whose exponent is the scale's negation reads at that scale.
+    let unscaled_places = scale + exponent - fraction;
+    let mut unscaled = digits;
+    for _ in 0..unscaled_places {
+        unscaled.push('0');
+    }
+    Some(format!("{sign}{unscaled}e{}", -scale))
+}
+
+unsafe fn int(node: &Node, path: *const Path, decoding: *mut Decoding) -> Option<i64> {
+    let integer = match node {
+        Node::Number(written) => souther_json_syntax::integer(written),
+        Node::Float(float) => float_integer(*float),
+        _ => Err(NotAnInt::WrittenAsAnAmount),
+    };
+    match integer {
         Ok(read) => Some(read),
         Err(NotAnInt::WrittenAsAnAmount) => {
             unsafe { mismatched(decoding, path, node, wanted::INT) };
@@ -723,6 +815,25 @@ pub unsafe extern "C" fn souther_read_decimal(
     out: *mut *mut Decimal,
 ) -> Bool {
     let read = match unsafe { &*node } {
+        Node::Float(float) => match float_lexeme(*float) {
+            Some(lexeme) => Amount::of_json_number(lexeme.as_bytes())
+                .as_ref()
+                .map(decimal_of),
+            None => {
+                // What Raoh's Go decoder of a decimal says of a float that is no number: the kind
+                // it wanted, and no `actual`, since the value is of the kind it wanted.
+                unsafe {
+                    found(
+                        decoding,
+                        "type_mismatch",
+                        None,
+                        path,
+                        vec![("expected", words(wanted::DECIMAL))],
+                    )
+                };
+                None
+            }
+        },
         Node::Number(written) => {
             let read = Amount::of_json_number(written);
             if read.is_none() {
@@ -869,10 +980,7 @@ unsafe fn read_case(
     let Node::String(written) = node else {
         // A case is named by text, so what is not text is refused as Raoh's string decoder refuses
         // it, which is what its `discriminate` and its `oneOf` over strings read a name with.
-        match node {
-            Node::Null => unsafe { found(decoding, "required", None, path, Vec::new()) },
-            other => unsafe { mismatched(decoding, path, other, wanted::STRING) },
-        }
+        unsafe { mismatched(decoding, path, node, wanted::STRING) };
         return Bool::FALSE;
     };
     Bool::from(unsafe { admitted_text(written, capacity, path, decoding) }.is_some())
@@ -1563,14 +1671,17 @@ pub unsafe extern "C" fn souther_read_map_max_size(
     }
 }
 
-/// What a reading came to: [`DECODED_VALUE`], [`DECODED_ISSUES`] or [`DECODED_MALFORMED`].
+/// What a reading came to: [`DECODED_VALUE`], [`DECODED_ISSUES`], [`DECODED_MALFORMED`] or
+/// [`DECODED_UNREADABLE`].
 ///
 /// # Safety
 /// `decoded` is a reading a decoder answered, and the scope it was made in is still open.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn souther_decoded_outcome(decoded: *const Decoding) -> i32 {
     let decoded = unsafe { &*decoded };
-    if decoded.malformed_at >= 0 {
+    if decoded.unreadable {
+        DECODED_UNREADABLE
+    } else if decoded.malformed_at >= 0 {
         DECODED_MALFORMED
     } else if decoded.count > 0 {
         DECODED_ISSUES
@@ -1634,14 +1745,69 @@ pub unsafe extern "C" fn souther_issue_code(issue: *const Issue) -> *const Text 
     unsafe { (*issue).code.cast() }
 }
 
+/// The steps of the place the issue was found at, as a slice.
+///
+/// # Safety
+/// As [`souther_issue_code`].
+unsafe fn steps<'a>(issue: *const Issue) -> &'a [Step] {
+    let issue = unsafe { &*issue };
+    if issue.step_count == 0 {
+        return &[];
+    }
+    unsafe { std::slice::from_raw_parts(issue.steps, issue.step_count as usize) }
+}
+
 /// Where the issue was found, as a JSON Pointer in a string of the runtime's layout: empty for the
-/// document's root.
+/// document's root. Written from the issue's steps where it is asked for, for a host that reads a
+/// pointer; a host that reads steps asks for them ([`souther_issue_steps`]), and a pointer is
+/// never read back into them.
 ///
 /// # Safety
 /// As [`souther_issue_code`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn souther_issue_path(issue: *const Issue) -> *const Text {
-    unsafe { (*issue).path.cast() }
+    string(&unsafe { pointer(steps(issue)) }).cast()
+}
+
+/// How many steps down from the document's root the issue was found: nought at the root.
+///
+/// # Safety
+/// As [`souther_issue_code`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn souther_issue_steps(issue: *const Issue) -> Count {
+    Count(unsafe { (*issue).step_count })
+}
+
+/// The key the `at`-th step down to where the issue was found is, as a string of the runtime's
+/// layout; null where that step is an index, or where there is no such step.
+///
+/// # Safety
+/// As [`souther_issue_code`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn souther_issue_step_key(issue: *const Issue, at: Count) -> *const Text {
+    match usize::try_from(at.0)
+        .ok()
+        .and_then(|at| unsafe { steps(issue) }.get(at))
+    {
+        Some(Step::Key(key)) => key.cast(),
+        _ => ptr::null(),
+    }
+}
+
+/// The index the `at`-th step down to where the issue was found is; below nought where that step
+/// is a key, or where there is no such step.
+///
+/// # Safety
+/// As [`souther_issue_code`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn souther_issue_step_index(issue: *const Issue, at: Count) -> Count {
+    match usize::try_from(at.0)
+        .ok()
+        .and_then(|at| unsafe { steps(issue) }.get(at))
+    {
+        Some(Step::Index(index)) => Count(*index),
+        _ => Count(-1),
+    }
 }
 
 /// The key a resolver picks the issue's wording by: Raoh's message key where it gives the issue one
@@ -1816,6 +1982,206 @@ mod tests {
         };
         unsafe { souther_read_missing(path, decoding) };
         assert_eq!(issues(decoding), vec![r#"/a~1b/~0c/0 required {}"#]);
+        souther_scope_close(scope);
+    }
+
+    /// A key that spells a number and an index are the same JSON Pointer and two steps: a host is
+    /// answered each step as what it is, and never has to read one back out of the pointer.
+    #[test]
+    fn a_step_is_answered_as_a_key_or_an_index() {
+        let scope = souther_scope_open();
+        let decoding = begun("{}");
+        unsafe {
+            let keyed = souther_path_below(ptr::null(), literal("0"));
+            souther_read_missing(keyed, decoding);
+            souther_read_missing(souther_path_at(keyed, Count(0)), decoding);
+            souther_read_missing(ptr::null(), decoding);
+        }
+        assert_eq!(
+            issues(decoding),
+            vec!["/0 required {}", "/0/0 required {}", " required {}"]
+        );
+        unsafe {
+            let keyed = souther_decoded_issue(decoding, Count(0));
+            let both = souther_decoded_issue(decoding, Count(1));
+            let root = souther_decoded_issue(decoding, Count(2));
+            assert_eq!(souther_issue_steps(keyed), Count(1));
+            assert_eq!(said(souther_issue_step_key(keyed, Count(0))), "0");
+            assert_eq!(souther_issue_step_index(keyed, Count(0)), Count(-1));
+            assert_eq!(souther_issue_steps(both), Count(2));
+            assert_eq!(said(souther_issue_step_key(both, Count(0))), "0");
+            assert!(souther_issue_step_key(both, Count(1)).is_null());
+            assert_eq!(souther_issue_step_index(both, Count(1)), Count(0));
+            assert_eq!(souther_issue_steps(root), Count(0));
+        }
+        souther_scope_close(scope);
+    }
+
+    /// The host value form of `written`, each place as a test spells it.
+    fn host_begun(written: &[u8]) -> *mut Decoding {
+        unsafe { souther_decode_host_begin(written.as_ptr(), Count(written.len() as i64)) }
+    }
+
+    fn float(value: f64) -> Vec<u8> {
+        let mut written = vec![souther_native_abi::HOST_VALUE_FLOAT];
+        written.extend(value.to_bits().to_le_bytes());
+        written
+    }
+
+    fn host_int(written: &[u8]) -> Result<i64, Vec<String>> {
+        let decoding = host_begun(written);
+        let mut out = 0;
+        let read = unsafe {
+            souther_read_int(
+                souther_decode_root(decoding),
+                ptr::null(),
+                decoding,
+                &mut out,
+            )
+        };
+        if read == Bool::TRUE {
+            Ok(out)
+        } else {
+            Err(issues(decoding))
+        }
+    }
+
+    fn host_decimal(written: &[u8]) -> Result<String, Vec<String>> {
+        let decoding = host_begun(written);
+        let mut out = ptr::null_mut();
+        let read = unsafe {
+            souther_read_decimal(
+                souther_decode_root(decoding),
+                ptr::null(),
+                decoding,
+                &mut out,
+            )
+        };
+        if read == Bool::TRUE {
+            Ok(unsafe { amount(out) }.scaled_text())
+        } else {
+            Err(issues(decoding))
+        }
+    }
+
+    /// A float a Go host handed is read as Raoh's Go decoders read one: an `Int` where it has no
+    /// fraction, and a `Decimal` at the scale of the decimal Go's shortest `'g'` form writes.
+    #[test]
+    fn a_float_a_host_handed_is_read_as_its_raoh_reads_it() {
+        let scope = souther_scope_open();
+        assert_eq!(host_int(&float(3.0)), Ok(3));
+        assert_eq!(host_int(&float(-0.0)), Ok(0));
+        let mismatch =
+            r#" type_mismatch {"actual":{"string":"number"},"expected":{"string":"long"}}"#;
+        for not_whole in [1.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(host_int(&float(not_whole)), Err(vec![mismatch.to_string()]));
+        }
+        let range =
+            r#" type_mismatch key=type_mismatch.numeric_range {"expected":{"string":"long"}}"#;
+        for past in [
+            9_223_372_036_854_775_808.0,
+            -9_223_372_036_854_777_856.0,
+            1e21,
+        ] {
+            assert_eq!(host_int(&float(past)), Err(vec![range.to_string()]));
+        }
+        assert_eq!(host_int(&float(-9_223_372_036_854_775_808.0)), Ok(i64::MIN));
+
+        for (value, written) in [
+            (0.5, "0.5"),
+            (1.0, "1"),
+            (100.0, "100"),
+            (123_456.0, "123456"),
+            (1e6, "1E+6"),
+            (1_234_567.0, "1234567"),
+            (1e21, "1E+21"),
+            (0.0001, "0.0001"),
+            (0.00001, "0.00001"),
+            (-2.5e-7, "-2.5E-7"),
+            (0.0, "0"),
+        ] {
+            assert_eq!(
+                host_decimal(&float(value)),
+                Ok(written.to_string()),
+                "{value}"
+            );
+        }
+        let no_number = r#" type_mismatch {"expected":{"string":"number"}}"#;
+        assert_eq!(
+            host_decimal(&float(f64::NAN)),
+            Err(vec![no_number.to_string()])
+        );
+        souther_scope_close(scope);
+    }
+
+    /// A value a host handed as not there is no value, as `null` is; what both an empty array and
+    /// an empty object are is read as either; and a value of no kind of the input model is named
+    /// in `actual` as the host's Raoh named it.
+    #[test]
+    fn each_kind_a_host_observed_is_read_as_that_kind() {
+        use souther_native_abi::{
+            HOST_VALUE_EMPTY_ARRAY_OR_OBJECT, HOST_VALUE_MISSING, HOST_VALUE_UNSUPPORTED,
+        };
+        let scope = souther_scope_open();
+        assert_eq!(
+            host_int(&[HOST_VALUE_MISSING]),
+            Err(vec![" required {}".to_string()])
+        );
+        let missing = host_begun(&[HOST_VALUE_MISSING]);
+        assert_eq!(
+            unsafe { souther_read_null(souther_decode_root(missing)) },
+            Bool::TRUE
+        );
+
+        let either = host_begun(&[HOST_VALUE_EMPTY_ARRAY_OR_OBJECT]);
+        unsafe {
+            let root = souther_decode_root(either);
+            assert_eq!(souther_read_array(root, ptr::null(), either), Bool::TRUE);
+            assert_eq!(souther_read_array_length(root), Count(0));
+            assert_eq!(souther_read_object(root, ptr::null(), either), Bool::TRUE);
+            assert_eq!(souther_read_members(root), Count(0));
+        }
+
+        let mut unsupported = vec![HOST_VALUE_UNSUPPORTED];
+        unsupported.extend(6u64.to_le_bytes());
+        unsupported.extend(b"byte[]");
+        assert_eq!(
+            host_int(&unsupported),
+            Err(vec![
+                r#" type_mismatch {"actual":{"string":"byte[]"},"expected":{"string":"long"}}"#
+                    .to_string()
+            ])
+        );
+        souther_scope_close(scope);
+    }
+
+    /// Bytes that are not the host value form are no input, and a value that goes deeper than
+    /// the form nests is no document at byte nought, as text that does is.
+    #[test]
+    fn a_host_value_that_is_no_input_says_so() {
+        use souther_native_abi::{HOST_VALUE_ARRAY, HOST_VALUE_DEEPER, HOST_VALUE_DEEPEST};
+        let scope = souther_scope_open();
+        let unread = host_begun(&[0xff]);
+        unsafe {
+            assert!(souther_decode_root(unread).is_null());
+            souther_decode_end(unread, ptr::null());
+            assert_eq!(souther_decoded_outcome(unread), DECODED_UNREADABLE);
+            assert_eq!(souther_decoded_issue_count(unread), Count(0));
+        }
+
+        let mut deeper = Vec::new();
+        for _ in 0..HOST_VALUE_DEEPEST {
+            deeper.push(HOST_VALUE_ARRAY);
+            deeper.extend(1u64.to_le_bytes());
+        }
+        deeper.push(HOST_VALUE_DEEPER);
+        let deep = host_begun(&deeper);
+        unsafe {
+            assert!(souther_decode_root(deep).is_null());
+            souther_decode_end(deep, ptr::null());
+            assert_eq!(souther_decoded_outcome(deep), DECODED_MALFORMED);
+            assert_eq!(souther_decoded_malformed_at(deep), Count(0));
+        }
         souther_scope_close(scope);
     }
 

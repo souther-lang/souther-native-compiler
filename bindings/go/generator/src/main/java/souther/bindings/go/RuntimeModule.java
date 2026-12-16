@@ -22,14 +22,17 @@ import java.util.regex.Pattern;
  * this writes say the same: what the runtime needs of Go is what a package that requires it needs.
  *
  * <p>The protocol is the {@code const Protocol} declaration of the module's {@code protocol.go}, the
- * number of its public surface that a package is written for, copied in with the rest.
+ * number of its public surface that a package is written for, copied in with the rest. The Raoh a
+ * package asks for is the one the module's {@code go.mod} requires, since a package that imports
+ * the runtime hands it Raoh's values.
  *
  * @param path     the module's path, which every import of the runtime is written with
  * @param version  the module's version, without the {@code v}
  * @param go       the version of Go the module says it needs
  * @param protocol the protocol the module's public surface is, which a package is written for
+ * @param raoh     the version of Raoh the module requires, with its {@code v}
  */
-record RuntimeModule(String path, String version, String go, int protocol) {
+record RuntimeModule(String path, String version, String go, int protocol, String raoh) {
 
     private static final String RESOURCES = "/souther/bindings/go/runtime/";
 
@@ -63,8 +66,13 @@ record RuntimeModule(String path, String version, String go, int protocol) {
         if (!protocol.find()) {
             throw new IllegalStateException("the runtime module's protocol.go declares no Protocol");
         }
+        Matcher raoh = Pattern.compile("(?m)^\\s*github\\.com/raoh-project/raoh-go\\s+(v\\S+)\\s*$")
+                .matcher(mod);
+        if (!raoh.find()) {
+            throw new IllegalStateException("the runtime module's go.mod requires no raoh-go");
+        }
         return new RuntimeModule(path.group(1), text("VERSION").strip(), go.group(1),
-                Integer.parseInt(protocol.group(1)));
+                Integer.parseInt(protocol.group(1)), raoh.group(1));
     }
 
     private static String text(String name) {

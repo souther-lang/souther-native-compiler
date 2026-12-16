@@ -67,4 +67,4 @@ pub use raoh;
 ///
 /// It says nothing of the native library, whose ABI generation [`NativeLibrary::load`] asks it
 /// for.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;

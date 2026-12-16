@@ -184,13 +184,15 @@ var runtimeFunctions = []string{
 	"souther_decoded_issue",
 	"souther_issue_code",
 	"souther_issue_message_key",
-	"souther_issue_path",
+	"souther_issue_steps",
+	"souther_issue_step_key",
+	"souther_issue_step_index",
 	"souther_issue_meta",
 }
 
 // ABIGeneration is the ABI generation this package calls a library as, which [Load] refuses any
 // other of.
-const ABIGeneration uint32 = 16
+const ABIGeneration uint32 = 17
 
 // UnsupportedGeneration is a library file of another ABI generation than [ABIGeneration]: Found is
 // the one it answers to, and nought where it has no query for one, which a library of generation 8

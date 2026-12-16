@@ -191,12 +191,13 @@ of the type's package answers the value, or the Raoh issue as an error
 a pattern and `invariant_violation` naming the `module`, the `type` and the `clause` for one no
 constraint states. `Decode` answers the value read out of its external form, or Raoh's issues
 (`*raoh.Issues`), or `invalid_format` where the text is not JSON. `Encode(v)` answers the value's
-external form. `Decoder(r)` is `Decode` as a raoh-go decoder of what a host decoded,
+external form. `Decoder(r)` is the type's reading as a raoh-go decoder of what a host decoded,
 reading in `r`, which a host composes with its own decoders the way a JVM host composes a type's
-`decoder()`: the value it is handed is written back as the JSON it is, in the order of an object's
-members, and what the library finds wrong is an issue at the path it is reached at. A member that is
-not there is raoh's to report, as for any field. A decoder holds `r`, so it is made for one decode
-inside the run and not kept past it.
+`decoder()`: the value it is handed reaches the library as raoh-go observes it, a member that is not
+there as one, a `json.Number` as its text, an integer as its decimal and a float as the float64 it
+is, and what the library finds wrong, a member that is required included, is an issue at the path it
+is reached at. A decoder holds `r`, so it is made for one decode inside the run and not kept past
+it.
 
 A sum's package has `Which`, answering the value as the type of its case (`shop.Owed`), which is
 marked as one of the sum's cases (`Case`); a case the model does not publish is a `Kept`, holding

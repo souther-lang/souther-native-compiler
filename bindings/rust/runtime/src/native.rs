@@ -13,7 +13,7 @@ use std::sync::{Mutex, PoisonError};
 /// The ABI generation this crate calls a library as, which [`NativeLibrary::load`] asks a library
 /// for before anything else and refuses any other of. The rooms `bound.rs` lays out are this
 /// generation's.
-pub const ABI_GENERATION: u32 = 16;
+pub const ABI_GENERATION: u32 = 17;
 
 /// The one function every generation has and none changes, asked before any other.
 const GENERATION_QUERY: &str = "souther_abi_generation";
@@ -389,9 +389,20 @@ runtime_functions! {
     decoded_issue: "souther_decoded_issue" => Of2<Word, i64, Word>,
     issue_code: "souther_issue_code" => Of<Word, Word>,
     issue_message_key: "souther_issue_message_key" => Of<Word, Word>,
-    issue_path: "souther_issue_path" => Of<Word, Word>,
+    issue_steps: "souther_issue_steps" => Of<Word, i64>,
+    issue_step_key: "souther_issue_step_key" => Of2<Word, i64, Word>,
+    issue_step_index: "souther_issue_step_index" => Of2<Word, i64, i64>,
     issue_meta: "souther_issue_meta" => Of<Word, Word>,
 }
+
+/// The runtime's functions this crate does not call, each with why: a function the generation
+/// records that is neither called nor named here is one this crate was not written for.
+#[cfg(test)]
+const NOT_CALLED: &[(&str, &str)] = &[(
+    "souther_issue_path",
+    "the place of an issue as a JSON Pointer, which a C host prints; this crate reads the place \
+     step by step, a key apart from an index",
+)];
 
 /// The runtime's functions a binding reads and makes the words of a value through, and what a
 /// reading's outcomes are numbered.
@@ -400,12 +411,13 @@ pub struct Words {
     outcomes: Outcomes,
 }
 
-/// What a reading's outcomes are numbered, as the manifest numbers each of the three.
+/// What a reading's outcomes are numbered, as the manifest numbers each of the four.
 #[derive(Debug, Clone, Copy)]
 struct Outcomes {
     value: i32,
     issues: i32,
     malformed: i32,
+    unreadable: i32,
 }
 
 /// What a reading came to.
@@ -414,10 +426,12 @@ enum Outcome {
     Value,
     Issues,
     Malformed,
+    /// No host value in the bytes, which this crate wrote from what raoh observed.
+    Unreadable,
 }
 
 impl Outcomes {
-    /// What `outcome` is, read as each of the three numbers it may be and nothing by elimination.
+    /// What `outcome` is, read as each of the four numbers it may be and nothing by elimination.
     ///
     /// # Panics
     ///
@@ -428,6 +442,7 @@ impl Outcomes {
             it if it == self.value => Outcome::Value,
             it if it == self.issues => Outcome::Issues,
             it if it == self.malformed => Outcome::Malformed,
+            it if it == self.unreadable => Outcome::Unreadable,
             it => panic!("the library answered a reading outcome {it} its manifest does not name"),
         }
     }
@@ -462,6 +477,7 @@ impl Words {
                 value: outcome("VALUE")?,
                 issues: outcome("ISSUES")?,
                 malformed: outcome("MALFORMED")?,
+                unreadable: outcome("UNREADABLE")?,
             },
         })
     }
@@ -733,6 +749,9 @@ impl Words {
                             .with_message(format!("the text stops being JSON at byte {at}")),
                     );
                 }
+                Outcome::Unreadable => {
+                    panic!("the library read no host value in what this crate wrote")
+                }
             }
             Reading::Issues(issues)
         }
@@ -750,20 +769,46 @@ impl Words {
         unsafe {
             let code = self.text((self.f.issue_code)(issue));
             let key = self.text((self.f.issue_message_key)(issue));
-            let path = self.text((self.f.issue_path)(issue));
+            let path = self.place(issue);
             let meta = self.text((self.f.issue_meta)(issue));
             let serde_json::Value::Object(meta) =
                 serde_json::from_str(&meta).expect("the library writes metadata as JSON")
             else {
                 panic!("the library writes metadata as a JSON object, and wrote {meta}");
             };
-            let mut made = raoh::Issue::new(code)
-                .with_message_key(key)
-                .at(raoh::Pointer::parse(&path).expect("the library writes a JSON Pointer"));
+            let mut made = raoh::Issue::new(code).with_message_key(key).at(path);
             for (name, said) in meta {
                 made = made.with_meta(name, meta_value(said));
             }
             made
+        }
+    }
+
+    /// Where `issue` was found, as raoh holds a place: its segments, each a key as it is and an
+    /// index as its decimal, which is how raoh writes an index.
+    ///
+    /// # Safety
+    ///
+    /// As [`Words::reading`].
+    unsafe fn place(&self, issue: Word) -> raoh::Pointer {
+        // SAFETY: what the caller says; the library answers each step below the count as a key or
+        // an index.
+        unsafe {
+            (0..(self.f.issue_steps)(issue))
+                .map(|at| {
+                    let key = (self.f.issue_step_key)(issue, at);
+                    if key.is_null() {
+                        let index = (self.f.issue_step_index)(issue, at);
+                        assert!(
+                            index >= 0,
+                            "the library answers each step of an issue's place as a key or an index"
+                        );
+                        index.to_string()
+                    } else {
+                        self.text(key)
+                    }
+                })
+                .collect()
         }
     }
 }
@@ -993,24 +1038,26 @@ pub(crate) mod machine {
 
 #[cfg(test)]
 mod tests {
-    /// Each of the three a reading comes to is read as itself, and a number that is none of them is
+    /// Each of the four a reading comes to is read as itself, and a number that is none of them is
     /// the library breaking its manifest, which is not read as text that was not JSON.
     #[test]
-    fn a_reading_outcome_is_one_of_the_three_or_a_broken_manifest() {
+    fn a_reading_outcome_is_one_of_the_four_or_a_broken_manifest() {
         let outcomes = super::Outcomes {
             value: 0,
             issues: 1,
             malformed: 2,
+            unreadable: 3,
         };
         assert_eq!(outcomes.of(0), super::Outcome::Value);
         assert_eq!(outcomes.of(1), super::Outcome::Issues);
         assert_eq!(outcomes.of(2), super::Outcome::Malformed);
-        assert!(std::panic::catch_unwind(|| outcomes.of(3)).is_err());
+        assert_eq!(outcomes.of(3), super::Outcome::Unreadable);
+        assert!(std::panic::catch_unwind(|| outcomes.of(4)).is_err());
     }
 
     use super::ReleaseFn;
     use super::machine::{Shape, Taken, of, recorded};
-    use super::{ABI_GENERATION, Functions, GENERATION_QUERY, GenerationQuery};
+    use super::{ABI_GENERATION, Functions, GENERATION_QUERY, GenerationQuery, NOT_CALLED};
     use crate::run::{ScopeCloseFn, ScopeOpenFn};
     use souther_native_abi::{HOST_RUNTIME, Representation};
     use std::collections::BTreeMap;
@@ -1025,10 +1072,16 @@ mod tests {
         written.insert("souther_scope_open", of::<ScopeOpenFn>());
         written.insert("souther_scope_close", of::<ScopeCloseFn>());
         written.insert("souther_release", of::<ReleaseFn>());
-        let recorded: BTreeMap<&str, Shape> = HOST_RUNTIME
+        let mut recorded: BTreeMap<&str, Shape> = HOST_RUNTIME
             .iter()
             .map(|it| (it.name, recorded(it)))
             .collect();
+        for (name, _) in NOT_CALLED {
+            assert!(
+                recorded.remove(name).is_some(),
+                "{name} is named as not called, and the generation records no such function"
+            );
+        }
         assert_eq!(written, recorded);
     }
 

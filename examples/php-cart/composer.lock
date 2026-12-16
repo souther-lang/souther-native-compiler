@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "ad774950de51c6bdb5e20e31fc3e6e61",
+    "content-hash": "7b3ffdaaf707179c1ff9d8b2c74f93da",
     "packages": [
         {
             "name": "raoh/notation-199x",
@@ -47,16 +47,16 @@
         },
         {
             "name": "raoh/raoh",
-            "version": "v0.9.0",
+            "version": "v0.9.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/raoh-project/raoh-php.git",
-                "reference": "edc4e8175c02ce00d7998e690d3afb94b57f7b76"
+                "reference": "5cade8fefc77b247922eb0b5bdb5510dc5f72441"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/raoh-project/raoh-php/zipball/edc4e8175c02ce00d7998e690d3afb94b57f7b76",
-                "reference": "edc4e8175c02ce00d7998e690d3afb94b57f7b76",
+                "url": "https://api.github.com/repos/raoh-project/raoh-php/zipball/5cade8fefc77b247922eb0b5bdb5510dc5f72441",
+                "reference": "5cade8fefc77b247922eb0b5bdb5510dc5f72441",
                 "shasum": ""
             },
             "require": {
@@ -64,8 +64,8 @@
                 "raoh/notation-199x": "^0.2.0"
             },
             "require-dev": {
-                "phpstan/phpstan": "^2",
-                "phpunit/phpunit": "^11.0"
+                "phpstan/phpstan": "2.3.7",
+                "phpunit/phpunit": "11.5.58"
             },
             "type": "library",
             "extra": {
@@ -110,7 +110,8 @@
                 "issues": "https://github.com/raoh-project/raoh-php/issues",
                 "source": "https://github.com/raoh-project/raoh-php"
             },
-            "time": "2026-10-05T22:10:45+00:00"
+            "time": "2026-12-15T14:30:33+00:00",
+            "published-time": "2026-12-15T14:31:34+00:00"
         },
         {
             "name": "souther-lang/php-runtime",
@@ -1926,5 +1927,5 @@
         "ext-pdo_sqlite": "*"
     },
     "platform-dev": {},
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }

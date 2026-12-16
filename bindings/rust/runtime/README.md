@@ -176,8 +176,10 @@ constraint states), and `decode` takes the run and the JSON text and answers a `
 or Raoh's issues, or `invalid_format` where the text is not JSON); each answers a `Failure` outside
 that where the call ended for another reason. `encode` writes the value in its external form
 (`declared::Line::encode(&line)`), and
-`decoder` is `decode` as a raoh decoder of a `serde_json::Value`, which a host composes with its own
-the way a JVM host composes a type's `decoder()`. It reads in the run a `Decoding` lends the
+`decoder` is the type's reading as a raoh decoder of any value of raoh's input model, a
+`serde_json::Value` among them, which a host composes with its own the way a JVM host composes a
+type's `decoder()`: the value reaches the library as raoh views it, a member that is not there as
+one and a number as its lexeme. It reads in the run a `Decoding` lends the
 decoders of one decode (`Decoding::read`), which also makes a constructor into a decoder
 (`decoding.of`), and what the library finds wrong is an issue at the path it is reached at. A raoh
 decoder answers issues or a value and nothing else, so a step that ends the run for a reason of its

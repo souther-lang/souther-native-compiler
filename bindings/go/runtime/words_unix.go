@@ -23,6 +23,13 @@ static void *call_decoded_issue(void *fn, void *decoded, int64_t at) {
 	return ((void *(*)(void *, int64_t))fn)(decoded, at);
 }
 static void *call_issue_text(void *fn, void *issue) { return ((void *(*)(void *))fn)(issue); }
+static int64_t call_issue_steps(void *fn, void *issue) { return ((int64_t (*)(void *))fn)(issue); }
+static void *call_issue_step_key(void *fn, void *issue, int64_t at) {
+	return ((void *(*)(void *, int64_t))fn)(issue, at);
+}
+static int64_t call_issue_step_index(void *fn, void *issue, int64_t at) {
+	return ((int64_t (*)(void *, int64_t))fn)(issue, at);
+}
 static uint8_t call_decimal_of_parts(void *fn, const uint8_t *bytes, int64_t length, int64_t scale,
 	void **out) {
 	return ((uint8_t (*)(const uint8_t *, int64_t, int64_t, void **))fn)(bytes, length, scale, out);
@@ -276,8 +283,12 @@ func Reading[B any](r *Run[B], decoded unsafe.Pointer) (unsafe.Pointer, error) {
 		at := int64(C.call_decoded_malformed_at(lib.Symbol("souther_decoded_malformed_at"), decoded))
 		return nil, raoh.Invalid(raoh.NewIssue("invalid_format").
 			WithMessage(fmt.Sprintf("the text stops being JSON at byte %d", at)))
+	case readUnreadable:
+		// This package wrote the bytes from what raoh observed, so the library reading none in
+		// them is this package breaking the form, and no input of the host's.
+		panic("souther: the library read no host value in what this package wrote")
 	}
-	panic("souther: readingOutcome answers one of the three a reading comes to")
+	panic("souther: readingOutcome answers one of the four a reading comes to")
 }
 
 // issueOf is one issue a reading found, as Raoh holds one. The code, the message key and the
@@ -287,7 +298,7 @@ func issueOf[B any](r *Run[B], issue unsafe.Pointer) raoh.Issue {
 	text := func(name string) string {
 		return Text(r, C.call_issue_text(r.lib.Symbol("souther_issue_"+name), issue))
 	}
-	made := raoh.NewIssue(text("code")).WithMessageKey(text("message_key")).At(pathOf(text("path")))
+	made := raoh.NewIssue(text("code")).WithMessageKey(text("message_key")).At(pathOf(r, issue))
 	var meta map[string]any
 	decoder := json.NewDecoder(strings.NewReader(text("meta")))
 	decoder.UseNumber()
@@ -300,19 +311,24 @@ func issueOf[B any](r *Run[B], issue unsafe.Pointer) raoh.Issue {
 	return made
 }
 
-// pathOf is a JSON Pointer as Raoh holds one.
-func pathOf(pointer string) raoh.Path {
+// pathOf is where issue was found, as raoh holds a path: each step as the library answers it, a
+// key or an index, so a member keyed "0" is a key and the first element an index, which a JSON
+// Pointer, writing both as /0, could not say.
+func pathOf[B any](r *Run[B], issue unsafe.Pointer) raoh.Path {
+	lib := r.lib
 	var path raoh.Path
-	if pointer == "" {
-		return path
-	}
-	for _, segment := range strings.Split(pointer[1:], "/") {
-		segment = strings.NewReplacer("~1", "/", "~0", "~").Replace(segment)
-		if at, err := strconv.Atoi(segment); err == nil && strconv.Itoa(at) == segment && at >= 0 {
-			path = path.Index(at)
-		} else {
-			path = path.Key(segment)
+	steps := int64(C.call_issue_steps(lib.Symbol("souther_issue_steps"), issue))
+	for at := range steps {
+		key := C.call_issue_step_key(lib.Symbol("souther_issue_step_key"), issue, C.int64_t(at))
+		if key != nil {
+			path = path.Key(Text(r, key))
+			continue
 		}
+		index := int64(C.call_issue_step_index(lib.Symbol("souther_issue_step_index"), issue, C.int64_t(at)))
+		if index < 0 {
+			panic("souther: the library answers each step of an issue's place as a key or an index")
+		}
+		path = path.Index(int(index))
 	}
 	return path
 }

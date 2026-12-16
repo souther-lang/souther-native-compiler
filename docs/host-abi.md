@@ -212,12 +212,20 @@ type, whichever way it built the value. A type with no clause answers a reading 
 added later does not change how a host calls it. `_f_<field>` writes a field through room and
 answers nothing. A sum has `_case`, answering which of the cases the sum descends to the value is,
 as its place among them counted from nought. `_decode` reads a value out of its external form as
-bytes, and `_decode_host` out of a value a host built of ordered maps and wrote with every container
-as an object. Each answers a status, which is not `ANSWERED` only where a clause the reading runs
+bytes, and `_decode_host` out of a value of a host's own, as the host's Raoh observed it and wrote
+it in the host value form the generation records (`HOST_VALUE_FORM`): each place the kind Raoh
+observed, a member that is not there as one, a number as its lexeme or as the float64 it is, `[]`
+as the empty array or object a PHP value does not tell apart, and a value of no kind of the input
+model as what Raoh names it. What is wrong with it is the reading's to say, as it is of text, and
+bytes that are not the form come to `DECODED_UNREADABLE`. Each answers a status, which is not `ANSWERED` only where a clause the reading runs
 ended without a value, and otherwise writes through room a reading the host asks what it came to
 through the runtime's `souther_decoded_*` functions: a value, bytes that are not JSON and where they
 stopped, or every issue found. A clause that does not hold is one of the issues. An issue says its
-code, its message key, its path and its metadata (`souther_issue_meta`), a JSON object with a
+code, its message key, its path and its metadata. The path is answered step by step
+(`souther_issue_steps`, and `souther_issue_step_key` or `souther_issue_step_index` for each step),
+so a member keyed `"0"` is a key and the first element an index, and as a JSON Pointer for a host
+that prints it (`souther_issue_path`), which writes both as `/0`. The metadata
+(`souther_issue_meta`) is a JSON object with a
 member for each name Raoh gives the issue. Each value in it is written as the type it is in Raoh's
 value model, an object of one member named for the type: `{"int":5}`, `{"decimal":"1.50"}` (the
 decimal at its scale, as Java's `BigDecimal.toString` writes it), `{"string":"…"}`,

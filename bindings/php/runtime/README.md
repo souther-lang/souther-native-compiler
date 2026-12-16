@@ -85,11 +85,11 @@ taking a value and writing it. A host that names both imports the namespace:
 
 `decoder` is a raoh-php `Decoder` over a PHP value, which a host composes with its own
 the way a JVM host composes a type's `decoder()`: what the library finds wrong is an issue at the
-path the decoder was reached at. A PHP array is an ordered map, and a list is the one keyed by its
-indices, so an empty array is an empty object and an empty list at once. The value is therefore not
-written as text, which would have to say which: it is written with every array as an object and read
-by the library's reading of a host's value, which takes an array keyed by its indices as a list
-wherever the declaration holds one. A float stays one, so `1.0` handed where an `Int` is taken is
+path the decoder was reached at. The value is handed to the library as raoh-php's `InputModel`
+reads it, and not as text: a list is an array, an associative array or a `stdClass` an object, and
+`[]`, which PHP does not tell apart, the empty array or the empty object, whichever the position
+holds. So a non-empty list where an object is taken is refused, and so is a `stdClass` where a list
+is. A float is the canonical lexeme of the float64 it is, so `1.0` handed where an `Int` is taken is
 refused rather than read as `1`.
 
 A sum is an interface, which a sum whose cases are all its cases extends, and each case's class

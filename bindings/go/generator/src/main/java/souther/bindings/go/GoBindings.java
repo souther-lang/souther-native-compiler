@@ -49,12 +49,6 @@ public final class GoBindings {
 
     /** What says a directory is a Go binding this wrote, and may be replaced whole. */
 
-    /**
-     * The version of Raoh the runtime module asks for, which a package that imports it asks for as
-     * well; held to the runtime's own go.mod by a test.
-     */
-    static final String RAOH_VERSION = "v0.9.0";
-
     /** The runtime module every import of it names, and every go.mod requires. */
     private final RuntimeModule runtime = RuntimeModule.the();
 
@@ -918,7 +912,7 @@ public final class GoBindings {
         if (construct != null) {
             construct(at, it, construct);
         }
-        decode(at, it, declaration.decode());
+        decode(at, it, declaration.decode(), declaration.decodeHost());
         encode(at, it, declaration.encode());
         for (int field = 0; field < declaration.fields().size(); field++) {
             reader(at, it, declaration.fields().get(field), readers.get(field));
@@ -1120,15 +1114,14 @@ public final class GoBindings {
                 name, null, names, takes, made, construct.function(), null, true));
     }
 
-    /** {@code Decode<Type>}: a value of the type read out of its external form, or the issues found in it. */
-    private void decode(GoModule at, Declared it, @Nullable Function decode) {
-        if (decode == null) {
-            return;
-        }
-        String name = at.claim("Decode" + it.name(), "the reader of `" + it.key() + "`");
+    /**
+     * The body of a function that reads a value of {@code it} out of the bytes named {@code bytes}
+     * through {@code reader}, the type's decoder of text or of a host's value.
+     */
+    private Body reading(GoModule at, Declared it, Function reader, String bytes) {
         String souther = at.imports.souther();
         String unsafe = at.imports.unsafe();
-        Names scope = new Names(List.of("json"));
+        Names scope = new Names(List.of(bytes));
         String err = scope.fixed("err");
         Body body = new Body(at.imports, at::shim, scope, GoNames.RUN, "return " + it.name() + "{}, " + err, 1);
         String fn = scope.fixed("fn");
@@ -1136,21 +1129,47 @@ public final class GoBindings {
         String failed = scope.fixed("failed");
         String value = scope.fixed("value");
         body.line(souther + ".Making(r)");
-        body.line(fn + " := r.Library().Symbol(\"" + decode.name() + "\")");
+        body.line(fn + " := r.Library().Symbol(\"" + reader.name() + "\")");
         body.line("var " + reading + " " + unsafe + ".Pointer");
         body.line(failed + " := " + souther + ".Called(r, func() " + souther + ".Status {");
-        body.line("\treturn " + souther + ".Status(" + at.shim(decode) + "(" + fn + ", " + souther
-                + ".Addr(json), C.int64_t(len(json)), &" + reading + "))");
+        body.line("\treturn " + souther + ".Status(" + at.shim(reader) + "(" + fn + ", " + souther
+                + ".Addr(" + bytes + "), C.int64_t(len(" + bytes + ")), &" + reading + "))");
         body.line("})");
         body.open("if " + failed + " != nil").line("return " + it.name() + "{}, " + failed).close();
         body.line(value + ", " + err + " := " + souther + ".Reading(r, " + reading + ")").checked();
         body.line("return " + it.name() + "{ref: " + souther + ".NewRef(r, " + value + ")}, nil");
+        return body;
+    }
+
+    /**
+     * {@code Decode<Type>}: a value of the type read out of its external form, or the issues found
+     * in it; and {@code <Type>Decoder}, the raoh decoder that reads a value of a host's own as raoh
+     * observed it, through the type's decoder of a host's value.
+     */
+    private void decode(GoModule at, Declared it, @Nullable Function decode,
+                        @Nullable Function decodeHost) {
+        if (decode == null && decodeHost == null) {
+            return;
+        }
+        if (decode == null || decodeHost == null) {
+            throw new IllegalStateException("`" + it.key() + "` is read out of text or out of a"
+                    + " host's value, and not both, which a type with a decoder always is");
+        }
+        String name = at.claim("Decode" + it.name(), "the reader of `" + it.key() + "`");
+        String host = at.claim("decodeHost" + it.name(),
+                "the reader of a host's value of `" + it.key() + "`");
         at.items.append("\n// ").append(name).append(" is a value of `").append(it.key())
                 .append("` read out of its external form, or the issues found in it as a\n")
                 .append("// *raoh.Issues, or an invalid_format issue where the text is not JSON.\n")
                 .append("func ").append(name).append("(r *").append(at.imports.lib())
-                .append(".Run, json []byte) (").append(it.name()).append(", error) {\n").append(body)
-                .append("}\n");
+                .append(".Run, json []byte) (").append(it.name()).append(", error) {\n")
+                .append(reading(at, it, decode, "json")).append("}\n");
+        at.items.append("\n// ").append(host).append(" is a value of `").append(it.key())
+                .append("` read out of a value of the host's, as raoh observed it and\n")
+                .append("// the runtime wrote it, or the issues found in it as a *raoh.Issues.\n")
+                .append("func ").append(host).append("(r *").append(at.imports.lib())
+                .append(".Run, observed []byte) (").append(it.name()).append(", error) {\n")
+                .append(reading(at, it, decodeHost, "observed")).append("}\n");
         String decoder = at.claim(it.name() + "Decoder", "the raoh decoder of `" + it.key() + "`");
         at.function(at.of(it, "Decode"), "// Decode is a value of `" + it.key() + "` read out of its"
                 + " external form, or the issues found in it as a\n// *raoh.Issues, or an"
@@ -1171,7 +1190,8 @@ public final class GoBindings {
                 .append("// inside the run, not kept past it or shared, which raoh's own decoders can be.\n")
                 .append("func ").append(decoder).append("(r *").append(at.imports.lib()).append(".Run) ")
                 .append(at.imports.raoh()).append(".Decoder[any, ").append(it.name()).append("] {\n")
-                .append("\treturn ").append(souther).append(".Decoder(r, ").append(name).append(")\n}\n");
+                .append("\treturn ").append(at.imports.souther()).append(".Decoder(r, ").append(host)
+                .append(")\n}\n");
     }
 
     /** {@code Encode}: the value in its external form. */
@@ -2314,7 +2334,7 @@ public final class GoBindings {
         file(List.of("go.mod"), "// Generated by souther-native-compiler from souther.json. Written"
                 + " again on every build.\nmodule " + importPath + "\n\ngo " + runtime.go()
                 + "\n\nrequire (\n\t"
-                + Body.Imports.RAOH + " " + RAOH_VERSION + "\n\t" + runtime.path() + " "
+                + Body.Imports.RAOH + " " + runtime.raoh() + "\n\t" + runtime.path() + " "
                 + runtime.requirement() + "\n)\n");
     }
 

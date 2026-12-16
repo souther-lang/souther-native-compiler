@@ -9,9 +9,10 @@ const (
 	readValue outcomeRead = iota
 	readIssues
 	readMalformed
+	readUnreadable
 )
 
-// readingOutcome is what outcome is, read as each of the three numbers named may be and nothing
+// readingOutcome is what outcome is, read as each of the four numbers named may be and nothing
 // by elimination. A number that is none of them is the library answering what its manifest does
 // not say a reading comes to, which no reading of the text was, and it panics.
 func readingOutcome(named map[string]int32, outcome int32) outcomeRead {
@@ -22,6 +23,8 @@ func readingOutcome(named map[string]int32, outcome int32) outcomeRead {
 		return readIssues
 	case named["MALFORMED"]:
 		return readMalformed
+	case named["UNREADABLE"]:
+		return readUnreadable
 	}
 	panic(fmt.Sprintf("souther: the library answered a reading outcome %d its manifest does not name", outcome))
 }

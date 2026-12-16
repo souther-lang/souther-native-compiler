@@ -75,7 +75,9 @@ PRESENT(souther_decoded_issue_count)
 PRESENT(souther_decoded_issue)
 PRESENT(souther_issue_code)
 PRESENT(souther_issue_message_key)
-PRESENT(souther_issue_path)
+PRESENT(souther_issue_steps)
+PRESENT(souther_issue_step_key)
+PRESENT(souther_issue_step_index)
 PRESENT(souther_issue_meta)
 
 #ifndef NO_GENERATION_QUERY

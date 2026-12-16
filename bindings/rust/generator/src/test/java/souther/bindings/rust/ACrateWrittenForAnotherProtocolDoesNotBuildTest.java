@@ -29,13 +29,13 @@ class ACrateWrittenForAnotherProtocolDoesNotBuildTest {
                 data Quantity = Int
                 """);
         Generated binding = RustHost.generated(library, into.resolve("binding"), "pricing");
-        Path lib = binding.root().resolve("src").resolve("lib.rs");
+        Path loading = binding.root().resolve("src").resolve("__library.rs");
         int protocol = RuntimeCrate.the().protocol();
-        String stated = "__rt::PROTOCOL == " + protocol + ",";
-        String written = Files.readString(lib, StandardCharsets.UTF_8);
+        String stated = "souther_binding_runtime::PROTOCOL == " + protocol + ",";
+        String written = Files.readString(loading, StandardCharsets.UTF_8);
         assertThat(written).contains(stated);
-        Files.writeString(lib, written.replace(stated, "__rt::PROTOCOL == " + (protocol + 1) + ","),
-                StandardCharsets.UTF_8);
+        Files.writeString(loading, written.replace(stated,
+                "souther_binding_runtime::PROTOCOL == " + (protocol + 1) + ","), StandardCharsets.UTF_8);
 
         assertThat(RustHost.refused(into, binding, "pricing", "use pricing as _;\n\nfn main() {}\n"))
                 .contains("this binding was written for another protocol of souther-binding-runtime");

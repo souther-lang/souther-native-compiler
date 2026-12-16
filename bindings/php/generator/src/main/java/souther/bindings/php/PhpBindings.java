@@ -856,10 +856,9 @@ public final class PhpBindings {
      * PHP value ({@code decoder}).
      *
      * <p>Two functions of the library's and not one. Text says of every container whether it is an
-     * object or an array; a PHP array does not, since a list is the array keyed by its indices and
-     * the empty list is the empty array. So a PHP value is handed over through the library's reading
-     * of a host's value ({@code decodeHost}), which takes a map keyed by its indices as an array
-     * where the declaration holds one, and never through text it would have to be guessed into.
+     * object or an array; a PHP value says it as raoh-php reads it, but `[]` is both. So a PHP value
+     * is handed over through the library's reading of a host's value ({@code decodeHost}), as
+     * raoh-php reads each place of it, and never through text it would have to be guessed into.
      */
     private void decode(StringBuilder php, Declared it, @Nullable Function decode,
                         @Nullable Function decodeHost, String answers, String made) {
@@ -885,36 +884,39 @@ public final class PhpBindings {
 
                     /**
                      * A raoh-php decoder of `%s`, to compose with a host's own: what it is handed is a
-                     * PHP value, read as a value of the type, and what is wrong in it is an issue at
-                     * the path the decoder is reached at. An array is read as whatever the position
-                     * holds, an object or a list, as PHP makes no difference between the two where
-                     * the array is empty or keyed by its indices.
+                     * PHP value, read as a value of the type as raoh-php reads its kind, and what is
+                     * wrong in it is an issue at the path the decoder is reached at. `[]` is read as
+                     * whichever the position holds, an empty list or an empty object, as PHP makes no
+                     * difference between the two.
                      *
                      * @return \\Raoh\\Decoder<mixed, %s>
                      */
                     public static function decoder(): \\Raoh\\Decoder
                     {
-                        return %s::decoder(static function (string $json): \\Raoh\\Result {
+                        return %s::decoder(static function (string $observed): \\Raoh\\Result {
                 %s
                         });
                     }
-                """.formatted(it.key(), answers, reading(decode, "        ", answers, made), it.key(),
-                answers, RUNTIME + "Session", reading(decodeHost, "            ", answers, made)));
+                """.formatted(it.key(), answers, reading(decode, "$json", "        ", answers, made),
+                it.key(), answers, RUNTIME + "Session",
+                reading(decodeHost, "$observed", "            ", answers, made)));
     }
 
     /**
-     * The body that reads `$json` through {@code function}, one of a type's two readings, and
-     * answers what the reading came to: written once for both, each line indented by {@code indent}.
+     * The body that reads the bytes named {@code bytes} through {@code function}, one of a type's
+     * two readings, and answers what the reading came to: written once for both, each line indented
+     * by {@code indent}.
      */
-    private String reading(Function function, String indent, String answers, String made) {
+    private String reading(Function function, String bytes, String indent, String answers, String made) {
         return """
-                $session = %s;
+                $session = %1$s;
                 $ffi = $session->call();
-                $reading = $ffi->new('%s');
-                $status = $ffi->%s($session->bytes($json), \\strlen($json), \\FFI::addr($reading));
+                $reading = $ffi->new('%2$s');
+                $status = $ffi->%3$s($session->bytes(%6$s), \\strlen(%6$s), \\FFI::addr($reading));
                 return $session->decoded($status, $reading,
-                    static fn (\\FFI\\CData $value): %s => %s);""".formatted(innermost(),
-                Crossing.storage(function.takes().getLast().word()), function.name(), answers, made)
+                    static fn (\\FFI\\CData $value): %4$s => %5$s);""".formatted(innermost(),
+                Crossing.storage(function.takes().getLast().word()), function.name(), answers, made,
+                bytes)
                 .lines().map(line -> indent + line)
                 .collect(Collectors.joining("\n"));
     }
