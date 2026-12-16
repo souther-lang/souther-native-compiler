@@ -11,8 +11,10 @@
 # file is refused before anything is signed.
 #
 # It refuses a directory that does not hold exactly one version of this repository's artifacts, a
-# snapshot, a jar without its sources and its Javadoc beside it, and a compiler that is not the one
-# the GitHub release of its version accepted (gh, signed in, reads the release). It works on a copy, so the
+# snapshot, a jar without its sources and its Javadoc beside it, and a publication that is not, file
+# for file, the one the GitHub release of its version records as accepted (gh, signed in, reads the
+# release; scripts/central-publication.sh says what is compared). `--rehearse` asks that too, so it
+# needs the release as well. It works on a copy, so the
 # downloaded directory is left as it was and can be given to it again.
 #
 # The upload is to the Central Portal's Publisher API, as the user token of the server `central` in
@@ -25,6 +27,7 @@
 set -euo pipefail
 
 . "$(dirname "$0")/asking.sh"
+. "$(dirname "$0")/central-publication.sh"
 
 api="https://central.sonatype.com/api/v1/publisher"
 group_path="org/souther-lang"
@@ -88,30 +91,15 @@ scratch="$(mktemp -d "${TMPDIR:-/tmp}/souther-central.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 staging="$scratch/staging"
 
-# Only what the release accepted. The workflow keeps this publication as soon as it is built, before
-# any bundle has been run, and creates the GitHub release only once every bundle has been, on the
-# platform it is for, by the compiler in it. So the release of this version has to exist, and the
-# checksums it holds have to be the ones the compiler here carries: that is the compiler whose
-# bundles were accepted, and the one whose fetches every user of the version is held to, which
-# Central keeps for good.
-released="$scratch/released"
-if ! gh release download "v$version" --repo souther-lang/souther-native-compiler \
-        -p release-checksums.properties -D "$released"; then
-    echo "there is no release v$version holding release-checksums.properties: it is created only once every bundle is accepted, so this publication is not yet one to publish" >&2
-    exit 1
-fi
-for compiler in "$repository/$group_path/souther-native-compiler/$version/souther-native-compiler-$version.jar" \
-        "$repository/$group_path/souther-native-compiler/$version/souther-native-compiler-$version-backend.jar"; do
-    if [ ! -f "$compiler" ]; then
-        echo "no $compiler" >&2
-        exit 1
-    fi
-    if ! difference="$(unzip -p "$compiler" souther/nativecode/release-checksums.properties | diff - "$released/release-checksums.properties")"; then
-        echo "$compiler does not carry the checksums of the release v$version (< what it carries, > what the release holds): it is not the compiler that release accepted" >&2
-        printf '%s\n' "$difference" >&2
-        exit 1
-    fi
-done
+# Only the publication the release accepted. The workflow keeps it as soon as it is built, before
+# any bundle has been run, and attaches its record (every file and its SHA-256) to the GitHub release
+# only once every bundle has been, on the platform it is for, by the compiler in it. So the release
+# has to hold that record, and this directory has to be, file for file, what it records: that is the
+# publication whose compiler was accepted, and Central keeps it for good. A rehearsal asks the same,
+# so it too needs the release.
+record="$scratch/publication-checksums.sha256"
+released_publication_record "$version" "$record"
+require_accepted_publication "$repository" "$version" "$record"
 
 # The version directories and nothing else of the repository: maven-metadata.xml describes a
 # repository, and Central writes its own.

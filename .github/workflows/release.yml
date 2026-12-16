@@ -127,6 +127,21 @@ jobs:
           name: release-checksums
           path: ${{ env.CHECKSUMS }}
 
+      # Every file of the publication and its SHA-256, as scripts/central-publication.sh defines
+      # them. Attached to the release by `release`, after the acceptance, so the release holding it
+      # says this publication was accepted, and scripts/publish-to-central.sh publishes only a
+      # publication that is this one, file for file.
+      - name: The record of the publication
+        run: |
+          . scripts/central-publication.sh
+          publication_digest maven-repo "$VERSION" > publication-checksums.sha256
+          test -s publication-checksums.sha256
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: publication-checksums
+          path: publication-checksums.sha256
+
   # The testkit as an author outside this repository has it, on each platform a bundle is built for: a
   # project depending on the API and the testkit in this publication, and on nothing else of it, builds
   # a library with the driver the publication's compiler fetches for that platform, held to the
@@ -190,8 +205,14 @@ jobs:
           name: release-checksums
           path: checksums
 
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: publication-checksums
+          path: checksums
+
       - run: >-
           gh release create "$GITHUB_REF_NAME" dist/*.zip checksums/release-checksums.properties
+          checksums/publication-checksums.sha256
           --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
         env:
           GH_TOKEN: ${{ github.token }}

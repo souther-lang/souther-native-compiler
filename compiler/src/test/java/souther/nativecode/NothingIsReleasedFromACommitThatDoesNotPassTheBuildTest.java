@@ -81,6 +81,16 @@ class NothingIsReleasedFromACommitThatDoesNotPassTheBuildTest {
                 waitedFor.add(at);
             }
             assertThat(waitedFor).as("what %s waits for", writer).contains(ACCEPTANCE);
+
+            // Waiting is not yet requiring success: a job runs after one that failed where its
+            // condition asks always(), failure() or cancelled(), and a job counts as passed when its
+            // failure is allowed. Neither is written on the way from the writer to the build.
+            List<String> onTheWay = new ArrayList<>(waitedFor);
+            onTheWay.add(writer);
+            for (String job : onTheWay) {
+                assertThat(jobs.get(job)).as("%s passes only where it and what it waits for pass", job)
+                        .doesNotContain("always()", "failure()", "cancelled()", "continue-on-error");
+            }
         }
     }
 
