@@ -625,8 +625,10 @@ class APhpBindingIsWrittenFromTheManifestTest {
     }
 
     /**
-     * What generated code calls of the runtime is the version the runtime says it is: the two are
-     * written in two languages, and a binding refuses to load over a runtime of another version.
+     * What generated code calls of the runtime is the version the runtime says it is: the generator
+     * reads it from the declaration copied into its jar, and this asks PHP what the runtime's own
+     * file declares, so that a declaration the generator's reading takes for another number is a
+     * failure here and not a binding that refuses to load.
      */
     @Test
     void theRuntimeSpeaksTheVersionABindingIsWrittenFor() throws Exception {
@@ -634,7 +636,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
 
         assertThat(Php.ran(List.of("-r", "require '" + binding.toAbsolutePath()
                 + "'; echo \\Souther\\Runtime\\Binding::PROTOCOL;")))
-                .isEqualTo(String.valueOf(PhpBindings.RUNTIME_PROTOCOL));
+                .isEqualTo(String.valueOf(RuntimeProtocol.the()));
     }
 
     /**

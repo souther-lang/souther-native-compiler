@@ -69,12 +69,6 @@ public final class PhpBindings {
 
     private static final String RUNTIME = "\\Souther\\Runtime\\";
 
-    /**
-     * The version of what generated code calls of the runtime package that this writes against:
-     * {@code Binding::PROTOCOL} in {@code bindings/php/runtime}, which a test holds to this.
-     */
-    static final int RUNTIME_PROTOCOL = 17;
-
     private final Manifest manifest;
     private final SurfaceFingerprint surface;
     private final String root;
@@ -1717,7 +1711,7 @@ public final class PhpBindings {
      * Writes {@code php}, the declarations of a class file, where PSR-4 puts {@code namespace\name}
      * under the root namespace: after the file's {@link #opening}, and declared under the condition
      * that the runtime speaks the protocol this binding was generated for
-     * ({@link #RUNTIME_PROTOCOL}), and refused otherwise.
+     * ({@link RuntimeProtocol#the()}), and refused otherwise.
      *
      * <p>Every class and interface of the binding is declared here, so none is declared before the
      * runtime is held to the protocol, whatever kind it is. PHP declares a class at the top of a file
@@ -1736,10 +1730,11 @@ public final class PhpBindings {
     private void file(String namespace, String name, CharSequence php) throws IOException {
         String speaks = "(\\defined('\\Souther\\Runtime\\Binding::PROTOCOL')"
                 + " ? \\Souther\\Runtime\\Binding::PROTOCOL : 0)";
-        String declared = opening(namespace) + "if (" + speaks + " === " + RUNTIME_PROTOCOL
+        int protocol = RuntimeProtocol.the();
+        String declared = opening(namespace) + "if (" + speaks + " === " + protocol
                 + ") {\n\n" + php
                 + "} else {\n    throw new \\LogicException('this binding was generated for version "
-                + RUNTIME_PROTOCOL + " of what it calls of souther-lang/php-runtime, and the runtime"
+                + protocol + " of what it calls of souther-lang/php-runtime, and the runtime"
                 + " installed is version ' . " + speaks + ");\n}\n";
         List<String> at = new ArrayList<>(directoryOf(namespace));
         at.add(name + ".php");

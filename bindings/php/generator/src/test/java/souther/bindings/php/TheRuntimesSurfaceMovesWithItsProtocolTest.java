@@ -61,7 +61,7 @@ class TheRuntimesSurfaceMovesWithItsProtocolTest {
         assertThat(surface)
                 .as("the runtime's surface is not the one protocol %s recorded: a binding written"
                         + " against one of the two would load over the other. Move the protocol"
-                        + " (Binding::MOVES, Binding::PROTOCOL, PhpBindings.RUNTIME_PROTOCOL) and"
+                        + " (Binding::MOVES, Binding::PROTOCOL) and"
                         + " record target/php-runtime-surface-<n>.txt under the new number,"
                         + " leaving the records before it as they are", protocol)
                 .isEqualTo(recorded);

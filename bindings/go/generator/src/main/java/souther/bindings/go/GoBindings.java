@@ -50,12 +50,6 @@ public final class GoBindings {
     /** What says a directory is a Go binding this wrote, and may be replaced whole. */
 
     /**
-     * The protocol of the runtime module this writes for: what its public surface is, as recorded
-     * under {@code bindings/go/runtime/protocol}. A test holds it to the runtime's own.
-     */
-    static final int RUNTIME_PROTOCOL = 10;
-
-    /**
      * The version of Raoh the runtime module asks for, which a package that imports it asks for as
      * well; held to the runtime's own go.mod by a test.
      */
@@ -2251,7 +2245,7 @@ public final class GoBindings {
                 + "import souther \"" + runtime.path() + "\"\n\n"
                 + "// This binding is written for one protocol of the runtime, and does not compile against"
                 + " another:\n// the surface of each is recorded, and a change to it is a new one.\n"
-                + "var _ = [1]struct{}{}[souther.Protocol-" + RUNTIME_PROTOCOL + "]\n\n"
+                + "var _ = [1]struct{}{}[souther.Protocol-" + runtime.protocol() + "]\n\n"
                 + "// Tag is this binding's: a run of another generated binding is not a run of this"
                 + " one.\ntype Tag struct{}\n\n"
                 + "// Library is the library this binding was generated for.\n"

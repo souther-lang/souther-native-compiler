@@ -48,15 +48,6 @@ import java.util.stream.Collectors;
  */
 public final class RustBindings {
 
-    /** The version of the runtime crate what this writes calls; held to the crate's by a test. */
-    static final String RUNTIME_VERSION = "0.3";
-
-    /**
-     * The oldest Rust a crate this writes builds with, which is the runtime crate's, since it depends
-     * on that crate and on Raoh, which asks for no newer; held to the crate's by a test.
-     */
-    static final String RUST_VERSION = "1.88";
-
     /**
      * Every name the root of the crate offers a host beside the model's top modules, which a top
      * module of one of these names is written apart from ({@link #path}): both are a host's to
@@ -76,6 +67,7 @@ public final class RustBindings {
     private final Manifest manifest;
     private final SurfaceFingerprint surface;
     private final String crate;
+    private final RuntimeCrate runtime = RuntimeCrate.the();
 
     /** What each declared type is, by {@code module.Name}. */
     private final Map<String, Declared> declared = new LinkedHashMap<>();
@@ -1758,9 +1750,16 @@ public final class RustBindings {
                 // written.
                 extern crate souther_binding_runtime as __rt;
 
+                // This crate is written for one protocol of the runtime crate, and does not build
+                // against another, whatever version of it Cargo takes.
+                const _: () = assert!(
+                    __rt::PROTOCOL == %2$s,
+                    "this binding was written for another protocol of souther-binding-runtime"
+                );
+
                 mod __ffi;
                 mod __library;
-                %s""".formatted(modules));
+                %1$s""".formatted(modules, runtime.protocol()));
         // The runtime's own functions for text, a Decimal, a temporal and a reading are loaded
         // where something reads them, and a binding whose values hold none of them has no field
         // nothing reads.
@@ -1989,7 +1988,7 @@ public final class RustBindings {
 
                 [dependencies]
                 souther-binding-runtime = "%s"
-                """.formatted(crate, RUST_VERSION, RUNTIME_VERSION);
+                """.formatted(crate, runtime.rust(), runtime.requirement());
         file(List.of("Cargo.toml"), toml);
     }
 

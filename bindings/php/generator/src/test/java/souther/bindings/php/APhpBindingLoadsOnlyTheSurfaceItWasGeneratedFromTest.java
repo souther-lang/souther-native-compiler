@@ -64,14 +64,15 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
     @Test
     void aFileOfAnotherProtocolIsRefusedWhateverWasDeclaredBeforeIt(@TempDir Path into)
             throws Exception {
-        int other = PhpBindings.RUNTIME_PROTOCOL + 1;
+        int protocol = RuntimeProtocol.the();
+        int other = protocol + 1;
         Path root = pair.cash().root();
         Files.writeString(into.resolve("Stale.php"), Files.readString(
                         root.resolve("Pay").resolve("Behavior").resolve("Chosen.php"),
                         StandardCharsets.UTF_8)
                 .replace("final class Chosen", "final class Stale")
-                .replace("=== " + PhpBindings.RUNTIME_PROTOCOL + ")", "=== " + other + ")")
-                .replace("for version " + PhpBindings.RUNTIME_PROTOCOL + " ", "for version " + other + " "),
+                .replace("=== " + protocol + ")", "=== " + other + ")")
+                .replace("for version " + protocol + " ", "for version " + other + " "),
                 StandardCharsets.UTF_8);
         Path host = into.resolve("host.php");
         Files.writeString(host, "<?php\n" + pair.requires()
@@ -92,7 +93,7 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
 
         String refused = "another protocol's: refused, this binding was generated for version "
                 + other + " of what it calls of souther-lang/php-runtime, and the runtime installed"
-                + " is version " + PhpBindings.RUNTIME_PROTOCOL + "\n";
+                + " is version " + protocol + "\n";
         assertThat(Php.ran(List.of(host.toString()))).isEqualTo("own: declared\n" + refused + refused);
     }
 
@@ -299,7 +300,7 @@ class APhpBindingLoadsOnlyTheSurfaceItWasGeneratedFromTest {
                 """, StandardCharsets.UTF_8);
 
         String refused = "refused, this binding was generated for version "
-                + PhpBindings.RUNTIME_PROTOCOL + " of what it calls of souther-lang/php-runtime,"
+                + RuntimeProtocol.the() + " of what it calls of souther-lang/php-runtime,"
                 + " and the runtime installed is version 14\n";
         String each = "CashFirst\\Binding: " + refused + "CashFirst\\Pay\\Payment: " + refused
                 + "CashFirst\\Pay\\Behavior\\Chosen: " + refused;
