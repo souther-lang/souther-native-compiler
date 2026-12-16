@@ -1,7 +1,6 @@
 package souther.bindings.php;
 
 import souther.nativecode.Generated;
-import souther.bindings.Manifest;
 import souther.nativecode.ManifestReader;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
