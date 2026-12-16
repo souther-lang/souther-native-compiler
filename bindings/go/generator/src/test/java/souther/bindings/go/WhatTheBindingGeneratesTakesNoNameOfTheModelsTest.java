@@ -39,11 +39,20 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
                                 DecodeOrder, StateCase, StateFromPaid, StateKept, CaseKept, PickImplementation,
                                 ImplementPick, PickExamples, BindUseIt, UseItBound, Result, Bound,
                                 Call, Case, New, Which, Behavior, Tri, Kept, orderOf, stateOf, useIt,
-                                pickBound, select, main, calling, bind, triOf, CON, nul )
+                                pickBound, select, main, calling, bind, triOf, CON, nul,
+                                Counted, Twice, countedOf, twiceOf )
 
             data Order = { ref__: Int, cap__: Int, host__: Int, encode: Int, decode: Int,
                            which: Int, call: Int, ref: Int, string: String, error: String,
                            goString: String }
+            data Counted = { string: Int, error: Bool, goString: Int }
+            data Twice = { string: String, string_: Int }
+
+            behavior countedOf : (n: Int) -> Counted
+            let countedOf (n) = Counted { string = n, error = true, goString = n + 1 }
+
+            behavior twiceOf : (n: Int) -> Twice
+            let twiceOf (n) = Twice { string = "t", string_ = n }
             data Paid
             data Unpaid = Int
             data State = Paid | Unpaid
@@ -139,6 +148,8 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
             	nul_ "example.com/names/m/behavior/nul-"
             	CON_ "example.com/names/m/data/declared/CON-"
             	"example.com/names/m/behavior/calling"
+            	"example.com/names/m/behavior/countedOf"
+            	"example.com/names/m/behavior/twiceOf"
             	main_ "example.com/names/m/behavior/main-"
             	"example.com/names/m/behavior/orderOf"
             	"example.com/names/m/behavior/pick"
@@ -183,6 +194,17 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
             		_, goStringer := any(order).(fmt.GoStringer)
             		fmt.Println("read past Go:", order.String_(), order.Error_(), order.GoString_(),
             			stringer, anError, goStringer)
+            		// The same names answering other than string implement nothing, and keep them.
+            		counted := made(countedOf.Call(r, 3))
+            		_, stringer = any(counted).(fmt.Stringer)
+            		_, anError = any(counted).(error)
+            		_, goStringer = any(counted).(fmt.GoStringer)
+            		fmt.Println("read as named:", counted.String(), counted.Error(), counted.GoString(),
+            			stringer, anError, goStringer)
+            		// A reader keeping its name takes it first, whichever field is declared first.
+            		twice := made(twiceOf.Call(r, 5))
+            		_, stringer = any(twice).(fmt.Stringer)
+            		fmt.Println("read past a name taken:", twice.String__(), twice.String_(), stringer)
             		for _, n := range []int64{0, 1} {
             			switch it := State.Which(made(stateOf.Call(r, n))).(type) {
             			case m.Paid:
@@ -241,6 +263,8 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
         assertThat(HostSuite.ran(SCENARIO)).isEqualTo("""
                 fields: 1 2 3 4 5 6 7 8
                 read past Go: s e g false false false
+                read as named: 3 true 4 false false false
+                read past a name taken: t 5 false
                 state: unpaid 0
                 state: paid
                 types: 2 3 4 5 6

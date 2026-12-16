@@ -136,7 +136,9 @@ own tag type, so a run of another generated binding is another type and does not
   something made through a run that has a run inside it are what Rust refuses to compile. They
   panic with a `*souther.Misuse` (`ErrExpired`, `ErrRunOnAnotherGoroutine`,
   `ErrNotTheInnermostRun`), as does the zero value of a handle, which holds no value
-  (`ErrNoValue`). Being on the run's thread is being in its goroutine, since no other goroutine
+  (`ErrNoValue`), and a zero `Date`, or a `DateTime` on one, handed to the library: neither is a
+  day. A zero `Time` is midnight and a zero `Instant` the epoch, and both are handed over as the
+  values they are. Being on the run's thread is being in its goroutine, since no other goroutine
   runs on a locked thread.
 - A value another runtime made, or a behavior bound to one at any depth, and a second root run of
   one runtime on one thread, are what Rust also reports at run time. They are errors
@@ -341,10 +343,15 @@ behavior is another type.
 ## Names
 
 A type, a field's method and a published value are the model's name with its first letter a
-capital, which is what Go exports. A field's method that Go's own packages would call on any value
-is written with an underscore after it, as protoc-gen-go writes one: the field `string` is read by
-`String_()`, `error` by `Error_()` and `goString` by `GoString_()`, so that no value is a
-`fmt.Stringer`, an `error` or a `fmt.GoStringer` because of what its fields are called. A name
+capital, which is what Go exports. A field's method that Go's own packages would call on any value,
+`String() string`, `Error() string` or `GoString() string`, is written with an underscore after
+it, as protoc-gen-go writes one: a field `string` of type `String` is read by `String_()`, `error`
+by `Error_()` and `goString` by `GoString_()`, so that no value is a `fmt.Stringer`, an `error` or
+a `fmt.GoStringer` because of what its fields are called. A field of one of those names and another
+type keeps its name, since `String() int64` implements nothing. Where the name with one underscore
+is another field's, it gets as many more as it takes, and the field keeping its own name has it
+first, whichever is declared first: beside a field `string_`, a `String` field `string` is read by
+`String__()`. A parameter named what Go declares is named the same way. A name
 whose first letter has no capital (a letter of a script without case) is refused, and two of the
 model's names that come to one in a package are refused with both named. A parameter or a field is named as the
 model names it, with an underscore after it where the name means something in Go already (a word

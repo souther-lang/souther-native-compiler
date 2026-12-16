@@ -166,9 +166,13 @@ func madeOrRefused(made C.uint8_t, word unsafe.Pointer) (unsafe.Pointer, error) 
 	return word, nil
 }
 
-// DateWord is date as the library holds a Date, made in r.
+// DateWord is date as the library holds a Date, made in r. A zero Date is no date, and is a
+// [*Misuse] of [ErrNoValue] before the library is asked anything.
 func DateWord[B any](r *Run[B], date Date) (unsafe.Pointer, error) {
 	r.checkMaking()
+	if date.isZero() {
+		misuse(ErrNoValue)
+	}
 	var word unsafe.Pointer
 	made := C.call_of_three_parts(r.lib.Symbol("souther_date_of_parts"), C.int64_t(date.year),
 		C.int64_t(date.month), C.int64_t(date.day), &word)
@@ -184,10 +188,15 @@ func TimeWord[B any](r *Run[B], t Time) (unsafe.Pointer, error) {
 	return madeOrRefused(made, word)
 }
 
-// DateTimeWord is dt as the library holds a DateTime, made in r.
+// DateTimeWord is dt as the library holds a DateTime, made in r. A DateTime on a zero Date is no
+// DateTime, and is a [*Misuse] of [ErrNoValue] before the library is asked anything. A zero Time
+// is midnight, and is one.
 func DateTimeWord[B any](r *Run[B], dt DateTime) (unsafe.Pointer, error) {
 	r.checkMaking()
 	d, t := dt.date, dt.time
+	if d.isZero() {
+		misuse(ErrNoValue)
+	}
 	var word unsafe.Pointer
 	made := C.call_of_six_parts(r.lib.Symbol("souther_datetime_of_parts"), C.int64_t(d.year),
 		C.int64_t(d.month), C.int64_t(d.day), C.int64_t(t.hour), C.int64_t(t.minute),

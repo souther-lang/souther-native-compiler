@@ -243,6 +243,18 @@ func TestAZeroValueHoldsNothing(t *testing.T) {
 	misused(t, ErrNoValue, func() { v.Read() })
 }
 
+// A zero Date is no date and a DateTime on one no DateTime, refused before the library is asked
+// anything, as a zero handle is.
+func TestAZeroDateHoldsNothing(t *testing.T) {
+	lib, _ := libraryOf[tagA](t, 1)
+	_ = lib.Run(func(r *Run[tagA]) error {
+		misused(t, ErrNoValue, func() { _, _ = DateWord(r, Date{}) })
+		misused(t, ErrNoValue, func() { _, _ = DateTimeWord(r, DateTime{}) })
+		misused(t, ErrNoValue, func() { _, _ = DateTimeWord(r, NewDateTime(Date{}, Time{})) })
+		return nil
+	})
+}
+
 func TestASecondRootRunOfOneRuntimeOnOneThreadIsRefused(t *testing.T) {
 	lib, _ := libraryOf[tagA](t, 1)
 	// Another handle on the same arena is the same runtime.

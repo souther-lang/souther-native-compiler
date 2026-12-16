@@ -210,8 +210,9 @@ var (
 	ErrRunOnAnotherGoroutine = errors.New("a run belongs to the goroutine that opened it")
 	// ErrNotTheInnermostRun is something made through a run while a run inside it is open.
 	ErrNotTheInnermostRun = errors.New("something was made through a run that is not the innermost one")
-	// ErrNoValue is a value that was never made: the zero value of a handle.
-	ErrNoValue = errors.New("this handle holds no value: it is a zero value, and was not made by the library")
+	// ErrNoValue is a value that was never made: the zero value of a handle, or a zero [Date] or
+	// a [DateTime] on one, handed to the library.
+	ErrNoValue = errors.New("this holds no value: it is a zero value, and was never made")
 	// ErrNoCallOpen is a host implementation the library reached while no call is open through
 	// the run it was made in: one made in a run and handed to a call of another library.
 	ErrNoCallOpen = errors.New("a host implementation was reached by no call open through the run it was made in")

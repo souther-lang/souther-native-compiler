@@ -886,12 +886,15 @@ public final class GoBindings {
     /** The struct a value of {@code it} is held as, with what reads it and makes it. */
     private void handleType(GoModule at, Declared it) {
         Declaration declaration = it.declaration();
-        Claimed methods = new Claimed("the methods of `" + it.key() + "`");
-        List<String> readers = new ArrayList<>();
+        List<@Nullable Crossing> answered = new ArrayList<>();
         for (Manifest.Field field : declaration.fields()) {
-            String what = "field `" + it.key() + "." + field.name() + "`";
-            readers.add(methods.claim(GoNames.reader(field.name(), what), what));
+            answered.add(readerAnswers(at, field));
         }
+        List<String> readers = GoNames.readers(
+                declaration.fields().stream().map(Manifest.Field::name).toList(),
+                answered.stream().map(crossing -> crossing != null && crossing.isGoString()).toList(),
+                name -> "field `" + it.key() + "." + name + "`",
+                new Claimed("the methods of `" + it.key() + "`"));
         at.type(at.own(it), "// " + it.offered() + " is a value of `" + it.key() + "`, held where the"
                 + " library made it. Its zero value holds none.", it.name());
         at.items.append("\n// ").append(it.name()).append(" is a value of `").append(it.key())
@@ -915,7 +918,10 @@ public final class GoBindings {
         decode(at, it, declaration.decode(), declaration.decodeHost());
         encode(at, it, declaration.encode());
         for (int field = 0; field < declaration.fields().size(); field++) {
-            reader(at, it, declaration.fields().get(field), readers.get(field));
+            Crossing crossing = answered.get(field);
+            if (crossing != null) {
+                reader(at, it, declaration.fields().get(field), readers.get(field), crossing);
+            }
         }
         if (declaration instanceof Declaration.Sum sum) {
             sum(at, it, sum);
@@ -1101,12 +1107,9 @@ public final class GoBindings {
         }
         String what = "the constructor of `" + it.key() + "`";
         String name = at.claim("New" + it.name(), what);
-        Claimed claimed = new Claimed("the parameters of " + what);
-        List<String> names = new ArrayList<>();
-        for (Manifest.Field field : fields) {
-            names.add(claimed.claim(GoNames.local(field.name(),
-                    "field `" + it.key() + "." + field.name() + "`"), "field `" + field.name() + "`"));
-        }
+        List<String> names = GoNames.locals(fields.stream().map(Manifest.Field::name).toList(),
+                field -> "field `" + it.key() + "." + field + "`",
+                new Claimed("the parameters of " + what));
         Crossing made = Crossing.Whole.handle(it);
         at.items.append(function(at, at.of(it, "New"), "// New is a value of `" + it.key() + "`, or the"
                 + " issue where what is handed over does not hold what the type\n// states, as a"
@@ -1214,15 +1217,19 @@ public final class GoBindings {
                 .append("\treturn ").append(souther).append(".Text(run, text)\n}\n");
     }
 
-    private void reader(GoModule at, Declared it, Manifest.Field field, String name) {
+    /**
+     * What the reader of {@code field} answers, or null where no reader is written for it: the
+     * manifest offers no way to read it, or Go has no way to hold what it answers.
+     */
+    private @Nullable Crossing readerAnswers(GoModule at, Manifest.Field field) {
         Manifest.Read read = field.read().available();
-        if (read == null) {
-            return;
-        }
-        Crossing crossing = held(at.module, read.answers(), Manifest.Way.HANDED);
-        if (crossing == null) {
-            return;
-        }
+        return read == null ? null : held(at.module, read.answers(), Manifest.Way.HANDED);
+    }
+
+    /** The method {@code name} reading {@code field}, answering {@code crossing}. */
+    private void reader(GoModule at, Declared it, Manifest.Field field, String name,
+                        Crossing crossing) {
+        Manifest.Read read = Objects.requireNonNull(field.read().available());
         crossing.write();
         Body body = new Body(at.imports, at::shim, new Names(List.of()), "run", "return", 1);
         body.line("value := v.ref.Read()");
@@ -1257,16 +1264,7 @@ public final class GoBindings {
             String what = "behavior `" + at.module.name() + "." + behavior.name() + "`";
             GoNames.exported(behavior.name(), what);
             String name = at.claim(defined('B', behavior.name()), what);
-            Claimed claimed = new Claimed("the parameters of " + what);
-            List<String> names = switch (behavior.parameters()) {
-                case Manifest.Parameters.Named named -> named.parameters().stream()
-                        .map(it -> claimed.claim(GoNames.local(it.name(),
-                                "parameter `" + it.name() + "` of " + what),
-                                "parameter `" + it.name() + "`"))
-                        .toList();
-                case Manifest.Parameters.Positional positional -> java.util.stream.IntStream
-                        .range(0, positional.types().size()).mapToObj(it -> "input" + it).toList();
-            };
+            List<String> names = parameterNames(behavior.parameters(), what);
             at.items.append(function(at, at.ofBehavior(behavior.name(), "Call"),
                     "// Call calls " + what + ".", name, null,
                     names, takes, answers, call.function(), frame -> "nil", false));
@@ -1540,13 +1538,11 @@ public final class GoBindings {
 
     /** The names a behavior's parameters are written under. */
     private static List<String> parameterNames(Manifest.Parameters parameters, String what) {
-        Claimed claimed = new Claimed("the parameters of " + what);
         return switch (parameters) {
-            case Manifest.Parameters.Named named -> named.parameters().stream()
-                    .map(it -> claimed.claim(GoNames.local(it.name(),
-                            "parameter `" + it.name() + "` of " + what),
-                            "parameter `" + it.name() + "`"))
-                    .toList();
+            case Manifest.Parameters.Named named -> GoNames.locals(
+                    named.parameters().stream().map(Manifest.NamedParameter::name).toList(),
+                    name -> "parameter `" + name + "` of " + what,
+                    new Claimed("the parameters of " + what));
             case Manifest.Parameters.Positional positional -> java.util.stream.IntStream
                     .range(0, positional.types().size()).mapToObj(it -> "input" + it).toList();
         };
