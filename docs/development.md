@@ -187,8 +187,15 @@ it and runs [`scripts/publish-to-central.sh`](../scripts/publish-to-central.sh) 
     gh run download <run> -n maven-repository -D <directory>
     scripts/publish-to-central.sh <directory>
 
-The script refuses a directory that does not hold one version of this repository's artifacts, a
-snapshot, and a jar without its sources and Javadoc. It holds each checksum the deploy wrote to its
+The workflow keeps `maven-repository` as soon as it is built, and runs every bundle before it
+creates the GitHub release: the `acceptance` job runs, on each platform's runner, the testkit of the
+publication against that platform's bundle alone, as an author outside this repository would, with
+the driver the publication's compiler fetches and holds to its checksum
+([`scripts/testkit-acceptance.sh`](../scripts/testkit-acceptance.sh)). So the release of a version
+exists only once every bundle has been accepted, and the script asks for it: it refuses a publication
+when there is no release of its version, or when the checksums the compiler carries are not the
+release's `release-checksums.properties`. The script refuses as well a directory that does not hold
+one version of this repository's artifacts, a snapshot, and a jar without its sources and Javadoc. It holds each checksum the deploy wrote to its
 file, writes the MD5, SHA-1, SHA-256 and SHA-512 that are missing, signs every file with
 `gpg --armor --detach-sign` (gpg asks for the passphrase; `SOUTHER_GPG_KEY` chooses a key other than
 gpg's default), zips the repository's layout into a bundle, and uploads it to the Central Portal's

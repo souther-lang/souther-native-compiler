@@ -4,11 +4,9 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -25,8 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class NothingIsReleasedFromACommitThatDoesNotPassTheBuildTest {
 
     private static final String BUILD = "./.github/workflows/build.yml";
-    private static final Pattern JOB = Pattern.compile("^  ([a-z][a-z-]*):\\s*$", Pattern.MULTILINE);
-    private static final Pattern NEEDS = Pattern.compile("^    needs: (\\S+)\\s*$", Pattern.MULTILINE);
+    private static final String ACCEPTANCE = "acceptance";
 
     @Test
     void theBuildCanBeCalledByTheRelease() throws IOException {
@@ -65,33 +62,33 @@ class NothingIsReleasedFromACommitThatDoesNotPassTheBuildTest {
         }
     }
 
-    /** The jobs of the release in the order they are written, by their text. */
-    private static Map<String, String> jobs() throws IOException {
-        String workflow = Files.readString(Repository.file(".github", "workflows", "release.yml"));
-        String body = workflow.substring(workflow.indexOf("\njobs:\n") + "\njobs:\n".length());
-        Map<String, Integer> starts = new LinkedHashMap<>();
-        Matcher job = JOB.matcher(body);
-        while (job.find()) {
-            starts.put(job.group(1), job.start());
-        }
-        Map<String, String> texts = new LinkedHashMap<>();
-        Map<String, Integer> ends = new HashMap<>();
-        String previous = null;
-        for (Map.Entry<String, Integer> each : starts.entrySet()) {
-            if (previous != null) {
-                ends.put(previous, each.getValue());
+    /**
+     * What a release writes, it writes only once every bundle has been run by the compiler to be
+     * published: the job that may write waits for the acceptance, through the jobs between.
+     */
+    @Test
+    void theJobThatWritesWaitsForEveryBundleToBeAccepted() throws IOException {
+        Map<String, String> jobs = jobs();
+        List<String> writers = jobs.entrySet().stream()
+                .filter(job -> job.getValue().contains("contents: write"))
+                .map(Map.Entry::getKey)
+                .toList();
+
+        assertThat(writers).as("the jobs that may write").isNotEmpty();
+        for (String writer : writers) {
+            List<String> waitedFor = new ArrayList<>();
+            for (String at = needs(jobs.get(writer)); at != null; at = needs(jobs.get(at))) {
+                waitedFor.add(at);
             }
-            previous = each.getKey();
+            assertThat(waitedFor).as("what %s waits for", writer).contains(ACCEPTANCE);
         }
-        if (previous != null) {
-            ends.put(previous, body.length());
-        }
-        starts.forEach((name, start) -> texts.put(name, body.substring(start, ends.get(name))));
-        return texts;
+    }
+
+    private static Map<String, String> jobs() throws IOException {
+        return ReleaseWorkflow.jobs();
     }
 
     private static String needs(String job) {
-        Matcher needs = NEEDS.matcher(job);
-        return needs.find() ? needs.group(1) : null;
+        return ReleaseWorkflow.needs(job);
     }
 }

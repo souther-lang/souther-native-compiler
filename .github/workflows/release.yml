@@ -132,20 +132,32 @@ jobs:
   # a library with the driver the publication's compiler fetches for that platform, held to the
   # checksum it carries, and tests a generator. So every bundle is run, on the platform it is for, by
   # the compiler that is to be published, before anything is.
+  #
+  # Each job is given its own platform's bundle and no other, and the script is told which that is:
+  # a compiler that asked this machine for another platform's bundle finds none and fails, so a pass
+  # is that platform's bundle run and not whichever the compiler picked. The pairs of platform and
+  # runner are the bundle job's, written the same way (ThePlatformsAReleaseBuildsAreTheOnesTheCompilerNamesTest).
   acceptance:
     needs: publication
     strategy:
       fail-fast: false
       matrix:
-        on: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+        include:
+          - platform: linux-x86_64
+            on: ubuntu-latest
+          - platform: linux-aarch64
+            on: ubuntu-24.04-arm
+          - platform: macos-aarch64
+            on: macos-latest
+          - platform: macos-x86_64
+            on: macos-15-intel
     runs-on: ${{ matrix.on }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: bundle-*
-          merge-multiple: true
+          name: bundle-${{ matrix.platform }}
           path: dist
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -158,7 +170,7 @@ jobs:
           distribution: temurin
           java-version: '25'
 
-      - run: scripts/testkit-acceptance.sh maven-repo "${GITHUB_REF_NAME#v}" dist
+      - run: scripts/testkit-acceptance.sh maven-repo "${GITHUB_REF_NAME#v}" dist "${{ matrix.platform }}"
 
   release:
     needs: acceptance
