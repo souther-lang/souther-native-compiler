@@ -211,8 +211,8 @@ impl Row has fn shown (& self) -> String
 impl RowIdentity
 impl RowIdentity has fn shown (& self) -> String
 impl RowOutcome
+impl RowOutcome has # [track_caller] fn assert_kept (& self , row : & Row)
 impl RowOutcome has fn answer (& self) -> Option < & str >
-impl RowOutcome has fn assert_kept (& self , row : & Row)
 impl RowOutcome has fn asserted (called : Result < () , Failure > , kept : u8 , answer : Word , read : impl FnOnce (Word) -> String ,) -> Self
 impl RowOutcome has fn kept (& self) -> bool
 impl RowOutcome has fn not_run (row : & Row) -> Self

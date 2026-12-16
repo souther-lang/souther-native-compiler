@@ -2126,6 +2126,12 @@ pub const HOST_VALUE_NUMBER: u8 = 5;
 /// reads it as a decimal, which is empty for an infinity or NaN and only for one. A float32 is
 /// handed as the float64 it is exactly. The decimal is the host Raoh's own reading, carried so that
 /// a reading of a `Decimal` takes it and never works it out again from the bits.
+///
+/// A reading holds the decimal to the shape of a JSON number, empty exactly where the bits are no
+/// number, and not to the value of the bits: the form is written by a binding runtime, which the
+/// library trusts as it trusts the rest of what it is handed, and a decimal that named another
+/// number than the bits would be that runtime's fault, as a wrong tag would be. What holds each
+/// runtime's decimal to its Raoh's reading is that runtime's tests against its Raoh.
 pub const HOST_VALUE_FLOAT: u8 = 6;
 /// An array: how many elements, and each.
 pub const HOST_VALUE_ARRAY: u8 = 7;

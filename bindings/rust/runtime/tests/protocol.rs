@@ -8,11 +8,19 @@
 //! moves and the new surface is recorded under the new number; the records before it stay as they
 //! were.
 //!
-//! The surface is listed from the source, read as Rust: every item `lib.rs` declares public or
-//! re-exports, as its module declares it, and every `impl` of one of those types or traits,
-//! wherever it is. A listing that missed an item would pass a change to it, so what it cannot read
-//! it refuses to list: a name re-exported that its module does not declare where the listing looks,
-//! and a macro that writes `pub`.
+//! The record is a detector of change, read off the source's syntax, and says only what the syntax
+//! says: every item `lib.rs` declares public or re-exports, as its module declares it, with every
+//! attribute but a doc comment, a lint level and an inline hint (so `cfg` and `cfg_attr` too); its
+//! public fields and that it has others; and every `impl` of one of those types or traits in any
+//! module of the crate. What the compiler alone settles is not here and is held to the compiler
+//! instead: which types cross threads and how a run's lifetime relates its values, by
+//! `tests/lifetimes`, and that a crate generated for this protocol builds against this one, by the
+//! generator's tests, which build every host they run. So a change to a private field that moves
+//! an auto trait or a variance is caught there and not here.
+//!
+//! What the listing cannot read it refuses rather than passing over: a name re-exported that its
+//! module does not declare where the listing looks, a module placed with `#[path]`, and a macro
+//! that writes `pub`.
 
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
@@ -21,8 +29,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use syn::{
-    Attribute, Fields, ImplItem, Item, ItemImpl, TraitItem, Type, UseTree, Visibility,
-    WherePredicate, punctuated::Punctuated, token::Comma,
+    Attribute, Fields, ImplItem, Item, ItemImpl, TraitItem, UseTree, Visibility, WherePredicate,
+    punctuated::Punctuated, token::Comma,
 };
 
 fn crate_dir() -> PathBuf {
@@ -38,23 +46,29 @@ fn text(tokens: &impl ToTokens) -> String {
     tokens.to_token_stream().to_string()
 }
 
-/// Of `attrs`, the ones that say something of the surface: a derive, `non_exhaustive` and `repr`.
-/// A doc comment, a lint and an inline hint do not.
+/// The attributes that say nothing a caller compiles against: a doc comment, a lint level and an
+/// inline hint. Every other one is listed, `cfg` and `cfg_attr` among them, so an attribute the
+/// listing does not know is taken as part of the surface rather than passed over.
+const UNSAID: &[&str] = &["doc", "allow", "expect", "warn", "deny", "inline"];
+
+fn kept(attr: &Attribute) -> bool {
+    !UNSAID.iter().any(|it| attr.path().is_ident(it))
+}
+
+/// The attributes of `attrs` that are part of the surface, each followed by a space.
 fn said(attrs: &[Attribute]) -> String {
     attrs
         .iter()
-        .filter(|it| {
-            let path = it.path();
-            path.is_ident("derive") || path.is_ident("non_exhaustive") || path.is_ident("repr")
-        })
+        .filter(|it| kept(it))
         .map(|it| text(it) + " ")
         .collect()
 }
 
+/// Whether `attrs` hold `#[cfg(test)]`, which builds only into this crate's own tests.
 fn is_test(attrs: &[Attribute]) -> bool {
     attrs
         .iter()
-        .any(|it| it.path().is_ident("cfg") && text(&it.meta).contains("test"))
+        .any(|it| it.path().is_ident("cfg") && text(&it.meta) == "cfg (test)")
 }
 
 fn where_clause(predicates: Option<&Punctuated<WherePredicate, Comma>>) -> String {
@@ -152,17 +166,17 @@ fn declared(item: &Item, at: &str) -> Vec<String> {
     match item {
         Item::Const(it) if matches!(it.vis, Visibility::Public(_)) => {
             let mut it = it.clone();
-            it.attrs.retain(|_| false);
+            it.attrs.retain(kept);
             vec![format!("{of} = {}", text(&it))]
         }
         Item::Static(it) if matches!(it.vis, Visibility::Public(_)) => {
             let mut it = it.clone();
-            it.attrs.retain(|_| false);
+            it.attrs.retain(kept);
             vec![format!("{of} = {}", text(&it))]
         }
         Item::Type(it) if matches!(it.vis, Visibility::Public(_)) => {
             let mut it = it.clone();
-            it.attrs.retain(|_| false);
+            it.attrs.retain(kept);
             vec![format!("{of} = {}", text(&it))]
         }
         Item::Fn(it) if matches!(it.vis, Visibility::Public(_)) => {
@@ -209,9 +223,9 @@ fn declared(item: &Item, at: &str) -> Vec<String> {
             )];
             for variant in &it.variants {
                 let mut variant = variant.clone();
-                variant.attrs.retain(|_| false);
+                variant.attrs.retain(kept);
                 for field in variant.fields.iter_mut() {
-                    field.attrs.retain(|_| false);
+                    field.attrs.retain(kept);
                 }
                 lines.push(format!("{of}::{}", text(&variant)));
             }
@@ -239,12 +253,12 @@ fn declared(item: &Item, at: &str) -> Vec<String> {
                     ),
                     TraitItem::Const(c) => {
                         let mut c = c.clone();
-                        c.attrs.retain(|_| false);
+                        c.attrs.retain(kept);
                         format!("{of}::{}", text(&c))
                     }
                     TraitItem::Type(t) => {
                         let mut t = t.clone();
-                        t.attrs.retain(|_| false);
+                        t.attrs.retain(kept);
                         format!("{of}::{}", text(&t))
                     }
                     other => panic!(
@@ -262,26 +276,49 @@ fn declared(item: &Item, at: &str) -> Vec<String> {
     }
 }
 
-/// The name a type is of: its path's last segment, through references, or none for any other type.
-fn head(ty: &Type) -> Option<String> {
-    match ty {
-        Type::Path(it) => it.path.segments.last().map(|it| it.ident.to_string()),
-        Type::Reference(it) => head(&it.elem),
-        _ => None,
+/// Every identifier `tokens` hold, inside the groups they nest as well.
+fn idents(tokens: TokenStream, into: &mut BTreeSet<String>) {
+    for token in tokens {
+        match token {
+            TokenTree::Ident(it) => {
+                into.insert(it.to_string());
+            }
+            TokenTree::Group(it) => idents(it.stream(), into),
+            _ => {}
+        }
     }
 }
 
-/// The lines of `it` where it is an impl of a type or a trait in `names`: its header, and what it
-/// makes public, which for an impl of a trait is all of it.
-fn implemented(it: &ItemImpl, names: &BTreeMap<String, String>) -> Vec<String> {
-    let of_trait = it
-        .trait_
-        .as_ref()
-        .and_then(|(path, _)| path.segments.last())
-        .map(|it| it.ident.to_string());
-    let reached = head(&it.self_ty).is_some_and(|it| names.contains_key(&it))
-        || of_trait.as_ref().is_some_and(|it| names.contains_key(it));
-    if !reached {
+/// The types and traits the crate declares and does not export: what a caller cannot name.
+fn hidden(
+    every_module: &BTreeMap<String, Vec<Item>>,
+    names: &BTreeMap<String, String>,
+) -> BTreeSet<String> {
+    every_module
+        .values()
+        .flatten()
+        .filter_map(|item| match item {
+            Item::Enum(_) | Item::Struct(_) | Item::Trait(_) | Item::Type(_) | Item::Union(_) => {
+                name(item)
+            }
+            _ => None,
+        })
+        .filter(|it| !names.contains_key(it))
+        .collect()
+}
+
+/// The lines of `it` where a caller can reach it: its header, and what it makes public, which for
+/// an impl of a trait is all of it. A caller reaches every impl whose type and trait name nothing
+/// the crate keeps to itself, wherever in the crate it is written: one of a public type, one of a
+/// public trait, and one of a trait of another crate for a type of another crate that names a
+/// public type, as `From<Date> for i64` does.
+fn implemented(it: &ItemImpl, hidden: &BTreeSet<String>) -> Vec<String> {
+    let mut named = BTreeSet::new();
+    idents(it.self_ty.to_token_stream(), &mut named);
+    if let Some((path, _)) = &it.trait_ {
+        idents(path.to_token_stream(), &mut named);
+    }
+    if !named.is_disjoint(hidden) {
         return vec![];
     }
     let generics = text(&it.generics);
@@ -309,12 +346,12 @@ fn implemented(it: &ItemImpl, names: &BTreeMap<String, String>) -> Vec<String> {
             }
             ImplItem::Const(c) if public || matches!(c.vis, Visibility::Public(_)) => {
                 let mut c = c.clone();
-                c.attrs.retain(|_| false);
+                c.attrs.retain(kept);
                 lines.push(format!("{header} has {}", text(&c)));
             }
             ImplItem::Type(t) if public || matches!(t.vis, Visibility::Public(_)) => {
                 let mut t = t.clone();
-                t.attrs.retain(|_| false);
+                t.attrs.retain(kept);
                 lines.push(format!("{header} has {}", text(&t)));
             }
             ImplItem::Fn(_) | ImplItem::Const(_) | ImplItem::Type(_) => {}
@@ -327,17 +364,14 @@ fn implemented(it: &ItemImpl, names: &BTreeMap<String, String>) -> Vec<String> {
     lines
 }
 
-/// Every impl in `items` and the modules they hold, but for a test's.
+/// Every impl among `items` but a test's. A module they hold is a module of its own in
+/// [`modules`], so it is not walked here.
 fn impls<'a>(items: &'a [Item], into: &mut Vec<&'a ItemImpl>) {
     for item in items {
-        match item {
-            Item::Impl(it) if !is_test(&it.attrs) => into.push(it),
-            Item::Mod(it) if !is_test(&it.attrs) => {
-                if let Some((_, items)) = &it.content {
-                    impls(items, into);
-                }
-            }
-            _ => {}
+        if let Item::Impl(it) = item
+            && !is_test(&it.attrs)
+        {
+            into.push(it);
         }
     }
 }
@@ -363,20 +397,53 @@ fn writes_pub(tokens: TokenStream) -> bool {
     })
 }
 
+/// Every module of the crate but a test's, by its path from the crate's root, `lib.rs` as `crate`,
+/// each with its items: the files `mod` declarations name, as rustc finds them, and the modules
+/// written inline in them. A module put somewhere else with `#[path]` is refused.
+fn modules(items: Vec<Item>, at: String, dir: &Path, into: &mut BTreeMap<String, Vec<Item>>) {
+    for item in &items {
+        let Item::Mod(it) = item else { continue };
+        if is_test(&it.attrs) {
+            continue;
+        }
+        assert!(
+            !it.attrs.iter().any(|attr| attr.path().is_ident("path")),
+            "{at}::{} is put where #[path] says, which the listing does not follow",
+            it.ident
+        );
+        let name = it.ident.to_string();
+        let inner = if at == "crate" {
+            name.clone()
+        } else {
+            format!("{at}::{name}")
+        };
+        match &it.content {
+            Some((_, items)) => modules(items.clone(), inner, &dir.join(&name), into),
+            None => {
+                let file = [
+                    dir.join(format!("{name}.rs")),
+                    dir.join(&name).join("mod.rs"),
+                ]
+                .into_iter()
+                .find(|it| it.exists())
+                .unwrap_or_else(|| panic!("no file holds module {inner}"));
+                modules(parsed(&file).items, inner, &dir.join(&name), into);
+            }
+        }
+    }
+    into.insert(at, items);
+}
+
 fn surface() -> String {
     let src = crate_dir().join("src");
     let lib = parsed(&src.join("lib.rs"));
     let (names, mut lines) = exported(&lib);
-    refuse_a_public_macro(&lib.items, "lib.rs");
-    let modules: BTreeSet<&String> = names.values().collect();
+    let mut every_module = BTreeMap::new();
+    modules(lib.items, "crate".to_owned(), &src, &mut every_module);
     let mut found = BTreeSet::new();
-    let files: Vec<(String, syn::File)> = modules
-        .iter()
-        .map(|module| ((*module).clone(), parsed(&src.join(format!("{module}.rs")))))
-        .collect();
-    for (module, file) in &files {
-        refuse_a_public_macro(&file.items, module);
-        for item in &file.items {
+    for (module, items) in &every_module {
+        refuse_a_public_macro(items, module);
+        for item in items {
             if let Some(name) = name(item)
                 && names.get(&name) == Some(module)
             {
@@ -395,13 +462,13 @@ fn surface() -> String {
         missing.is_empty(),
         "lib.rs re-exports {missing:?}, which their modules do not declare where the listing reads"
     );
+    let hidden = hidden(&every_module, &names);
     let mut every = Vec::new();
-    impls(&lib.items, &mut every);
-    for (_, file) in &files {
-        impls(&file.items, &mut every);
+    for items in every_module.values() {
+        impls(items, &mut every);
     }
     for it in every {
-        lines.extend(implemented(it, &names));
+        lines.extend(implemented(it, &hidden));
     }
     lines.extend(dependencies());
     lines
