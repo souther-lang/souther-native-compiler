@@ -168,7 +168,9 @@ jobs:
       # Each cart example requires its runtime from the registry, at the release its lock names, and
       # is built that way where the clone's runtime is at a published version; where it is not, its
       # script builds a copy of the example over the clone's runtime (docs/development.md).
-      - run: >-
+      # It takes about two minutes on either host.
+      - timeout-minutes: 20
+        run: >-
           scripts/in-parallel.sh
           'scripts/php-from-the-command-line.sh
           && scripts/composer-locks.sh
@@ -194,6 +196,7 @@ jobs:
       # What decides whether a job's Maven repository is saved, held on each host to what the Maven
       # there leaves when a download is refused or killed.
       - run: scripts/verify-maven-repository-cache.sh
+        timeout-minutes: 3
 
       - if: github.ref == 'refs/heads/develop' && steps.go-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

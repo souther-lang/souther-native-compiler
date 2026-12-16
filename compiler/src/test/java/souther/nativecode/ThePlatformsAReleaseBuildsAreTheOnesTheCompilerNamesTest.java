@@ -44,7 +44,7 @@ class ThePlatformsAReleaseBuildsAreTheOnesTheCompilerNamesTest {
 
         assertThat(platformsAndRunners(acceptance)).isEqualTo(platformsAndRunners(jobs.get("bundle")));
         List<Map<String, Object>> given = acceptance.steps().stream()
-                .filter(step -> step.uses().startsWith("actions/download-artifact@"))
+                .filter(step -> step.uses("actions/download-artifact"))
                 .map(Workflow.Step::with)
                 .toList();
         assertThat(given).as("what the acceptance is given: its own platform's bundle, and the publication")

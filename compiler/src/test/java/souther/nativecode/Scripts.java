@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -63,6 +64,20 @@ final class Scripts {
             throw new UncheckedIOException(e);
         }
         return scripts.stream().sorted().toList();
+    }
+
+    /**
+     * What <script> runs: its commands, one after another, with no comment among them. A test that
+     * asks what a script does asks it of this and not of the file's text, where a comment, or the
+     * pattern of a test like it, says the words of a command without running them.
+     */
+    static String code(Path script) {
+        return commands(script).stream().map(Command::text).collect(Collectors.joining("\n"));
+    }
+
+    /** What the shell text <run>, a step's, runs: its lines but the ones that are comments. */
+    static String code(String run) {
+        return run.lines().filter(line -> !line.strip().startsWith("#")).collect(Collectors.joining("\n"));
     }
 
     /** Every command of every shell script. */

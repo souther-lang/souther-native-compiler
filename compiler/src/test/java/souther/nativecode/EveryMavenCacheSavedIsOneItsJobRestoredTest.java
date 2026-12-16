@@ -27,9 +27,9 @@ class EveryMavenCacheSavedIsOneItsJobRestoredTest {
             for (Workflow.Job job : workflow.jobs().values()) {
                 List<Object> restored = new ArrayList<>();
                 for (Workflow.Step step : job.steps()) {
-                    if (step.uses().equals(RESTORE)) {
+                    if (step.uses(RESTORE)) {
                         restored.add(step.with().get("cache"));
-                    } else if (step.uses().equals(SAVE)) {
+                    } else if (step.uses(SAVE)) {
                         saves++;
                         if (!restored.contains(step.with().get("cache"))) {
                             unrestored.add(workflow.name() + " " + step.where() + ": " + step.with().get("cache"));

@@ -59,7 +59,7 @@ class EveryRustCacheIsKeptUnderWhatDecidesTheBuildTest {
     private static List<Workflow.Step> rustCacheSteps() {
         return Workflow.everyOne().stream()
                 .flatMap(workflow -> workflow.steps().stream())
-                .filter(step -> step.uses().startsWith("Swatinem/rust-cache@"))
+                .filter(step -> step.uses("Swatinem/rust-cache"))
                 .toList();
     }
 

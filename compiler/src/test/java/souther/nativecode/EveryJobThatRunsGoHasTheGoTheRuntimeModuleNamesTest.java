@@ -30,14 +30,14 @@ class EveryJobThatRunsGoHasTheGoTheRuntimeModuleNamesTest {
     @Test
     void aJobThatRunsWhatRunsGoInstallsTheGoTheRuntimeModuleNames() {
         int held = 0;
-        for (String workflow : List.of("build.yml", "release.yml")) {
-            for (Workflow.Job job : Workflow.named(workflow).jobs().values()) {
+        for (Workflow workflow : Workflow.everyOne()) {
+            for (Workflow.Job job : workflow.jobs().values()) {
                 if (job.steps().stream().noneMatch(step -> RUNS_GO.matcher(step.run()).find())) {
                     continue;
                 }
                 held++;
-                assertThat(job.steps()).as("the job %s of %s runs Go", job.name(), workflow)
-                        .anyMatch(step -> step.uses().startsWith("actions/setup-go@")
+                assertThat(job.steps()).as("the job %s of %s runs Go", job.name(), workflow.name())
+                        .anyMatch(step -> step.uses("actions/setup-go")
                                 && GO_MOD.equals(step.with().get("go-version-file")));
             }
         }
@@ -49,7 +49,7 @@ class EveryJobThatRunsGoHasTheGoTheRuntimeModuleNamesTest {
     void noWorkflowSaysWhichGoInAnyWordsOfItsOwn() {
         List<String> saying = Workflow.everyOne().stream()
                 .flatMap(workflow -> workflow.steps().stream())
-                .filter(step -> step.uses().startsWith("actions/setup-go@"))
+                .filter(step -> step.uses("actions/setup-go"))
                 .filter(step -> step.with().containsKey("go-version")
                         || !GO_MOD.equals(step.with().get("go-version-file")))
                 .map(Workflow.Step::where)

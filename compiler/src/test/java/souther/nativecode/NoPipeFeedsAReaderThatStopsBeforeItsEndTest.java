@@ -45,7 +45,7 @@ class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
         }
         for (Workflow workflow : Workflow.everyOne()) {
             for (Workflow.Step step : workflow.steps()) {
-                if (stops(step.run())) {
+                if (stops(Scripts.code(step.run()))) {
                     stopping.add(step.where());
                 }
             }

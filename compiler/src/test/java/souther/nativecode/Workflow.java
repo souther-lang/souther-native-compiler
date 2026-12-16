@@ -65,7 +65,7 @@ final class Workflow {
             all.add(named(workflow.getFileName().toString()));
         }
         for (Path action : files(Repository.file(".github", "actions"), 2)) {
-            if (action.getFileName().toString().equals("action.yml")) {
+            if (action.getFileName().toString().matches("action\\.ya?ml")) {
                 try {
                     all.add(of(Repository.root().relativize(action).toString(), Files.readString(action)));
                 } catch (IOException e) {
@@ -79,7 +79,7 @@ final class Workflow {
     private static List<Path> files(Path directory, int depth) {
         try (Stream<Path> files = Files.walk(directory, depth)) {
             return files.filter(Files::isRegularFile)
-                    .filter(it -> it.toString().endsWith(".yml"))
+                    .filter(it -> it.toString().endsWith(".yml") || it.toString().endsWith(".yaml"))
                     .sorted().toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -119,7 +119,8 @@ final class Workflow {
         List<Step> read = new ArrayList<>();
         for (Object step : list(steps)) {
             Map<String, Object> body = mapping(step);
-            Object named = body.getOrDefault("name", body.getOrDefault("uses", "a step that runs"));
+            String runs = String.valueOf(body.getOrDefault("run", "")).strip();
+            Object named = body.getOrDefault("name", body.getOrDefault("uses", runs.lines().findFirst().orElse("")));
             read.add(new Step(in + ": " + named, body));
         }
         return read;
@@ -173,10 +174,24 @@ final class Workflow {
     /** A step: where it is, for a test to name it, and what it is written with. */
     record Step(String where, Map<String, Object> yaml) {
 
-        /** The action it uses, or "". */
+        /** The action it uses, as written, or "". */
         String uses() {
             Object uses = yaml.get("uses");
             return uses == null ? "" : String.valueOf(uses);
+        }
+
+        /**
+         * Whether it uses <action>, as GitHub resolves the name: one of this repository's, {@code ./}
+         * and a path, by the path as written, which a Linux runner reads as it is; one on GitHub,
+         * {@code owner/repository}, at whatever ref, by a name whose case GitHub does not read.
+         */
+        boolean uses(String action) {
+            String uses = uses();
+            if (action.startsWith("./")) {
+                return uses.equals(action);
+            }
+            int at = uses.indexOf('@');
+            return at >= 0 && uses.substring(0, at).equalsIgnoreCase(action);
         }
 
         /** What it runs, or "". */

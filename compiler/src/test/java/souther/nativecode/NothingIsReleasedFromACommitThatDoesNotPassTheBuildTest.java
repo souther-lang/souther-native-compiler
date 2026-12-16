@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -77,7 +78,7 @@ class NothingIsReleasedFromACommitThatDoesNotPassTheBuildTest {
             assertThat(waitedFor).as("what %s waits for", writer.name()).contains(ACCEPTANCE);
 
             // Waiting is not yet requiring success: a job runs after one that failed where its own
-            // condition asks always(), failure() or cancelled(), and a job counts as passed when the
+            // condition calls a status function, and a job counts as passed when the
             // failure of it or of one of its steps is allowed, which a job that calls a workflow
             // passes on from the jobs of that workflow. Neither is written on the way from the
             // writer to the build. A step's condition is not a job's: a step run after a failure
@@ -107,7 +108,9 @@ class NothingIsReleasedFromACommitThatDoesNotPassTheBuildTest {
         "if: always()",
         "if: ${{ always() }}",
         "if: >-\n      ${{ always () }}",
-        "if: \"!cancelled()\""
+        "if: \"!cancelled()\"",
+        "if: Always()",
+        "if: ${{ !success() }}"
     })
     void aConditionThatRunsAfterAFailureIsReadInEveryForm(String condition) {
         Workflow.Job job = Workflow.of("a release", "jobs:\n  release:\n    " + condition + "\n")
@@ -125,11 +128,19 @@ class NothingIsReleasedFromACommitThatDoesNotPassTheBuildTest {
         assertThat(mayWrite(job.permissions())).as(permissions).isTrue();
     }
 
-    /** Whether a job with <condition> runs only where every job it waits for passed. */
+    /**
+     * Whether a job with <condition> runs only where every job it waits for passed. GitHub joins
+     * {@code success() &&} to a condition only where it calls none of the status functions, and
+     * reads a function's name whatever its case and whatever space stands before its parentheses;
+     * a condition that calls one, {@code !success()} as much as {@code always()}, says on its own
+     * whether a failure stops it. So the condition calls none.
+     */
     private static boolean runsOnlyAfterSuccess(String condition) {
-        String read = condition.replaceAll("\\s", "");
-        return !read.contains("always()") && !read.contains("failure()") && !read.contains("cancelled()");
+        String read = condition.replaceAll("\\s", "").toLowerCase(Locale.ROOT);
+        return STATUS_FUNCTIONS.stream().noneMatch(read::contains);
     }
+
+    private static final List<String> STATUS_FUNCTIONS = List.of("success()", "always()", "failure()", "cancelled()");
 
     /**
      * Whether a job given <permissions> may write: every permission is written, or one of them, and
