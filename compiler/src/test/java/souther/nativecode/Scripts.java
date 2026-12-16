@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * The shell scripts of {@code scripts}, read as the tests that hold how they are written read them:
+ * The shell scripts of {@code scripts} and of the actions, read as the tests that hold how they are written read them:
  * as commands, each across the lines a trailing backslash joins, a quote left open joins, or a here
  * document a command opens holds, with no comment line among them, and each with the function it is
  * in, where it is in one, and whether it is the last of it. This is a reading of the way these
@@ -45,18 +45,27 @@ final class Scripts {
     private Scripts() {
     }
 
-    /** Every shell script of {@code scripts}: every regular file there but Python's. */
+    /**
+     * Every shell script of {@code scripts}, every regular file there but Python's, and every one an
+     * action of {@code .github/actions} runs, which is written as theirs are.
+     */
     static List<Path> shell() {
-        try (Stream<Path> files = Files.list(Repository.file("scripts"))) {
-            return files.filter(Files::isRegularFile)
+        List<Path> scripts = new ArrayList<>();
+        try (Stream<Path> files = Files.list(Repository.file("scripts"));
+                Stream<Path> actions = Files.walk(Repository.file(".github", "actions"))) {
+            files.filter(Files::isRegularFile)
                     .filter(it -> !it.getFileName().toString().endsWith(".py"))
-                    .sorted().toList();
+                    .forEach(scripts::add);
+            actions.filter(Files::isRegularFile)
+                    .filter(it -> it.getFileName().toString().endsWith(".sh"))
+                    .forEach(scripts::add);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+        return scripts.stream().sorted().toList();
     }
 
-    /** Every command of every shell script of {@code scripts}. */
+    /** Every command of every shell script. */
     static List<Command> commands() {
         List<Command> all = new ArrayList<>();
         for (Path script : shell()) {

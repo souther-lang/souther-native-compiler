@@ -14,9 +14,11 @@
 #
 # Then of a repository the Maven on this machine writes, in one run, resolving from a repository
 # made here (scripts/maven-repository-that-fails.py) and from nothing else: an artifact whose
-# download completed counts, and what is printed is the key and the path the restore recorded; and
-# a download in the middle of which Maven is killed, as a step's timeout kills it, leaves what it
-# was writing, which is dropped and does not count.
+# download completed counts, and what is printed is the key and the path the restore recorded; a
+# download in the middle of which Maven is killed, as a step's timeout kills it, leaves what it
+# was writing, which is dropped and does not count; and the pom of that artifact, restored, is found
+# where the resolver's record says and not recorded again, so a job that only restored it and was
+# killed in its jar would save nothing.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -112,6 +114,13 @@ printf '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifact
 # The Maven of this machine, as the workflows run it, into a repository restored empty; on a JVM
 # that compiles little and starts sooner, which what the resolver writes does not depend on.
 recorded "$scratch/local/cached"
+# d's pom as a restore leaves it, older than the record, with the resolver's record that it came from
+# the repository it is resolved from (the mirror, `here`).
+mkdir -p "$scratch/local/cached/t/d/1"
+printf '<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>d</artifactId><version>1</version></project>' \
+    > "$scratch/local/cached/t/d/1/d-1.pom"
+printf 'd-1.pom>here=\n' > "$scratch/local/cached/t/d/1/_remote.repositories"
+touch -t 200001010000 "$scratch/local/cached/t/d/1/d-1.pom" "$scratch/local/cached/t/d/1/_remote.repositories"
 MAVEN_OPTS="-XX:TieredStopAtLevel=1 -XX:+UseSerialGC" mvn -B -s "$scratch/settings.xml" -f "$scratch/project/pom.xml" -Dmaven.repo.local="$scratch/local" \
     -Daether.enhancedLocalRepository.split=true -Daether.remoteRepositoryFilter.prefixes=false \
     validate > "$scratch/maven.log" 2>&1 &
@@ -135,6 +144,9 @@ else
     fi
     if [ -n "$(find "$scratch/local" -name '*.tmp')" ] || [ -e "$scratch/local/cached/t/d/1/d-1.jar" ]; then
         fail "a download killed: what it wrote is kept: $(ls -R "$scratch/local/cached/t")"
+    fi
+    if [ -n "$(find "$scratch/local/cached/t/d" -name '_remote.repositories' -newer "$scratch/record")" ]; then
+        fail "a pom restored, then its jar killed: recorded again, so a job that resolved nothing would save"
     fi
 fi
 

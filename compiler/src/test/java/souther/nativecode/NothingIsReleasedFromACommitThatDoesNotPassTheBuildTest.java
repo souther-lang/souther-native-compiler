@@ -1,14 +1,18 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -34,32 +38,23 @@ class NothingIsReleasedFromACommitThatDoesNotPassTheBuildTest {
     }
 
     @Test
-    void theReleaseCallsTheBuildAsItsFirstJob() throws IOException {
-        Map<String, String> jobs = jobs();
+    void theReleaseCallsTheBuildAsItsFirstJob() {
+        Map<String, Workflow.Job> jobs = Workflow.named("release.yml").jobs();
 
         assertThat(jobs).isNotEmpty();
-        String first = jobs.keySet().iterator().next();
-        assertThat(jobs.get(first)).as("the first job of the release").contains("uses: " + BUILD);
-        assertThat(needs(jobs.get(first))).as("and it waits for nothing").isNull();
+        Workflow.Job first = jobs.values().iterator().next();
+        assertThat(first.uses()).as("what the first job of the release runs").isEqualTo(BUILD);
+        assertThat(first.needs()).as("and it waits for nothing").isEmpty();
     }
 
     @Test
-    void everyOtherJobOfTheReleaseWaitsForItThroughTheOnesBetween() throws IOException {
-        Map<String, String> jobs = jobs();
+    void everyOtherJobOfTheReleaseWaitsForItThroughTheOnesBetween() {
+        Map<String, Workflow.Job> jobs = Workflow.named("release.yml").jobs();
         String build = jobs.keySet().iterator().next();
 
-        for (Map.Entry<String, String> job : jobs.entrySet()) {
-            if (job.getKey().equals(build)) {
-                continue;
-            }
-            String at = job.getKey();
-            for (int steps = 0; !at.equals(build); steps++) {
-                assertThat(steps).as("%s reaches the build through what it needs", job.getKey())
-                        .isLessThan(jobs.size());
-                String next = needs(jobs.get(at));
-                assertThat(next).as("what %s waits for", at).isNotNull();
-                assertThat(jobs).as("%s needs a job of this workflow", at).containsKey(next);
-                at = next;
+        for (Workflow.Job job : jobs.values()) {
+            if (!job.name().equals(build)) {
+                assertThat(waitedFor(jobs, job)).as("what %s waits for", job.name()).contains(build);
             }
         }
     }
@@ -69,48 +64,105 @@ class NothingIsReleasedFromACommitThatDoesNotPassTheBuildTest {
      * published: the job that may write waits for the acceptance, through the jobs between.
      */
     @Test
-    void theJobThatWritesWaitsForEveryBundleToBeAccepted() throws IOException {
-        Map<String, String> jobs = jobs();
-        List<String> writers = jobs.entrySet().stream()
-                .filter(job -> job.getValue().contains("contents: write"))
-                .map(Map.Entry::getKey)
+    void theJobThatWritesWaitsForEveryBundleToBeAccepted() {
+        Workflow release = Workflow.named("release.yml");
+        Map<String, Workflow.Job> jobs = release.jobs();
+        List<Workflow.Job> writers = jobs.values().stream()
+                .filter(job -> mayWrite(job.permissions() != null ? job.permissions() : release.permissions()))
                 .toList();
 
         assertThat(writers).as("the jobs that may write").isNotEmpty();
-        for (String writer : writers) {
-            List<String> waitedFor = new ArrayList<>();
-            for (String at = needs(jobs.get(writer)); at != null; at = needs(jobs.get(at))) {
-                waitedFor.add(at);
-            }
-            assertThat(waitedFor).as("what %s waits for", writer).contains(ACCEPTANCE);
+        for (Workflow.Job writer : writers) {
+            Set<String> waitedFor = waitedFor(jobs, writer);
+            assertThat(waitedFor).as("what %s waits for", writer.name()).contains(ACCEPTANCE);
 
             // Waiting is not yet requiring success: a job runs after one that failed where its own
             // condition asks always(), failure() or cancelled(), and a job counts as passed when the
-            // failure of it or of one of its steps is allowed. Neither is written on the way from the
+            // failure of it or of one of its steps is allowed, which a job that calls a workflow
+            // passes on from the jobs of that workflow. Neither is written on the way from the
             // writer to the build. A step's condition is not a job's: a step run after a failure
             // leaves the job failed.
-            List<String> onTheWay = new ArrayList<>(waitedFor);
+            List<Workflow.Job> onTheWay = new ArrayList<>();
             onTheWay.add(writer);
-            for (String job : onTheWay) {
-                Matcher condition = JOB_CONDITION.matcher(jobs.get(job));
-                while (condition.find()) {
-                    assertThat(condition.group(1)).as("the condition %s runs on", job)
-                            .doesNotContain("always()", "failure()", "cancelled()");
+            waitedFor.forEach(job -> onTheWay.add(jobs.get(job)));
+            for (Workflow.Job job : onTheWay) {
+                assertThat(runsOnlyAfterSuccess(job.condition()))
+                        .as("%s runs only where what it waits for passed: %s", job.name(), job.condition())
+                        .isTrue();
+                for (Workflow.Job passed : passedOnlyWith(job)) {
+                    assertThat(passed.continueOnError()).as("%s passes only where it passes", passed.name())
+                            .isIn(null, false);
+                    for (Workflow.Step step : passed.steps()) {
+                        assertThat(step.continueOnError()).as("%s passes only where its steps pass", step.where())
+                                .isIn(null, false);
+                    }
                 }
-                assertThat(jobs.get(job)).as("%s passes only where it and what it waits for pass", job)
-                        .doesNotContain("continue-on-error");
             }
         }
     }
 
-    /** A job's own condition, at the indentation of its keys, and not a step's. */
-    private static final Pattern JOB_CONDITION = Pattern.compile("(?m)^ {4}if:(.*)$");
+    /** The condition is read as GitHub reads it, whichever way the YAML writes it. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "if: always()",
+        "if: ${{ always() }}",
+        "if: >-\n      ${{ always () }}",
+        "if: \"!cancelled()\""
+    })
+    void aConditionThatRunsAfterAFailureIsReadInEveryForm(String condition) {
+        Workflow.Job job = Workflow.of("a release", "jobs:\n  release:\n    " + condition + "\n")
+                .jobs().get("release");
 
-    private static Map<String, String> jobs() throws IOException {
-        return ReleaseWorkflow.jobs();
+        assertThat(runsOnlyAfterSuccess(job.condition())).as(condition).isFalse();
     }
 
-    private static String needs(String job) {
-        return ReleaseWorkflow.needs(job);
+    @ParameterizedTest
+    @ValueSource(strings = {"permissions: write-all", "permissions:\n      contents: 'write'", ""})
+    void aJobThatMayWriteIsFoundInEveryForm(String permissions) {
+        Workflow.Job job = Workflow.of("a release", "jobs:\n  release:\n    " + permissions + "\n    runs-on: x\n")
+                .jobs().get("release");
+
+        assertThat(mayWrite(job.permissions())).as(permissions).isTrue();
+    }
+
+    /** Whether a job with <condition> runs only where every job it waits for passed. */
+    private static boolean runsOnlyAfterSuccess(String condition) {
+        String read = condition.replaceAll("\\s", "");
+        return !read.contains("always()") && !read.contains("failure()") && !read.contains("cancelled()");
+    }
+
+    /**
+     * Whether a job given <permissions> may write: every permission is written, or one of them, and
+     * where none is said, the repository's default is given, which may be to write.
+     */
+    private static boolean mayWrite(Object permissions) {
+        if (permissions == null || "write-all".equals(permissions)) {
+            return true;
+        }
+        return permissions instanceof Map<?, ?> each && each.containsValue("write");
+    }
+
+    /** Every job <job> waits for, directly or through another. */
+    private static Set<String> waitedFor(Map<String, Workflow.Job> jobs, Workflow.Job job) {
+        Set<String> waited = new LinkedHashSet<>();
+        Deque<String> next = new ArrayDeque<>(job.needs());
+        while (!next.isEmpty()) {
+            String at = next.pop();
+            assertThat(jobs).as("%s waits for a job of this workflow", job.name()).containsKey(at);
+            if (waited.add(at)) {
+                next.addAll(jobs.get(at).needs());
+            }
+        }
+        return waited;
+    }
+
+    /** <job>, and where it calls a workflow of this repository, the jobs of that one, whose result is its. */
+    private static List<Workflow.Job> passedOnlyWith(Workflow.Job job) {
+        List<Workflow.Job> jobs = new ArrayList<>();
+        jobs.add(job);
+        if (job.uses().startsWith("./.github/workflows/")) {
+            jobs.addAll(Workflow.named(job.uses().substring("./.github/workflows/".length())).jobs().values());
+        }
+        return jobs;
     }
 }

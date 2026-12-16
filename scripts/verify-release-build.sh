@@ -60,10 +60,17 @@ for compiler in "$repository/org/souther-lang/souther-native-compiler/$version/s
     fi
 done
 
-artifact_of() {
-    sed -n '/<\/parent>/,$ s#^ *<artifactId>\(.*\)</artifactId> *$#\1#p' "$1" | head -1
+# The first of <lines>.
+first() {
+    printf '%s' "${1%%$'\n'*}"
 }
-published="$(sed -n 's#^    <artifactId>\(.*\)</artifactId>$#\1#p' "$root/pom.xml" | head -1)"
+artifact_of() {
+    local artifacts
+    artifacts="$(sed -n '/<\/parent>/,$ s#^ *<artifactId>\(.*\)</artifactId> *$#\1#p' "$1")" || return 1
+    first "$artifacts"
+}
+published="$(sed -n 's#^    <artifactId>\(.*\)</artifactId>$#\1#p' "$root/pom.xml")"
+published="$(first "$published")"
 for module in $(sed -n 's#^ *<module>\(.*\)</module> *$#\1#p' "$root/pom.xml"); do
     if ! grep -q '<maven.deploy.skip>true</maven.deploy.skip>' "$root/$module/pom.xml"; then
         published="$published"$'\n'"$(artifact_of "$root/$module/pom.xml")"

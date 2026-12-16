@@ -5,10 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -26,41 +23,22 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class EveryJobThatRunsGoHasTheGoTheRuntimeModuleNamesTest {
 
-    private static final Pattern JOB = Pattern.compile("^  ([a-z][a-z-]*):\\s*$", Pattern.MULTILINE);
     private static final Pattern RUNS_GO = Pattern
             .compile("scripts/(go-from-the-command-line|verify-go-runtime-release|publish-go-runtime)\\.sh");
-    private static final String GO_MOD = "go-version-file: bindings/go/runtime/go.mod";
-
-    /** The jobs of a workflow, by their names, in the text they are written in. */
-    private static Map<String, String> jobs(String workflow) throws IOException {
-        String text = Files.readString(Repository.file(".github", "workflows", workflow));
-        String body = text.substring(text.indexOf("\njobs:\n") + "\njobs:\n".length());
-        List<int[]> starts = new java.util.ArrayList<>();
-        List<String> names = new java.util.ArrayList<>();
-        Matcher job = JOB.matcher(body);
-        while (job.find()) {
-            names.add(job.group(1));
-            starts.add(new int[]{job.start()});
-        }
-        Map<String, String> jobs = new LinkedHashMap<>();
-        for (int at = 0; at < names.size(); at++) {
-            int end = at + 1 < names.size() ? starts.get(at + 1)[0] : body.length();
-            jobs.put(names.get(at), body.substring(starts.get(at)[0], end));
-        }
-        return jobs;
-    }
+    private static final String GO_MOD = "bindings/go/runtime/go.mod";
 
     @Test
-    void aJobThatRunsWhatRunsGoInstallsTheGoTheRuntimeModuleNames() throws IOException {
+    void aJobThatRunsWhatRunsGoInstallsTheGoTheRuntimeModuleNames() {
         int held = 0;
         for (String workflow : List.of("build.yml", "release.yml")) {
-            for (Map.Entry<String, String> job : jobs(workflow).entrySet()) {
-                if (!RUNS_GO.matcher(job.getValue()).find()) {
+            for (Workflow.Job job : Workflow.named(workflow).jobs().values()) {
+                if (job.steps().stream().noneMatch(step -> RUNS_GO.matcher(step.run()).find())) {
                     continue;
                 }
                 held++;
-                assertThat(job.getValue()).as("the job %s of %s runs Go", job.getKey(), workflow)
-                        .contains("uses: actions/setup-go@").contains(GO_MOD);
+                assertThat(job.steps()).as("the job %s of %s runs Go", job.name(), workflow)
+                        .anyMatch(step -> step.uses().startsWith("actions/setup-go@")
+                                && GO_MOD.equals(step.with().get("go-version-file")));
             }
         }
         // The release runs Go only in the build it calls: the Go runtime's tag is published by hand.
@@ -68,11 +46,15 @@ class EveryJobThatRunsGoHasTheGoTheRuntimeModuleNamesTest {
     }
 
     @Test
-    void noWorkflowSaysWhichGoInAnyWordsOfItsOwn() throws IOException {
-        for (String workflow : List.of("build.yml", "release.yml")) {
-            assertThat(Files.readString(Repository.file(".github", "workflows", workflow)))
-                    .as(workflow).doesNotContain("go-version:");
-        }
+    void noWorkflowSaysWhichGoInAnyWordsOfItsOwn() {
+        List<String> saying = Workflow.everyOne().stream()
+                .flatMap(workflow -> workflow.steps().stream())
+                .filter(step -> step.uses().startsWith("actions/setup-go@"))
+                .filter(step -> step.with().containsKey("go-version")
+                        || !GO_MOD.equals(step.with().get("go-version-file")))
+                .map(Workflow.Step::where)
+                .toList();
+        assertThat(saying).as("setup-go told a Go other than the runtime module's").isEmpty();
     }
 
     @Test

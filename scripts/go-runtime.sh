@@ -8,7 +8,7 @@
 go_version_refusal() {
     local version="$1"
     local module="$2"
-    if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+    if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
         echo "the version '$version' of the runtime is not a semantic version"
         return
     fi

@@ -90,7 +90,7 @@ jobs:
       # reactor; a rerun for the tag finds this job's own.
       - uses: ./.github/actions/maven-repository-restore
         with:
-          cache: release
+          cache: publication
           fallback: build-ubuntu-latest
 
       - name: The version the tag names
@@ -129,7 +129,7 @@ jobs:
       - if: success() || failure()
         uses: ./.github/actions/maven-repository-save
         with:
-          cache: release
+          cache: publication
 
       # This job resolves Souther again, apart from the build it called. The two are the same Souther
       # only where souther.version names a release, which no repository can change, so a publication

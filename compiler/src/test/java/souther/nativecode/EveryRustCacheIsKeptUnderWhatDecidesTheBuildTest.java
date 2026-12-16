@@ -11,9 +11,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -36,55 +34,36 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class EveryRustCacheIsKeptUnderWhatDecidesTheBuildTest {
 
-    /** A step using rust-cache, and what it is written with up to the next step. */
-    private static final Pattern STEP = Pattern.compile(
-            "^([ ]*)- uses: Swatinem/rust-cache@\\S+(?:[ ]+#.*)?[ ]*\\n((?:\\1  .*\\n|[ ]*\\n)*)",
-            Pattern.MULTILINE);
-
     private static final Pattern WORKSPACE = Pattern.compile("^\\[workspace\\]\\s*$", Pattern.MULTILINE);
     private static final Pattern PACKAGE = Pattern.compile("^\\[package\\]\\s*$", Pattern.MULTILINE);
 
     @Test
     void everyRustCacheStepIsKeyedOnWhatRustCacheDoesNotRead() throws IOException {
         String key = key();
-        List<String> keyedOtherwise = new ArrayList<>();
-        int steps = 0;
-        try (Stream<Path> workflows = Files.list(Repository.file(".github", "workflows"))) {
-            for (Path workflow : workflows.filter(it -> it.toString().endsWith(".yml")).toList()) {
-                Matcher step = STEP.matcher(Files.readString(workflow));
-                while (step.find()) {
-                    steps++;
-                    if (!step.group(2).lines().map(String::strip).toList().contains(key)) {
-                        keyedOtherwise.add(workflow.getFileName() + ": " + step.group().strip());
-                    }
-                }
-            }
-        }
-        assertThat(steps).as("rust-cache steps found").isPositive();
-        assertThat(keyedOtherwise).as("rust-cache steps not keyed `%s`", key).isEmpty();
+        List<Workflow.Step> steps = rustCacheSteps();
+
+        assertThat(steps).as("rust-cache steps found").isNotEmpty();
+        assertThat(steps).as("rust-cache steps not keyed `%s`", key)
+                .allSatisfy(step -> assertThat(step.with().get("key")).as(step.where()).isEqualTo(key));
     }
 
     @Test
-    void everyRustCacheStepIsSavedByDevelopOnly() throws IOException {
-        List<String> savedOtherwise = new ArrayList<>();
-        int steps = 0;
-        try (Stream<Path> workflows = Files.list(Repository.file(".github", "workflows"))) {
-            for (Path workflow : workflows.filter(it -> it.toString().endsWith(".yml")).toList()) {
-                Matcher step = STEP.matcher(Files.readString(workflow));
-                while (step.find()) {
-                    steps++;
-                    if (!step.group(2).lines().map(String::strip).toList().contains(SAVED)) {
-                        savedOtherwise.add(workflow.getFileName() + ": " + step.group().strip());
-                    }
-                }
-            }
-        }
-        assertThat(steps).as("rust-cache steps found").isPositive();
-        assertThat(savedOtherwise).as("rust-cache steps not `%s`", SAVED).isEmpty();
+    void everyRustCacheStepIsSavedByDevelopOnly() {
+        List<Workflow.Step> steps = rustCacheSteps();
+
+        assertThat(steps).as("rust-cache steps found").isNotEmpty();
+        assertThat(steps).as("rust-cache steps not saved `%s`", SAVED)
+                .allSatisfy(step -> assertThat(step.with().get("save-if")).as(step.where()).isEqualTo(SAVED));
     }
 
-    private static final String SAVED =
-            "save-if: ${{ github.ref == 'refs/heads/develop' }}";
+    private static List<Workflow.Step> rustCacheSteps() {
+        return Workflow.everyOne().stream()
+                .flatMap(workflow -> workflow.steps().stream())
+                .filter(step -> step.uses().startsWith("Swatinem/rust-cache@"))
+                .toList();
+    }
+
+    private static final String SAVED = "${{ github.ref == 'refs/heads/develop' }}";
 
     /** The key every step is to carry: the virtual roots found, then Cargo's config files. */
     private static String key() throws IOException {
@@ -115,7 +94,7 @@ class EveryRustCacheIsKeptUnderWhatDecidesTheBuildTest {
         assertThat(hashed).as("virtual workspace roots found").isNotEmpty();
         hashed.add("'**/.cargo/config.toml'");
         hashed.add("'**/.cargo/config'");
-        return "key: ${{ hashFiles(" + String.join(", ", hashed) + ") }}";
+        return "${{ hashFiles(" + String.join(", ", hashed) + ") }}";
     }
 
     /** What is built or checked out beside the sources, where a manifest is not the repository's. */

@@ -170,7 +170,8 @@ listed_runtime_checked() {
     trap 'ended=$?; [ -z "${server:-}" ] || kill "$server" 2>/dev/null || true; printf "%s" "$ended" > "$work/listed.status"' EXIT
     port=""
     for _ in $(seq 200); do
-        port="$(sed -nE 's/.* port ([0-9]+) .*/\1/p' "$work/server.log" | head -1)"
+        port="$(sed -nE 's/.* port ([0-9]+) .*/\1/p' "$work/server.log")"
+        port="${port%%$'\n'*}"
         [ -z "$port" ] || break
         sleep 0.02
     done
