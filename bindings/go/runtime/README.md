@@ -280,6 +280,12 @@ width an exact answer needs (`RUN_NO_ROOM`), is `souther.ErrRunNoRoom`: the lang
 for it, so it is no `*souther.Abort`. The call is over and nothing else is: the runs open around it
 stay open, what was made in them is good until they end, and the next call is made as any other.
 
+A map handed to the library under two keys the model's equality holds one, as an argument, a field
+a value is built with or what an implementation answers, is `souther.ErrDuplicateKey`
+(`HOST_ADMISSION_DUPLICATE_KEY`). Nothing was run over it, and as with `ErrRunNoRoom` only the call
+is over. It is no `*souther.HostError` where an implementation answered it. Two keys a Go map had
+already made one before the map was turned into a slice are not seen.
+
 ## Holding an implementation to the rows of its behavior
 
 The rows of a behavior a host implements are what its implementation is held to, and

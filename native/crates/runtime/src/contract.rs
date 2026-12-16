@@ -1574,6 +1574,13 @@ fn functions() -> Vec<(&'static str, Shape)> {
             ),
         ),
         (
+            "souther_map_admitted",
+            shape_of(
+                souther_map_admitted
+                    as unsafe extern "C" fn(*const List, Hasher, Equality, *mut *const Map) -> Bool,
+            ),
+        ),
+        (
             "souther_map_equal",
             shape_of(
                 souther_map_equal

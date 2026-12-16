@@ -15,6 +15,7 @@ type statusTable struct {
 	protocolViolation Status
 	hostException     Status
 	runNoRoom         Status
+	duplicateKey      Status
 	noPlace           Status
 	named             map[string]Status
 	names             map[Status]string
@@ -62,6 +63,7 @@ func newStatuses(named map[string]Status) (statusTable, error) {
 		{"INJECTION_PROTOCOL_VIOLATION", &s.protocolViolation},
 		{"HOST_EXCEPTION", &s.hostException},
 		{"RUN_NO_ROOM", &s.runNoRoom},
+		{"HOST_ADMISSION_DUPLICATE_KEY", &s.duplicateKey},
 		{"REQUIRED_FORM_HAS_NO_PLACE", &s.noPlace},
 	} {
 		if *one.into, err = of(one.name); err != nil {
@@ -118,6 +120,11 @@ var (
 	// stay open, what was made in them is good until they end, and the next call is made as any
 	// other.
 	ErrRunNoRoom = errors.New("the library had no room to work out the answer at the width it needs")
+	// ErrDuplicateKey is a map handed to the library, or answered to it by a host implementation,
+	// under two keys the model's equality holds one, which no map of the model is. Nothing was run
+	// over the value: the call is over, it is no [*Abort] and no [*HostError], and the runs open
+	// around it stay open. Two keys a Go map had already made one are not seen.
+	ErrDuplicateKey = errors.New("a map handed over holds two keys the model holds equal")
 )
 
 // HostError is a call that a host implementation it called back answered a failure of its own
@@ -174,6 +181,8 @@ func (s statusTable) outcome(status Status, c *caught) error {
 		return ErrUnbound
 	case s.runNoRoom:
 		return ErrRunNoRoom
+	case s.duplicateKey:
+		return ErrDuplicateKey
 	}
 	name, ok := s.names[status]
 	if !ok {

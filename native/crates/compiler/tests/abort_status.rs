@@ -80,6 +80,7 @@ fn every_abort_answers_a_number_of_its_own() {
         souther_native_abi::HOST_STATUSES
             .iter()
             .chain(souther_native_abi::EXECUTION_STATUSES)
+            .chain(souther_native_abi::ADMISSION_STATUSES)
             .chain(souther_native_abi::EXAMPLE_STATUSES)
             .map(|(_, number)| *number),
     );

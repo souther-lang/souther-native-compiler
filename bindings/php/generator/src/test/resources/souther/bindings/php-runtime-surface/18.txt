@@ -35,6 +35,8 @@ Souther\Runtime\Decimal final extends - implements
 Souther\Runtime\Decimal::$scale int readonly
 Souther\Runtime\Decimal::$unscaled string readonly
 Souther\Runtime\Decimal::__construct(string $unscaled, int $scale): - 
+Souther\Runtime\DuplicateKey final extends RuntimeException implements Souther\Runtime\SoutherFailure,Stringable,Throwable
+Souther\Runtime\DuplicateKey::__construct(int $number): - 
 Souther\Runtime\Expired final extends LogicException implements Souther\Runtime\SoutherFailure,Stringable,Throwable
 Souther\Runtime\ForeignHandle final extends LogicException implements Souther\Runtime\SoutherFailure,Stringable,Throwable
 Souther\Runtime\FunctionSlot final extends - implements 

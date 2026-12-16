@@ -33,8 +33,16 @@ final class NativeLibrary
         'INJECTION_UNBOUND',
         'INJECTION_PROTOCOL_VIOLATION',
         'RUN_NO_ROOM',
+        'HOST_ADMISSION_DUPLICATE_KEY',
         'REQUIRED_FORM_HAS_NO_PLACE',
     ];
+
+    /**
+     * The least of the statuses the ABI keeps for what no Souther computation answers. Every
+     * language abort is numbered below it, so a status from here up that this runtime does not
+     * tell apart is no abort, whatever the binding calls it.
+     */
+    private const RESERVED_FROM = 0x7fff_fff0;
 
     /** @var array<int, self> by the address of the library's `souther_scope_open` */
     private static array $loaded = [];
@@ -451,14 +459,16 @@ final class NativeLibrary
      *
      * The binding was generated from the manifest the library was linked beside, which the surface
      * it is held to at loading says, and that manifest names every status the library answers:
-     * `ANSWERED`, every language abort, the host's statuses and `RUN_NO_ROOM`. Every named status
-     * not matched here is a language abort, a `SoutherAbort` naming it. `RUN_NO_ROOM` is not one:
-     * the library had no room to work the answer out, and the run it was answered in goes on
-     * ({@see RunNoRoom}).
+     * `ANSWERED`, every language abort, the host's statuses, `RUN_NO_ROOM` and
+     * `HOST_ADMISSION_DUPLICATE_KEY`. A named status below the range the ABI reserves and not
+     * matched here is a language abort, a `SoutherAbort` naming it. `RUN_NO_ROOM` is not one: the
+     * library had no room to work the answer out, and the run it was answered in goes on
+     * ({@see RunNoRoom}). Nor is `HOST_ADMISSION_DUPLICATE_KEY`: a map handed over was refused
+     * before anything ran over it ({@see DuplicateKey}).
      *
-     * @throws \LogicException where `$status` is one the binding does not name, which is the
-     *         library answering what its manifest does not say it answers, or is `ANSWERED`, which
-     *         is no failure
+     * @throws \LogicException where `$status` is one the binding does not name, or a reserved one
+     *         this runtime does not tell apart, which is the library answering what its manifest
+     *         does not say it answers, or is `ANSWERED`, which is no failure
      */
     public function failure(int $status, ?\Throwable $kept = null): \Throwable
     {
@@ -473,7 +483,11 @@ final class NativeLibrary
             'INJECTION_PROTOCOL_VIOLATION' => new InjectionProtocolViolation(
                 'an implementation answered something other than a value or an exception'),
             'RUN_NO_ROOM' => new RunNoRoom($status),
-            default => new SoutherAbort($name, $status),
+            'HOST_ADMISSION_DUPLICATE_KEY' => new DuplicateKey($status),
+            default => $status >= self::RESERVED_FROM
+                ? throw new \LogicException(
+                    "the library answered a reserved status {$status} this runtime does not tell apart")
+                : new SoutherAbort($name, $status),
         };
     }
 }

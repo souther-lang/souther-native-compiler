@@ -15,6 +15,7 @@ const (
 	answered       Status = 0
 	divisionByZero Status = 4
 	runNoRoom      Status = 0x7ffffffb
+	duplicateKey   Status = 0x7ffffffa
 )
 
 func statuses(t *testing.T) statusTable {
@@ -26,6 +27,7 @@ func statuses(t *testing.T) statusTable {
 		"INJECTION_PROTOCOL_VIOLATION": 0x7ffffffe,
 		"HOST_EXCEPTION":               hostException,
 		"RUN_NO_ROOM":                  runNoRoom,
+		"HOST_ADMISSION_DUPLICATE_KEY": duplicateKey,
 		"REQUIRED_FORM_HAS_NO_PLACE":   5,
 	})
 	if err != nil {
@@ -372,6 +374,29 @@ func TestACallWithNoRoomIsNoAbortAndTheNextCallAnswers(t *testing.T) {
 		var abort *Abort
 		if err := Call(r, func() Status { return runNoRoom }); !errors.Is(err, ErrRunNoRoom) || errors.As(err, &abort) {
 			t.Errorf("no room: %v", err)
+		}
+		if err := Call(r, func() Status { return answered }); err != nil {
+			t.Errorf("the next call: %v", err)
+		}
+		if _, err := made.In(r); err != nil {
+			t.Errorf("a value made before: %v", err)
+		}
+		return nil
+	})
+}
+
+// A map refused for two keys the model holds equal is the call refusing what it was handed: no
+// Abort, no failure of a host's, and the run goes on.
+func TestADuplicateKeyIsNoAbortAndTheNextCallAnswers(t *testing.T) {
+	lib, a := libraryOf[tagA](t, 1)
+	_ = lib.Run(func(r *Run[tagA]) error {
+		made := NewRef(r, a.make())
+		var abort *Abort
+		var host *HostError
+		err := Call(r, func() Status { return duplicateKey })
+		if !errors.Is(err, ErrDuplicateKey) || errors.As(err, &abort) || errors.As(err, &host) ||
+			errors.Is(err, ErrProtocolViolation) {
+			t.Errorf("a duplicate key: %v", err)
 		}
 		if err := Call(r, func() Status { return answered }); err != nil {
 			t.Errorf("the next call: %v", err)

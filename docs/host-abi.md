@@ -102,8 +102,19 @@ of the range, `0x7ffffff0` to `0x7fffffff`, is reserved for what is not a reason
 computation ends: a host's implementation that threw (`HOST_EXCEPTION`), a capability with nothing
 bound (`INJECTION_UNBOUND`), an implementation that answered what it may not
 (`INJECTION_PROTOCOL_VIOLATION`), a run with no room for the working width an exact answer is
-worked out at (`RUN_NO_ROOM`), and a row's stand-in with nothing stated (`FAKE_NO_OUTPUT`). No
+worked out at (`RUN_NO_ROOM`), a map handed over under two keys the model holds equal
+(`HOST_ADMISSION_DUPLICATE_KEY`), and a row's stand-in with nothing stated (`FAKE_NO_OUTPUT`). No
 language abort is numbered there.
+
+A map crosses as the list of its pairs. Where a host hands one over, as an argument or as what its
+implementation of a behavior answers, and two of its keys are equal by the key type's equality, the
+call answers `HOST_ADMISSION_DUPLICATE_KEY` before anything runs over the value: no body, no
+constructor's clauses, no invariant. The two values under those keys are two things the host said,
+and no map of the model holds both. A refusal of what an implementation answered is this status too,
+and not `HOST_EXCEPTION` or `INJECTION_PROTOCOL_VIOLATION`. As for `RUN_NO_ROOM`, only that call is
+over. Two keys the host's own map had already made one before handing it over are not seen: the
+library is handed one pair. A set has no such case, since its members carry nothing else, and two
+equal members are one.
 
 `RUN_NO_ROOM` is the run's own limit and not a reason the language gives: the answer exists, and
 the library had no room to work it out. Ordering two `Rational`s that close, at exponents that far

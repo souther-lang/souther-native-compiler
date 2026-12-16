@@ -98,7 +98,11 @@ abstract class Binding
         18 => 'a type\'s decoder hands the library its PHP value as raoh-php\'s InputModel reads '
             . 'it, through the library\'s reading of a host\'s value, which says what is wrong with '
             . 'it; a library of the generation that takes that form, and answers an issue\'s place '
-            . 'step by step (Session::decoder, NativeLibrary::ABI_GENERATION)',
+            . 'step by step; a map handed over under two keys the model holds equal is refused with '
+            . 'HOST_ADMISSION_DUPLICATE_KEY, thrown as DuplicateKey, a SoutherFailure and not a '
+            . 'SoutherAbort, and a reserved status the runtime does not tell apart is a LogicException '
+            . 'and no SoutherAbort (Session::decoder, NativeLibrary::ABI_GENERATION, '
+            . 'NativeLibrary::failure, DuplicateKey)',
     ];
 
     /**

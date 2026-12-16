@@ -78,6 +78,10 @@ fn constants() -> Vec<(&'static str, i128)> {
         ("HOST_EXCEPTION", HOST_EXCEPTION.into()),
         ("FAKE_NO_OUTPUT", FAKE_NO_OUTPUT.into()),
         ("RUN_NO_ROOM", RUN_NO_ROOM.into()),
+        (
+            "HOST_ADMISSION_DUPLICATE_KEY",
+            HOST_ADMISSION_DUPLICATE_KEY.into(),
+        ),
         ("SETTLED_WROTE", SETTLED_WROTE.into()),
         ("SETTLED_NO_PLACE", SETTLED_NO_PLACE.into()),
         ("SETTLED_NO_ROOM", SETTLED_NO_ROOM.into()),
@@ -118,6 +122,7 @@ fn surface() -> BTreeSet<String> {
     for (name, status) in HOST_STATUSES
         .iter()
         .chain(EXECUTION_STATUSES)
+        .chain(ADMISSION_STATUSES)
         .chain(EXAMPLE_STATUSES)
     {
         lines.insert(format!("status {name} = {status}"));

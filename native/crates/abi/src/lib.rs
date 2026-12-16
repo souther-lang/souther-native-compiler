@@ -314,7 +314,10 @@ pub const GENERATIONS: &[(u32, &str)] = &[
          text and decided `required` and `type_mismatch` themselves; bytes that are not the form \
          come to `DECODED_UNREADABLE`; and an issue's place is answered step by step, each a key \
          or an index (`souther_issue_steps`, `_step_key`, `_step_index`), where it was only the \
-         JSON Pointer a host read back and could not tell `/0` of a key from `/0` of an index \
+         JSON Pointer a host read back and could not tell `/0` of a key from `/0` of an index; \
+         and a map a host hands over under two keys the model holds equal is refused with \
+         `HOST_ADMISSION_DUPLICATE_KEY` (`souther_map_admitted`) before the call begins, where it \
+         was taken as `Map.fromList` takes a list and the later value won \
          (souther-lang/souther#3406)",
     ),
 ];
@@ -1795,6 +1798,10 @@ pub const MAP_TO_LIST: &str = "souther_map_to_list";
 /// The map of a list of pairs, a later pair's value winning where two keys are equal, under the
 /// earlier pair's key.
 pub const MAP_FROM_LIST: &str = "souther_map_from_list";
+/// The map of a list of pairs a host handed over, written through room, answering whether it was:
+/// where two keys are equal it writes nothing and answers false, which the call it was handed to
+/// answers as [`HOST_ADMISSION_DUPLICATE_KEY`].
+pub const MAP_ADMITTED: &str = "souther_map_admitted";
 /// Whether two maps hold equal values under the same keys.
 pub const MAP_EQUAL: &str = "souther_map_equal";
 /// A map's hash, from its keys' kept hashes and its values' hashes under the function handed over.
@@ -4638,6 +4645,11 @@ pub const GENERATED_RUNTIME: &[GeneratedCall] = {
             answers: Some(Map),
         },
         GeneratedCall {
+            name: MAP_ADMITTED,
+            takes: &[Given(Host(List)), Given(Hasher), Given(Equality), Room(Map)],
+            answers: Some(Host(Bool)),
+        },
+        GeneratedCall {
             name: MAP_EQUAL,
             takes: &[Given(Map), Given(Map), Given(Equality), Given(Equality)],
             answers: Some(Host(Bool)),
@@ -4796,6 +4808,28 @@ pub const RUN_NO_ROOM: Status = 0x7fff_fffb;
 /// them as it names those.
 pub const EXECUTION_STATUSES: &[(&str, Status)] = &[("RUN_NO_ROOM", RUN_NO_ROOM)];
 
+/// A value a host handed over holds a map under two keys the map's key type holds equal, which no
+/// map is: the host's own map kept them apart, and the model's equality does not.
+///
+/// Answered where the value is taken in, before the call it was handed to begins: the behavior's
+/// body, a constructor's clauses and a type's invariants are never run over it. A value a host's
+/// implementation of a behavior answers is taken in the same way, and the call that asked it
+/// answers this, as it answers what the model would have, and not [`HOST_EXCEPTION`] or
+/// [`INJECTION_PROTOCOL_VIOLATION`]: the implementation answered, and what it answered is refused.
+/// Two keys a host's map had already made one before handing it over are no longer two, and
+/// nothing here can say they were.
+///
+/// Not a language abort: no computation of the model came to it. Not one an implementation may
+/// answer either ([`IMPLEMENTATION_ANSWERS`]). The values and scopes open around the call are as
+/// they were, as for every status a call answers without a value ([`SCOPE_CONTRACT`]).
+pub const HOST_ADMISSION_DUPLICATE_KEY: Status = 0x7fff_fffa;
+
+/// The statuses a call answers where a value a host handed over is not one the model holds, by the
+/// names a host is told them under. Reserved beside [`HOST_STATUSES`], and a header names them as
+/// it names those.
+pub const ADMISSION_STATUSES: &[(&str, Status)] =
+    &[("HOST_ADMISSION_DUPLICATE_KEY", HOST_ADMISSION_DUPLICATE_KEY)];
+
 /// What a function working out an exact answer answers where it wrote it ([`Word::Settled`]). One,
 /// as a truth that it wrote is.
 pub const SETTLED_WROTE: u8 = 1;
@@ -4866,8 +4900,8 @@ mod tests {
     }
 
     use super::{
-        ABI_GENERATION, EXAMPLE_STATUSES, EXECUTION_STATUSES, FAKE_NO_OUTPUT, FIRST_FIELD,
-        HOST_STATUSES, HostFunctionOperation, HostLeaf, HostListOperation, HostShape,
+        ABI_GENERATION, ADMISSION_STATUSES, EXAMPLE_STATUSES, EXECUTION_STATUSES, FAKE_NO_OUTPUT,
+        FIRST_FIELD, HOST_STATUSES, HostFunctionOperation, HostLeaf, HostListOperation, HostShape,
         IMPLEMENTATION_ANSWERS, INJECTION_PROTOCOL_VIOLATION, INJECTION_UNBOUND, SLOT, TOKEN,
         WHICH, behavior_symbol, boundary_symbol, checked_constructor_symbol, constructor_symbol,
         example_symbol, field_at, held_symbol, home_symbol, host_behavior_answer_case_symbol,
@@ -5523,6 +5557,7 @@ mod tests {
         for (name, number) in HOST_STATUSES
             .iter()
             .chain(EXECUTION_STATUSES)
+            .chain(ADMISSION_STATUSES)
             .chain(EXAMPLE_STATUSES)
         {
             assert!(!seen.contains(number), "{name} answers {number} twice");
@@ -5536,6 +5571,7 @@ mod tests {
         assert!(!IMPLEMENTATION_ANSWERS.contains(&INJECTION_PROTOCOL_VIOLATION));
         assert!(!IMPLEMENTATION_ANSWERS.contains(&FAKE_NO_OUTPUT));
         assert!(!IMPLEMENTATION_ANSWERS.contains(&super::RUN_NO_ROOM));
+        assert!(!IMPLEMENTATION_ANSWERS.contains(&super::HOST_ADMISSION_DUPLICATE_KEY));
     }
 
     /// Written is the byte a truth that it wrote is, and no place the byte false is, so a function

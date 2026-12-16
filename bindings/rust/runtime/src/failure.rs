@@ -18,15 +18,22 @@ pub struct Statuses {
     protocol_violation: Status,
     host_exception: Status,
     run_no_room: Status,
+    duplicate_key: Status,
     no_place: Status,
     named: &'static [(&'static str, Status)],
 }
+
+/// The least of the statuses the ABI keeps for what no Souther computation answers. Every number a
+/// language abort is given is below it, so a status from here up that this crate does not know is
+/// no abort, whatever the manifest calls it.
+const RESERVED_FROM: Status = 0x7fff_fff0;
 
 impl Statuses {
     /// The statuses `named` names, as a manifest says them.
     ///
     /// A manifest of this ABI generation names every status the library can answer: `ANSWERED`,
-    /// every abort the language gives a reason for, the host statuses and `RUN_NO_ROOM`. The ones
+    /// every abort the language gives a reason for, the host statuses, `RUN_NO_ROOM` and
+    /// `HOST_ADMISSION_DUPLICATE_KEY`. The ones
     /// a host tells apart, and `REQUIRED_FORM_HAS_NO_PLACE`, which this crate answers itself where
     /// text it hands over has no place as a `String`, are asked for here, so a table that lacks
     /// one is refused where the library is loaded and never met in a call.
@@ -48,6 +55,7 @@ impl Statuses {
             protocol_violation: of("INJECTION_PROTOCOL_VIOLATION")?,
             host_exception: of("HOST_EXCEPTION")?,
             run_no_room: of("RUN_NO_ROOM")?,
+            duplicate_key: of("HOST_ADMISSION_DUPLICATE_KEY")?,
             no_place: of("REQUIRED_FORM_HAS_NO_PLACE")?,
             named,
         })
@@ -92,10 +100,12 @@ impl Statuses {
     ///
     /// # Panics
     ///
-    /// Where `status` is one the manifest does not name. The manifest names every status the
-    /// library can answer, and the surface it was linked beside is the one the binding was
-    /// generated from, so a status it does not name is the library answering what it says it
-    /// never does, and not a reason a computation ended.
+    /// Where `status` is one the manifest does not name, or one of the statuses the ABI keeps for
+    /// what no computation answers that this crate does not know. The manifest names every status
+    /// the library can answer, and the surface it was linked beside is the one the binding was
+    /// generated from, so either is the library answering what it says it never does, and not a
+    /// reason a computation ended: a status is an [`Abort`] only where it is a language abort's
+    /// number, and never by being none of the others.
     pub(crate) fn answered(&self, status: Status, caught: Option<Caught>) -> Result<(), Failure> {
         if let Some(caught) = caught {
             return Err(match caught.raised().downcast::<CallbackFailure>() {
@@ -112,6 +122,10 @@ impl Statuses {
             it if it == self.protocol_violation => Err(Failure::ProtocolViolation),
             it if it == self.unbound => Err(Failure::Unbound),
             it if it == self.run_no_room => Err(Failure::RunNoRoom),
+            it if it == self.duplicate_key => Err(Failure::DuplicateKey),
+            it if it >= RESERVED_FROM => {
+                panic!("the library answered a reserved status {it} this crate does not know")
+            }
             it => {
                 let name = self
                     .named
@@ -158,6 +172,11 @@ pub enum Failure {
     /// no room to work it out. Only the call that answered it is over: the scopes open around it
     /// stay open, what was made in them stays good, and the next call is made as any other.
     RunNoRoom,
+    /// A map handed to the library, or answered to it by a host implementation, holds two keys
+    /// the model's equality holds one, which no map of the model is. Nothing was run over the
+    /// value, and only the call is over, as for [`Failure::RunNoRoom`]. Two keys a host's map had
+    /// already made one are not seen.
+    DuplicateKey,
 }
 
 impl fmt::Display for Failure {
@@ -177,6 +196,9 @@ impl fmt::Display for Failure {
             Failure::RunNoRoom => f.write_str(
                 "the run had no room for the working width an exact answer is worked out at",
             ),
+            Failure::DuplicateKey => {
+                f.write_str("a map handed over holds two keys the model holds equal")
+            }
         }
     }
 }
@@ -292,6 +314,7 @@ mod tests {
         ("INJECTION_PROTOCOL_VIOLATION", 2),
         ("HOST_EXCEPTION", 3),
         ("RUN_NO_ROOM", 4),
+        ("HOST_ADMISSION_DUPLICATE_KEY", 0x7fff_fffa),
         ("REQUIRED_FORM_HAS_NO_PLACE", 7),
     ];
 
@@ -416,9 +439,44 @@ mod tests {
     #[test]
     fn a_table_without_no_place_is_refused() {
         assert_eq!(
-            Statuses::new(&BASE[..5]).err(),
+            Statuses::new(&BASE[..6]).err(),
             Some(UnnamedStatus("REQUIRED_FORM_HAS_NO_PLACE"))
         );
+    }
+
+    /// A map refused for two keys the model holds equal answers `Failure::DuplicateKey`, by the
+    /// manifest's own number: no `Abort`, which it is not, and not the host's failure or a broken
+    /// protocol. A table that does not name it is refused where it is read.
+    #[test]
+    fn a_duplicate_key_is_the_manifests_own_status_and_is_not_an_abort() {
+        let statuses = Statuses::new(BASE).unwrap();
+        assert!(matches!(
+            statuses.answered(0x7fff_fffa, None),
+            Err(Failure::DuplicateKey)
+        ));
+        assert_eq!(
+            Statuses::new(&BASE[..5]).err(),
+            Some(UnnamedStatus("HOST_ADMISSION_DUPLICATE_KEY"))
+        );
+    }
+
+    /// A status the ABI keeps for what no computation answers is never taken for an `Abort`, even
+    /// where the manifest names it: a reserved status this crate does not know panics.
+    #[test]
+    fn a_reserved_status_this_crate_does_not_know_is_no_abort() {
+        const NAMING: &[(&str, Status)] = &[
+            ("ANSWERED", 0),
+            ("INJECTION_UNBOUND", 1),
+            ("INJECTION_PROTOCOL_VIOLATION", 2),
+            ("HOST_EXCEPTION", 3),
+            ("RUN_NO_ROOM", 4),
+            ("HOST_ADMISSION_DUPLICATE_KEY", 0x7fff_fffa),
+            ("REQUIRED_FORM_HAS_NO_PLACE", 7),
+            ("SOMETHING_LATER", 0x7fff_fff9),
+        ];
+        let statuses = Statuses::new(NAMING).unwrap();
+        let answered = std::panic::catch_unwind(|| statuses.answered(0x7fff_fff9, None));
+        assert!(answered.is_err(), "answered {answered:?}");
     }
 
     /// A status the manifest does not name is the library breaking its manifest, and `answered`

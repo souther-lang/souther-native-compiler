@@ -45,6 +45,7 @@ const HELD = 0
 const HOSTED_FUNCTION_HOSTED = 8
 const HOSTED_IMPLEMENTATION = 0
 const HOSTED_USERDATA = 8
+const HOST_ADMISSION_DUPLICATE_KEY = 2147483642
 const HOST_EXCEPTION = 2147483647
 const HOST_VALUE_ARRAY = 7
 const HOST_VALUE_DEEPER = 11
@@ -163,6 +164,7 @@ generated souther_instant_compare [Given(Host(Instant)), Given(Host(Instant))] -
 generated souther_instant_hash [Given(Host(Instant))] -> Some(Hash)
 generated souther_instant_literal [Given(Host(Int)), Given(Host(Int))] -> Some(Host(Instant))
 generated souther_list_duplicates [Given(Host(List)), Given(Hasher), Given(Equality)] -> Some(Host(List))
+generated souther_map_admitted [Given(Host(List)), Given(Hasher), Given(Equality), Room(Map)] -> Some(Host(Bool))
 generated souther_map_contains_key [Given(Map), Given(Host(Int)), Given(Hasher), Given(Equality)] -> Some(Host(Bool))
 generated souther_map_empty [] -> Some(Map)
 generated souther_map_equal [Given(Map), Given(Map), Given(Equality), Given(Equality)] -> Some(Host(Bool))
@@ -361,6 +363,7 @@ scope room: a run with no room for the working width an exact answer is worked o
 scope token: never answered twice, on any thread
 scope value-life: until the scope it was made in closes, on the thread that made it
 status FAKE_NO_OUTPUT = 2147483644
+status HOST_ADMISSION_DUPLICATE_KEY = 2147483642
 status HOST_EXCEPTION = 2147483647
 status INJECTION_PROTOCOL_VIOLATION = 2147483646
 status INJECTION_UNBOUND = 2147483645

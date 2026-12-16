@@ -267,7 +267,11 @@ name is the library breaking that contract and not an abort: the runtime throws 
 for it, as it does for an outcome of a reading the binding does not name. A call the library had no room to answer, where the
 working width an exact answer is worked out at is past what it keeps one in, throws `RunNoRoom`
 instead: that is the library's limit and not an abort the language gives a reason for, and the run
-the call was made in goes on, its values good and its next call made as any other. What the
+the call was made in goes on, its values good and its next call made as any other. A map handed
+over under two keys the model's equality holds one, as an argument, a field a value is built with or
+what an implementation returns, throws `DuplicateKey` (`HOST_ADMISSION_DUPLICATE_KEY`) in the same
+way: nothing was run over it, and it is not the implementation's own exception where an
+implementation returned it. Two keys a PHP array had already made one are not seen. What the
 runtime throws about runs, handles and the library's statuses implements
 `Souther\Runtime\SoutherFailure`; a host's own exception coming back out of a call does not, and
 neither do the refusals of a value PHP made (`\InvalidArgumentException`, `TypeError`) or of a

@@ -69,6 +69,11 @@ var (
 	// stay open, what was made in them is good until they end, and the next call is made as any
 	// other.
 	ErrRunNoRoom = errors.New("the library had no room to work out the answer at the width it needs")
+	// ErrDuplicateKey is a map handed to the library, or answered to it by a host implementation,
+	// under two keys the model's equality holds one, which no map of the model is. Nothing was run
+	// over the value: the call is over, it is no [*Abort] and no [*HostError], and the runs open
+	// around it stay open. Two keys a Go map had already made one are not seen.
+	ErrDuplicateKey = errors.New("a map handed over holds two keys the model holds equal")
 )
 var (
 	// ErrExpired is a value used after the run it was made in ended.
