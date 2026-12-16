@@ -116,22 +116,24 @@ mkdir "$scratch/released"
 released_publication_record "$version" "$scratch/released"
 require_accepted_publication "$staging" "$version" "$scratch/released/publication-checksums.sha256"
 
-# The checksum <algorithm> of <file>, in hex. openssl for MD5, which macOS and Linux both have, where
-# `md5` is macOS's alone.
-digest() {
-    local sum
-    case "$1" in
-        md5) sum="$(openssl dgst -md5 -r "$2")" || return 1 ;;
-        sha1 | sha256 | sha512) sum="$(shasum -a "${1#sha}" "$2")" || return 1 ;;
+# The checksum <algorithm> of each <file>, in hex, one line each as `<hex> <file>`, where openssl
+# marks the file with a `*`: one tool asked once for all of them. openssl for MD5, which macOS and
+# Linux both have, where `md5` is macOS's alone.
+digests() {
+    local algorithm="$1"
+    shift
+    case "$algorithm" in
+        md5) openssl dgst -md5 -r "$@" || return 1 ;;
+        sha1 | sha256 | sha512) shasum -a "${algorithm#sha}" "$@" || return 1 ;;
         *) return 1 ;;
     esac
-    printf '%s' "${sum%% *}"
 }
 
-for file in $published; do
-    for algorithm in md5 sha1 sha256 sha512; do
+for algorithm in md5 sha1 sha256 sha512; do
+    sums="$(cd "$staging" && digests "$algorithm" $published)"
+    while read -r actual file; do
+        file="${file#\*}"
         sum="$staging/$file.$algorithm"
-        actual="$(digest "$algorithm" "$staging/$file")"
         if [ -f "$sum" ]; then
             recorded="$(tr -d '[:space:]' < "$sum")"
             if [ "$recorded" != "$actual" ]; then
@@ -141,7 +143,7 @@ for file in $published; do
         else
             printf '%s' "$actual" > "$sum"
         fi
-    done
+    done <<< "$sums"
 done
 
 # gpg's own default key unless SOUTHER_GPG_KEY names one.
