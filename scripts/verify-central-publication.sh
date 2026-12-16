@@ -62,7 +62,7 @@ refused() {
     shift 2
     if said="$("$@" 2>&1)"; then
         fail "$name: accepted"
-    elif ! printf '%s' "$said" | grep -qF -- "$says"; then
+    elif [[ "$said" != *"$says"* ]]; then
         fail "$name: refused without saying \`$says\`: $said"
     fi
 }
@@ -112,7 +112,7 @@ printf 'nested\n' > "$repository/$group/souther-native-compiler/$version/nested/
 ln -s "souther-native-compiler-$version.jar" "$repository/$compiler-link.jar"
 said="$(publication_files "$repository" "$version" 2>&1)" && fail "a directory and a link under a version directory: accepted"
 for stray in "$group/souther-native-compiler/$version/nested" "$compiler-link.jar"; do
-    if ! printf '%s' "$said" | grep -qF -- "$stray"; then
+    if [[ "$said" != *"$stray"* ]]; then
         fail "a directory and a link under a version directory: $stray not named: $said"
     fi
 done
@@ -180,7 +180,8 @@ else
     if [ "$bundled" != "$recorded" ]; then
         fail "what the bundle holds is not what the record holds: $bundled"
     fi
-    if unzip -p "$scratch/out/souther-native-$version.zip" "$compiler.jar.asc" | grep -q stale; then
+    signature="$(unzip -p "$scratch/out/souther-native-$version.zip" "$compiler.jar.asc")"
+    if [[ "$signature" == *stale* ]]; then
         fail "a signature that came with the download is in the bundle"
     fi
     written="$(unzip -p "$scratch/out/souther-native-$version.zip" "$compiler.pom.md5")"
