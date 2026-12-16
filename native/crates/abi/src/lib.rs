@@ -2092,13 +2092,15 @@ pub const HOST_VALUE_FORM: &[(&str, &str)] = &[
     (
         "written",
         "a tag byte, then what the kind holds; every length, count and float's bits as eight \
-         bytes, little-endian; text as UTF-8",
+         bytes, little-endian; text as UTF-8; a float's bits are followed by the decimal its \
+         host's Raoh reads it as, a JSON number, empty where the float is no number",
     ),
     (
         "deepest",
-        "containers nest at most HOST_VALUE_DEEPEST deep; a value deeper, one that holds itself \
-         included, is written HOST_VALUE_DEEPER where it goes on, and the reading comes to no \
-         document at byte nought, as text that nests deeper does",
+        "containers, the tags of HOST_VALUE_CONTAINERS, an empty one included, nest at most \
+         HOST_VALUE_DEEPEST deep; a container deeper, in a value that holds itself too, is \
+         written HOST_VALUE_DEEPER in its place, and the reading comes to no document at byte \
+         nought, as text that nests deeper does",
     ),
     (
         "unreadable",
@@ -2120,7 +2122,10 @@ pub const HOST_VALUE_STRING: u8 = 4;
 /// its decimal, which every reading reads as it reads the lexeme.
 pub const HOST_VALUE_NUMBER: u8 = 5;
 /// A number handed over as a binary float, which a reading reads as the float it is and not as a
-/// lexeme: the bits of the float64. A float32 is handed as the float64 it is exactly.
+/// lexeme: the bits of the float64, then the length and ASCII of the JSON number the host's Raoh
+/// reads it as a decimal, which is empty for an infinity or NaN and only for one. A float32 is
+/// handed as the float64 it is exactly. The decimal is the host Raoh's own reading, carried so that
+/// a reading of a `Decimal` takes it and never works it out again from the bits.
 pub const HOST_VALUE_FLOAT: u8 = 6;
 /// An array: how many elements, and each.
 pub const HOST_VALUE_ARRAY: u8 = 7;
@@ -2135,6 +2140,15 @@ pub const HOST_VALUE_UNSUPPORTED: u8 = 10;
 pub const HOST_VALUE_DEEPER: u8 = 11;
 /// How many containers the host value form nests at most, as many as text may.
 pub const HOST_VALUE_DEEPEST: u32 = 200;
+/// The tags that open a container, which [`HOST_VALUE_DEEPEST`] counts: each holds places of its
+/// own, or would as text, where an empty `[]` or `{}` opens a level as a full one does. A writer
+/// asks this of the tag it is about to write, and the reading of the tag it read, so the two count
+/// the same levels.
+pub const HOST_VALUE_CONTAINERS: &[u8] = &[
+    HOST_VALUE_ARRAY,
+    HOST_VALUE_OBJECT,
+    HOST_VALUE_EMPTY_ARRAY_OR_OBJECT,
+];
 /// `() -> reading`: a reading of no document, for a host's construction of a value
 /// ([`host_constructor_symbol`]), which reads nothing and records what a clause that did not hold
 /// says at the value's own place, the way a reader of the type records it. Ended and abandoned as

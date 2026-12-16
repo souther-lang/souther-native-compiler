@@ -149,6 +149,7 @@ fn surface() -> BTreeSet<String> {
     for (name, promise) in HOST_VALUE_FORM {
         lines.insert(format!("host value {name}: {promise}"));
     }
+    lines.insert(format!("host value containers {HOST_VALUE_CONTAINERS:?}"));
     for (name, promise) in SCOPE_CONTRACT {
         lines.insert(format!("scope {name}: {promise}"));
     }

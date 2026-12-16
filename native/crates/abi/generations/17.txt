@@ -332,10 +332,11 @@ host RuntimeFunction { name: "souther_string_length", takes: [Given(String)], an
 host RuntimeFunction { name: "souther_string_of_utf8", takes: [Given(Bytes), Given(Count), Room(String)], answers: Some(Bool) }
 host RuntimeFunction { name: "souther_time_of_parts", takes: [Given(Int), Given(Int), Given(Int), Room(Time)], answers: Some(Bool) }
 host RuntimeFunction { name: "souther_time_parts", takes: [Given(Time), Room(Int), Room(Int), Room(Int)], answers: None }
-host value deepest: containers nest at most HOST_VALUE_DEEPEST deep; a value deeper, one that holds itself included, is written HOST_VALUE_DEEPER where it goes on, and the reading comes to no document at byte nought, as text that nests deeper does
+host value containers [7, 8, 9]
+host value deepest: containers, the tags of HOST_VALUE_CONTAINERS, an empty one included, nest at most HOST_VALUE_DEEPEST deep; a container deeper, in a value that holds itself too, is written HOST_VALUE_DEEPER in its place, and the reading comes to no document at byte nought, as text that nests deeper does
 host value observed: a place is the kind the host's Raoh observed it as, and nothing the host decided from it
 host value unreadable: bytes that are not the form, or that hold what a Raoh never observes, come to DECODED_UNREADABLE
-host value written: a tag byte, then what the kind holds; every length, count and float's bits as eight bytes, little-endian; text as UTF-8
+host value written: a tag byte, then what the kind holds; every length, count and float's bits as eight bytes, little-endian; text as UTF-8; a float's bits are followed by the decimal its host's Raoh reads it as, a JSON number, empty where the float is no number
 input bool: a byte without a sign, true where it is not nought
 input bytes: read for as many as the count says where the count is above nought; a count below nought, and one above nought where the address is null, is a datum refused, and what the bytes say is a datum
 input datum: answered whatever it is; one a function does not take is refused by what it answers, and ends nothing

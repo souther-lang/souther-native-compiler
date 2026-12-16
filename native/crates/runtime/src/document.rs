@@ -20,9 +20,10 @@
 
 use souther_json_syntax::{Event, Malformed, read};
 use souther_native_abi::{
-    HOST_VALUE_ARRAY, HOST_VALUE_DEEPER, HOST_VALUE_DEEPEST, HOST_VALUE_EMPTY_ARRAY_OR_OBJECT,
-    HOST_VALUE_FALSE, HOST_VALUE_FLOAT, HOST_VALUE_MISSING, HOST_VALUE_NULL, HOST_VALUE_NUMBER,
-    HOST_VALUE_OBJECT, HOST_VALUE_STRING, HOST_VALUE_TRUE, HOST_VALUE_UNSUPPORTED,
+    HOST_VALUE_ARRAY, HOST_VALUE_CONTAINERS, HOST_VALUE_DEEPER, HOST_VALUE_DEEPEST,
+    HOST_VALUE_EMPTY_ARRAY_OR_OBJECT, HOST_VALUE_FALSE, HOST_VALUE_FLOAT, HOST_VALUE_MISSING,
+    HOST_VALUE_NULL, HOST_VALUE_NUMBER, HOST_VALUE_OBJECT, HOST_VALUE_STRING, HOST_VALUE_TRUE,
+    HOST_VALUE_UNSUPPORTED,
 };
 
 // A host value nests as deep as text may, and no deeper.
@@ -39,9 +40,10 @@ pub(crate) enum Node {
     Bool(bool),
     /// The lexeme of a JSON number.
     Number(Box<[u8]>),
-    /// A number a host handed as a binary float, read as the float it is. Only a host value holds
-    /// one.
-    Float(f64),
+    /// A number a host handed as a binary float, read as the float it is, and the lexeme of the
+    /// decimal the host's Raoh reads it as, which is empty for an infinity or NaN and only for one.
+    /// Only a host value holds one.
+    Float(f64, Box<[u8]>),
     String(Box<[u8]>),
     Array(Vec<Node>),
     /// Each member's key, and what it holds. A key is text the document wrote, which is a place of
@@ -88,7 +90,7 @@ impl Node {
             Node::Missing => "missing",
             Node::Null => "null",
             Node::Bool(_) => "boolean",
-            Node::Number(_) | Node::Float(_) => "number",
+            Node::Number(_) | Node::Float(..) => "number",
             Node::String(_) => "string",
             Node::Array(_) | Node::EmptyArrayOrObject => "array",
             Node::Object(_) => "object",
@@ -310,11 +312,7 @@ pub(crate) fn observed(bytes: &[u8]) -> Result<Node, Unobserved> {
             _ => None,
         };
         let tag = form.byte()?;
-        let container = matches!(
-            tag,
-            HOST_VALUE_ARRAY | HOST_VALUE_OBJECT | HOST_VALUE_EMPTY_ARRAY_OR_OBJECT
-        );
-        if container && open.len() == HOST_VALUE_DEEPEST as usize {
+        if HOST_VALUE_CONTAINERS.contains(&tag) && open.len() == HOST_VALUE_DEEPEST as usize {
             return Err(Unobserved::Unreadable);
         }
         let mut whole = match tag {
@@ -330,7 +328,19 @@ pub(crate) fn observed(bytes: &[u8]) -> Result<Node, Unobserved> {
                 }
                 Node::Number(lexeme.into())
             }
-            HOST_VALUE_FLOAT => Node::Float(f64::from_bits(form.eight()?)),
+            HOST_VALUE_FLOAT => {
+                let float = f64::from_bits(form.eight()?);
+                let decimal = form.sized()?;
+                let read_as_one = if float.is_finite() {
+                    is_number(decimal)
+                } else {
+                    decimal.is_empty()
+                };
+                if !read_as_one {
+                    return Err(Unobserved::Unreadable);
+                }
+                Node::Float(float, decimal.into())
+            }
             HOST_VALUE_EMPTY_ARRAY_OR_OBJECT => Node::EmptyArrayOrObject,
             HOST_VALUE_UNSUPPORTED => Node::Unsupported(form.text()?.into()),
             HOST_VALUE_DEEPER => {
@@ -466,6 +476,7 @@ mod tests {
             .number(b"1.50")
             .tag(HOST_VALUE_FLOAT)
             .eight(1.5f64.to_bits())
+            .text(b"1.5")
             .tag(HOST_VALUE_EMPTY_ARRAY_OR_OBJECT)
             .tag(HOST_VALUE_UNSUPPORTED)
             .text(b"byte[]")
@@ -486,7 +497,7 @@ mod tests {
                         Node::Bool(true),
                         Node::Bool(false),
                         Node::Number(b"1.50".as_slice().into()),
-                        Node::Float(1.5),
+                        Node::Float(1.5, b"1.5".as_slice().into()),
                         Node::EmptyArrayOrObject,
                         Node::Unsupported("byte[]".into()),
                     ])
@@ -528,7 +539,19 @@ mod tests {
             Written::default()
                 .tag(HOST_VALUE_FLOAT)
                 .eight(0)
+                .text(b"0")
                 .tag(HOST_VALUE_NULL),
+            // A finite float with no decimal, a non-finite one with one, and a decimal that is no
+            // JSON number: no Raoh reads a float so.
+            Written::default().tag(HOST_VALUE_FLOAT).eight(0).text(b""),
+            Written::default()
+                .tag(HOST_VALUE_FLOAT)
+                .eight(f64::NAN.to_bits())
+                .text(b"0"),
+            Written::default()
+                .tag(HOST_VALUE_FLOAT)
+                .eight(0)
+                .text(b"NaN"),
         ];
         for written in broken {
             assert_eq!(
@@ -541,41 +564,50 @@ mod tests {
     }
 
     /// A container may nest as deep as text may, and the form says where a value goes deeper; one
-    /// nested past that without saying so is a form broken.
+    /// nested past that without saying so is a form broken. Each tag that opens a container counts
+    /// a level, an empty one included, as `[]` and `{}` do in text: a writer that counts the same
+    /// tags never writes a form the reading refuses as broken.
     #[test]
     fn a_host_value_nests_as_deep_as_text_and_says_where_it_goes_deeper() {
         let deepest = HOST_VALUE_DEEPEST as usize;
-        let mut nested = Written::default();
-        for _ in 0..deepest - 1 {
-            nested = nested.array(1);
-        }
-        assert!(
+        let nested = |levels: usize| {
+            let mut nested = Written::default();
+            for _ in 0..levels {
+                nested = nested.array(1);
+            }
             nested
-                .tag(HOST_VALUE_EMPTY_ARRAY_OR_OBJECT)
-                .observed()
-                .is_ok()
-        );
-
-        let mut deeper = Written::default();
-        for _ in 0..deepest {
-            deeper = deeper.array(1);
+        };
+        let empty = |written: Written, tag: u8| match tag {
+            HOST_VALUE_ARRAY => written.array(0),
+            HOST_VALUE_OBJECT => written.object(0),
+            _ => written.tag(tag),
+        };
+        for &container in HOST_VALUE_CONTAINERS {
+            for levels in [deepest - 2, deepest - 1] {
+                assert!(
+                    empty(nested(levels), container).observed().is_ok(),
+                    "{container} inside {levels}"
+                );
+            }
+            assert_eq!(
+                empty(nested(deepest), container).observed(),
+                Err(Unobserved::Unreadable),
+                "{container} inside {deepest}, not written as going deeper"
+            );
         }
         assert_eq!(
-            deeper.tag(HOST_VALUE_DEEPER).observed(),
+            nested(deepest).tag(HOST_VALUE_DEEPER).observed(),
             Err(Unobserved::Deeper)
         );
+        assert!(nested(deepest).tag(HOST_VALUE_NULL).observed().is_ok());
 
-        let mut unsaid = Written::default();
-        for _ in 0..deepest {
-            unsaid = unsaid.array(1);
+        let text = |levels: usize, empty: &str| {
+            format!("{}{empty}{}", "[".repeat(levels), "]".repeat(levels))
+        };
+        for empty in ["[]", "{}"] {
+            assert!(parsed(text(deepest - 1, empty).as_bytes()).is_ok());
+            assert!(parsed(text(deepest, empty).as_bytes()).is_err());
         }
-        assert_eq!(unsaid.array(0).observed(), Err(Unobserved::Unreadable));
-
-        let mut text = String::new();
-        for _ in 0..deepest {
-            text.push('[');
-        }
-        assert!(parsed(format!("{text}[]").as_bytes()).is_err());
     }
 
     /// A deeper place and a broken form in one value are a broken form: no input was handed.
@@ -590,7 +622,7 @@ mod tests {
     #[test]
     fn each_place_is_named_and_taken_as_the_kind_observed() {
         assert_eq!(Node::Missing.kind(), "missing");
-        assert_eq!(Node::Float(f64::NAN).kind(), "number");
+        assert_eq!(Node::Float(f64::NAN, Box::default()).kind(), "number");
         assert_eq!(Node::Unsupported("byte[]".into()).kind(), "byte[]");
         assert!(Node::Missing.is_absent());
         assert!(Node::Null.is_absent());

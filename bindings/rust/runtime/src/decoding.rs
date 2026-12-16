@@ -110,9 +110,15 @@ mod tag {
     pub const NUMBER: u8 = 5;
     pub const ARRAY: u8 = 7;
     pub const OBJECT: u8 = 8;
+    /// What a Raoh reads both as an empty array and as an empty object. raoh-rust views no value
+    /// so, and this never writes it; it is a container all the same.
+    pub const EMPTY_ARRAY_OR_OBJECT: u8 = 9;
     pub const DEEPER: u8 = 11;
     /// How many containers the form nests at most, as many as text may.
     pub const DEEPEST: usize = 200;
+    /// The tags that open a container, which [`DEEPEST`] counts, an empty one included: the
+    /// generation's `HOST_VALUE_CONTAINERS`, which the reading counts by.
+    pub const CONTAINERS: &[u8] = &[ARRAY, OBJECT, EMPTY_ARRAY_OR_OBJECT];
 }
 
 /// `input` as raoh views it, written in the host value form: each place the view raoh gives of it,
@@ -126,24 +132,37 @@ fn host_value(input: &Json) -> Vec<u8> {
     out
 }
 
-/// `input`, which `depth` containers hold, onto `out`. It calls itself once for each container it
-/// enters, and enters none past [`tag::DEEPEST`]: raoh hands an object's members only to a visitor.
+/// The tag of what raoh views `view` as.
+fn tag_of(view: &View<'_>) -> u8 {
+    match view {
+        View::Missing => tag::MISSING,
+        View::Null => tag::NULL,
+        View::Bool(true) => tag::TRUE,
+        View::Bool(false) => tag::FALSE,
+        View::Number(_) => tag::NUMBER,
+        View::String(_) => tag::STRING,
+        View::Array(_) => tag::ARRAY,
+        View::Object(_) => tag::OBJECT,
+    }
+}
+
+/// `input`, which `depth` containers hold, onto `out`. The tag is settled first, and whether the
+/// place is past the deepest is asked of the tag, as the reading asks it. It calls itself once for
+/// each container it enters, and enters none past [`tag::DEEPEST`]: raoh hands an object's members
+/// only to a visitor.
 fn written(input: &Json, out: &mut Vec<u8>, depth: usize) {
-    match input.view() {
-        View::Missing => out.push(tag::MISSING),
-        View::Null => out.push(tag::NULL),
-        View::Bool(truth) => out.push(if truth { tag::TRUE } else { tag::FALSE }),
-        View::Number(number) => {
-            out.push(tag::NUMBER);
-            sized(out, &number.lexeme());
-        }
-        View::String(text) => {
-            out.push(tag::STRING);
-            sized(out, text);
-        }
-        View::Array(_) | View::Object(_) if depth == tag::DEEPEST => out.push(tag::DEEPER),
+    let view = input.view();
+    let tag = tag_of(&view);
+    if tag::CONTAINERS.contains(&tag) && depth == tag::DEEPEST {
+        out.push(tag::DEEPER);
+        return;
+    }
+    out.push(tag);
+    match view {
+        View::Missing | View::Null | View::Bool(_) => {}
+        View::Number(number) => sized(out, &number.lexeme()),
+        View::String(text) => sized(out, text),
         View::Array(elements) => {
-            out.push(tag::ARRAY);
             let count = counted(out);
             let mut elements_written = 0_u64;
             for element in elements.iter() {
@@ -153,7 +172,6 @@ fn written(input: &Json, out: &mut Vec<u8>, depth: usize) {
             count_at(out, count, elements_written);
         }
         View::Object(members) => {
-            out.push(tag::OBJECT);
             let count = counted(out);
             let mut members_written = 0_u64;
             members.each(&mut |name, value| {
@@ -202,6 +220,41 @@ mod tests {
         assert_eq!(tag::OBJECT, abi::HOST_VALUE_OBJECT);
         assert_eq!(tag::DEEPER, abi::HOST_VALUE_DEEPER);
         assert_eq!(tag::DEEPEST, abi::HOST_VALUE_DEEPEST as usize);
+        assert_eq!(
+            tag::EMPTY_ARRAY_OR_OBJECT,
+            abi::HOST_VALUE_EMPTY_ARRAY_OR_OBJECT
+        );
+        assert_eq!(tag::CONTAINERS, abi::HOST_VALUE_CONTAINERS);
+    }
+
+    /// A container is past the deepest wherever it opens one, an empty one included, and a place
+    /// that is no container is written at any depth.
+    #[test]
+    fn each_container_counts_a_level() {
+        let nested = |levels: usize, inner: serde_json::Value| {
+            let mut value = inner;
+            for _ in 0..levels {
+                value = serde_json::Value::Array(vec![value]);
+            }
+            value
+        };
+        for inner in [serde_json::json!([]), serde_json::json!({})] {
+            let below = host_value(&nested(tag::DEEPEST - 1, inner.clone()));
+            assert!(
+                !below.contains(&tag::DEEPER),
+                "{inner} inside {}",
+                tag::DEEPEST - 1
+            );
+            let past = host_value(&nested(tag::DEEPEST, inner.clone()));
+            assert_eq!(
+                past.last(),
+                Some(&tag::DEEPER),
+                "{inner} inside {}",
+                tag::DEEPEST
+            );
+        }
+        let null = host_value(&nested(tag::DEEPEST, serde_json::Value::Null));
+        assert_eq!(null.last(), Some(&tag::NULL));
     }
 
     /// A value is written as raoh views it: a number as its lexeme, a container with its count,

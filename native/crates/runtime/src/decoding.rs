@@ -686,46 +686,10 @@ fn float_integer(float: f64) -> Result<i64, NotAnInt> {
     Ok(float as i64)
 }
 
-/// The lexeme of the decimal a float a host handed is, as Raoh's Go decoder of a decimal reads one:
-/// what Go's `strconv.FormatFloat(f, 'g', -1, 64)` writes, its shortest digits with an exponent
-/// where the point would be more than six places right of the first digit or more than four left,
-/// and none otherwise. The scale is the lexeme's, so `1e+06` is read at scale -6 and `0.5` at
-/// scale 1. None for an infinity or NaN, which is no decimal.
-fn float_lexeme(float: f64) -> Option<String> {
-    if !float.is_finite() {
-        return None;
-    }
-    // Rust writes the shortest digits that read back as the float, as Go does: `1.2345e6`.
-    let written = format!("{float:e}");
-    let (mantissa, exponent) = written
-        .split_once('e')
-        .expect("a float written in scientific form has an exponent");
-    let exponent: i64 = exponent.parse().expect("an exponent is an integer");
-    let (sign, mantissa) = match mantissa.strip_prefix('-') {
-        Some(rest) => ("-", rest),
-        None => ("", mantissa),
-    };
-    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
-    let fraction = digits.len() as i64 - 1;
-    let scale = if !(-4..6).contains(&exponent) {
-        fraction - exponent
-    } else {
-        (fraction - exponent).max(0)
-    };
-    // The digits as an integer, scaled down by the scale: a lexeme whose fraction is empty and
-    // whose exponent is the scale's negation reads at that scale.
-    let unscaled_places = scale + exponent - fraction;
-    let mut unscaled = digits;
-    for _ in 0..unscaled_places {
-        unscaled.push('0');
-    }
-    Some(format!("{sign}{unscaled}e{}", -scale))
-}
-
 unsafe fn int(node: &Node, path: *const Path, decoding: *mut Decoding) -> Option<i64> {
     let integer = match node {
         Node::Number(written) => souther_json_syntax::integer(written),
-        Node::Float(float) => float_integer(*float),
+        Node::Float(float, _) => float_integer(*float),
         _ => Err(NotAnInt::WrittenAsAnAmount),
     };
     match integer {
@@ -815,26 +779,24 @@ pub unsafe extern "C" fn souther_read_decimal(
     out: *mut *mut Decimal,
 ) -> Bool {
     let read = match unsafe { &*node } {
-        Node::Float(float) => match float_lexeme(*float) {
-            Some(lexeme) => Amount::of_json_number(lexeme.as_bytes())
-                .as_ref()
-                .map(decimal_of),
-            None => {
-                // What Raoh's Go decoder of a decimal says of a float that is no number: the kind
-                // it wanted, and no `actual`, since the value is of the kind it wanted.
-                unsafe {
-                    found(
-                        decoding,
-                        "type_mismatch",
-                        None,
-                        path,
-                        vec![("expected", words(wanted::DECIMAL))],
-                    )
-                };
-                None
-            }
-        },
-        Node::Number(written) => {
+        // An infinity or NaN, which the host's Raoh reads as no decimal. What Raoh's Go decoder of
+        // a decimal says of one: the kind it wanted, and no `actual`, since the value is of the
+        // kind it wanted.
+        Node::Float(_, decimal) if decimal.is_empty() => {
+            unsafe {
+                found(
+                    decoding,
+                    "type_mismatch",
+                    None,
+                    path,
+                    vec![("expected", words(wanted::DECIMAL))],
+                )
+            };
+            None
+        }
+        // A number's lexeme, or the decimal the host's Raoh reads a float as, which it handed
+        // beside the float: read the one way.
+        Node::Number(written) | Node::Float(_, written) => {
             let read = Amount::of_json_number(written);
             if read.is_none() {
                 unsafe {
@@ -2022,10 +1984,23 @@ mod tests {
         unsafe { souther_decode_host_begin(written.as_ptr(), Count(written.len() as i64)) }
     }
 
-    fn float(value: f64) -> Vec<u8> {
+    /// A float handed with `decimal` as the decimal its host's Raoh reads it as.
+    fn float_read_as(value: f64, decimal: &str) -> Vec<u8> {
         let mut written = vec![souther_native_abi::HOST_VALUE_FLOAT];
         written.extend(value.to_bits().to_le_bytes());
+        written.extend((decimal.len() as u64).to_le_bytes());
+        written.extend(decimal.as_bytes());
         written
+    }
+
+    /// A float handed with a decimal of its value, and none where it is no number: what an
+    /// `Int` is read as takes the float alone.
+    fn float(value: f64) -> Vec<u8> {
+        if value.is_finite() {
+            float_read_as(value, &format!("{value}"))
+        } else {
+            float_read_as(value, "")
+        }
     }
 
     fn host_int(written: &[u8]) -> Result<i64, Vec<String>> {
@@ -2087,23 +2062,22 @@ mod tests {
         }
         assert_eq!(host_int(&float(-9_223_372_036_854_775_808.0)), Ok(i64::MIN));
 
-        for (value, written) in [
-            (0.5, "0.5"),
-            (1.0, "1"),
-            (100.0, "100"),
-            (123_456.0, "123456"),
-            (1e6, "1E+6"),
-            (1_234_567.0, "1234567"),
-            (1e21, "1E+21"),
-            (0.0001, "0.0001"),
-            (0.00001, "0.00001"),
-            (-2.5e-7, "-2.5E-7"),
-            (0.0, "0"),
+        // The decimal is the one the host handed, at its scale, whatever the bits would give
+        // written another way: Go writes 1e6 as `1e+06`, which is scale -6.
+        for (value, decimal, read) in [
+            (0.5, "0.5", "0.5"),
+            (1.0, "1", "1"),
+            (1e6, "1e+06", "1E+6"),
+            (1e21, "1e+21", "1E+21"),
+            (0.00001, "1e-05", "0.00001"),
+            (-2.5e-7, "-2.5e-07", "-2.5E-7"),
+            (0.0, "0", "0"),
+            (1e6, "1000000", "1000000"),
         ] {
             assert_eq!(
-                host_decimal(&float(value)),
-                Ok(written.to_string()),
-                "{value}"
+                host_decimal(&float_read_as(value, decimal)),
+                Ok(read.to_string()),
+                "{value} read as {decimal}"
             );
         }
         let no_number = r#" type_mismatch {"expected":{"string":"number"}}"#;

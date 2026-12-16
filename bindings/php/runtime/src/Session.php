@@ -562,32 +562,49 @@ final class Session
     private const HOST_VALUE_DEEPER = 11;
     /** How many containers the form nests at most, as many as text may. */
     private const HOST_VALUE_DEEPEST = 200;
+    /**
+     * The tags that open a container, which the deepest counts, an empty one included: the
+     * generation's `HOST_VALUE_CONTAINERS`, which the reading counts by.
+     */
+    private const HOST_VALUE_CONTAINERS = [
+        self::HOST_VALUE_ARRAY,
+        self::HOST_VALUE_OBJECT,
+        self::HOST_VALUE_EMPTY_ARRAY_OR_OBJECT,
+    ];
 
     /**
-     * `$in`, which `$depth` containers hold, in the host value form. A value nesting deeper than
-     * the form does is written as going on deeper where it passes that depth, which the reading
-     * comes to as it comes to text that nests deeper; so this calls itself at most that deep.
+     * `$in`, which `$depth` containers hold, in the host value form. The tag is settled first, and
+     * whether the place is past the deepest is asked of the tag, as the reading asks it: a
+     * container deeper than the form nests is written as going on deeper in its place, which the
+     * reading comes to as it comes to text that nests deeper; so this calls itself at most that
+     * deep.
      */
     private static function hostValue(mixed $in, int $depth): string
     {
-        $kind = InputModel::kind($in);
-        if (($kind === Kind::Array || $kind === Kind::Object) && $depth === self::HOST_VALUE_DEEPEST) {
+        $tag = match (InputModel::kind($in)) {
+            Kind::Missing => self::HOST_VALUE_MISSING,
+            Kind::Null => self::HOST_VALUE_NULL,
+            Kind::Boolean => $in ? self::HOST_VALUE_TRUE : self::HOST_VALUE_FALSE,
+            Kind::String => self::HOST_VALUE_STRING,
+            Kind::Number => self::HOST_VALUE_NUMBER,
+            Kind::ArrayOrObject => self::HOST_VALUE_EMPTY_ARRAY_OR_OBJECT,
+            Kind::Array => self::HOST_VALUE_ARRAY,
+            Kind::Object => self::HOST_VALUE_OBJECT,
+            Kind::Outside => self::HOST_VALUE_UNSUPPORTED,
+        };
+        if (\in_array($tag, self::HOST_VALUE_CONTAINERS, true) && $depth === self::HOST_VALUE_DEEPEST) {
             return \chr(self::HOST_VALUE_DEEPER);
         }
-        return match ($kind) {
-            Kind::Missing => \chr(self::HOST_VALUE_MISSING),
-            Kind::Null => \chr(self::HOST_VALUE_NULL),
-            Kind::Boolean => \chr($in ? self::HOST_VALUE_TRUE : self::HOST_VALUE_FALSE),
-            Kind::String => \chr(self::HOST_VALUE_STRING) . self::sized((string) InputModel::text($in)),
-            Kind::Number => \chr(self::HOST_VALUE_NUMBER) . self::sized((string) InputModel::lexeme($in)),
-            Kind::ArrayOrObject => \chr(self::HOST_VALUE_EMPTY_ARRAY_OR_OBJECT),
-            Kind::Array => \chr(self::HOST_VALUE_ARRAY) . self::counted(array_map(
+        return \chr($tag) . match ($tag) {
+            self::HOST_VALUE_STRING => self::sized((string) InputModel::text($in)),
+            self::HOST_VALUE_NUMBER => self::sized((string) InputModel::lexeme($in)),
+            self::HOST_VALUE_ARRAY => self::counted(array_map(
                 static fn (mixed $element): string => self::hostValue($element, $depth + 1),
                 (array) InputModel::elements($in),
             )),
-            Kind::Object => \chr(self::HOST_VALUE_OBJECT)
-                . self::members((array) InputModel::members($in), $depth + 1),
-            Kind::Outside => \chr(self::HOST_VALUE_UNSUPPORTED) . self::sized(InputModel::actual($in)),
+            self::HOST_VALUE_OBJECT => self::members((array) InputModel::members($in), $depth + 1),
+            self::HOST_VALUE_UNSUPPORTED => self::sized(InputModel::actual($in)),
+            default => '',
         };
     }
 
