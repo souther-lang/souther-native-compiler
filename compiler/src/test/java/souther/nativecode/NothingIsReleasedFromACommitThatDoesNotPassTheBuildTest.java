@@ -7,6 +7,8 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -82,17 +84,27 @@ class NothingIsReleasedFromACommitThatDoesNotPassTheBuildTest {
             }
             assertThat(waitedFor).as("what %s waits for", writer).contains(ACCEPTANCE);
 
-            // Waiting is not yet requiring success: a job runs after one that failed where its
-            // condition asks always(), failure() or cancelled(), and a job counts as passed when its
-            // failure is allowed. Neither is written on the way from the writer to the build.
+            // Waiting is not yet requiring success: a job runs after one that failed where its own
+            // condition asks always(), failure() or cancelled(), and a job counts as passed when the
+            // failure of it or of one of its steps is allowed. Neither is written on the way from the
+            // writer to the build. A step's condition is not a job's: a step run after a failure
+            // leaves the job failed.
             List<String> onTheWay = new ArrayList<>(waitedFor);
             onTheWay.add(writer);
             for (String job : onTheWay) {
+                Matcher condition = JOB_CONDITION.matcher(jobs.get(job));
+                while (condition.find()) {
+                    assertThat(condition.group(1)).as("the condition %s runs on", job)
+                            .doesNotContain("always()", "failure()", "cancelled()");
+                }
                 assertThat(jobs.get(job)).as("%s passes only where it and what it waits for pass", job)
-                        .doesNotContain("always()", "failure()", "cancelled()", "continue-on-error");
+                        .doesNotContain("continue-on-error");
             }
         }
     }
+
+    /** A job's own condition, at the indentation of its keys, and not a step's. */
+    private static final Pattern JOB_CONDITION = Pattern.compile("(?m)^ {4}if:(.*)$");
 
     private static Map<String, String> jobs() throws IOException {
         return ReleaseWorkflow.jobs();
