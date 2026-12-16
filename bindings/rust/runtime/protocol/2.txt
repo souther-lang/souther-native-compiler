@@ -1,0 +1,305 @@
+crate::ABI_GENERATION = pub const ABI_GENERATION : u32 = 17 ;
+crate::Abort = # [derive (Debug , Clone , Copy , PartialEq , Eq)] struct
+crate::Abort has fields of its own
+crate::AlreadyRunning = # [derive (Debug , Clone , Copy , PartialEq , Eq)] struct
+crate::AlreadyRunning is a unit
+crate::Answered = trait < T >:
+crate::Answered::fn into_result (self) -> Result < T , Issues >
+crate::BindFn = pub type BindFn = unsafe extern "C" fn (* mut Capability , * const * const Capability) ;
+crate::Bound = struct < 'a >
+crate::Bound has fields of its own
+crate::CallbackFailure = # [derive (Debug)] enum
+crate::CallbackFailure::Crossing (Failure)
+crate::CallbackFailure::Host (HostError)
+crate::Capability = # [repr (C)] struct
+crate::Capability has fields of its own
+crate::Construction = # [derive (Debug)] enum < T >
+crate::Construction::Rejected (raoh :: Issue)
+crate::Construction::Value (T)
+crate::Date = # [derive (Debug , Clone , Copy , PartialEq , Eq , PartialOrd , Ord , Hash)] struct
+crate::Date has fields of its own
+crate::DateTime = # [derive (Debug , Clone , Copy , PartialEq , Eq , PartialOrd , Ord , Hash)] struct
+crate::DateTime has fields of its own
+crate::Decimal = # [derive (Debug , Clone)] struct
+crate::Decimal has fields of its own
+crate::Decoding = struct < 'd , 'run , L >
+crate::Decoding has fields of its own
+crate::Failure = # [derive (Debug)] enum
+crate::Failure::Abort (Abort)
+crate::Failure::DuplicateKey
+crate::Failure::Foreign
+crate::Failure::Host (HostError)
+crate::Failure::ProtocolViolation
+crate::Failure::RunNoRoom
+crate::Failure::Unbound
+crate::FunctionImplementFn = pub type FunctionImplementFn = unsafe extern "C" fn (* mut HostedFunction , * const c_void , * mut c_void) -> Word ;
+crate::Held = struct < 'run , L >
+crate::Held has fields of its own
+crate::HostError = pub type HostError = Box < dyn std :: error :: Error + Send + Sync + 'static > ;
+crate::HostFailure = # [derive (Debug , Clone , Copy , PartialEq , Eq)] enum
+crate::HostFailure::Failed
+crate::HostFailure::OutsideCall
+crate::Hosted = # [repr (C)] struct
+crate::Hosted has fields of its own
+crate::HostedFunction = # [repr (C)] struct
+crate::HostedFunction has fields of its own
+crate::ImplementFn = pub type ImplementFn = unsafe extern "C" fn (* mut Capability , * mut Hosted , * const c_void , * mut c_void) ;
+crate::Implemented = struct < D >
+crate::Implemented has fields of its own
+crate::Instant = # [derive (Debug , Clone , Copy , PartialEq , Eq , PartialOrd , Ord , Hash)] struct
+crate::Instant has fields of its own
+crate::LoadError = # [derive (Debug)] enum
+crate::LoadError::Generation { path : PathBuf , found : Option < u32 > }
+crate::LoadError::Missing { name : String , reason : libloading :: Error , }
+crate::LoadError::Open { path : PathBuf , reason : libloading :: Error , }
+crate::LoadError::Outcome (& 'static str)
+crate::LoadError::Status (UnnamedStatus)
+crate::LoadError::Surface { path : PathBuf , expected : [u8 ; SURFACE_LENGTH] , found : [u8 ; SURFACE_LENGTH] , }
+crate::Loaded = unsafe trait :
+crate::Loaded::fn runtime (& self) -> & Runtime
+crate::Made = # [derive (Debug , Clone , Copy , PartialEq , Eq)] struct
+crate::Made has fields of its own
+crate::NativeLibrary = struct
+crate::NativeLibrary has fields of its own
+crate::NotADecimal = # [derive (Debug , Clone , PartialEq , Eq)] struct
+crate::NotADecimal.0: String
+crate::NotATemporal = # [derive (Debug , Clone , PartialEq , Eq)] struct
+crate::NotATemporal.0: String
+crate::NotRun = # [derive (Debug , Clone , Copy , PartialEq , Eq)] enum
+crate::NotRun::NotComparable
+crate::NotRun::Unreproducible (& 'static str)
+crate::PROTOCOL = pub const PROTOCOL : u32 = 2 ;
+crate::RawScope = # [repr (transparent)] # [derive (Clone , Copy , Debug , PartialEq , Eq)] struct
+crate::RawScope.0: i64
+crate::Reading = # [derive (Debug)] enum < T >
+crate::Reading::Issues (raoh :: Issues)
+crate::Reading::Value (T)
+crate::Requirement = unsafe trait :
+crate::Requirement::fn capability (& self) -> NonNull < Capability >
+crate::Requirement::fn made (& self) -> Option < Made >
+crate::Row = # [derive (Debug , Clone , Copy , PartialEq , Eq , Hash)] struct
+crate::Row has fields of its own
+crate::RowIdentity = # [derive (Debug , Clone , Copy , PartialEq , Eq , Hash)] enum
+crate::RowIdentity::Named (& 'static str)
+crate::RowIdentity::Unnamed (usize)
+crate::RowKind = # [derive (Debug , Clone , Copy , PartialEq , Eq , Hash)] enum
+crate::RowKind::Asserted
+crate::RowKind::NotComparable
+crate::RowKind::Owed
+crate::RowKind::Unreproducible (& 'static str)
+crate::RowOutcome = # [derive (Debug)] enum
+crate::RowOutcome::Ended (Failure)
+crate::RowOutcome::Kept { answer : String , }
+crate::RowOutcome::NotKept { answer : String , }
+crate::RowOutcome::NotRun (NotRun)
+crate::RowOutcome::Owed { answer : String , }
+crate::Run = struct < 'run , L >
+crate::Run has fields of its own
+crate::Runtime = struct
+crate::Runtime has fields of its own
+crate::SURFACE_LENGTH = pub const SURFACE_LENGTH : usize = 32 ;
+crate::Scope = struct < 'run , 'outer , L >
+crate::Scope has fields of its own
+crate::ScopeCloseFn = pub type ScopeCloseFn = unsafe extern "C" fn (RawScope) -> u8 ;
+crate::ScopeOpenFn = pub type ScopeOpenFn = unsafe extern "C" fn () -> RawScope ;
+crate::Status = pub type Status = u32 ;
+crate::Statuses = # [derive (Debug , Clone , Copy)] struct
+crate::Statuses has fields of its own
+crate::Time = # [derive (Debug , Clone , Copy , PartialEq , Eq , PartialOrd , Ord , Hash)] struct
+crate::Time has fields of its own
+crate::UnnamedStatus = # [derive (Debug , Clone , Copy , PartialEq , Eq)] struct
+crate::UnnamedStatus.0: & 'static str
+crate::Word = pub type Word = * const u8 ;
+crate::Words = struct
+crate::Words has fields of its own
+crate::crossing = fn crossing (f : impl FnOnce () -> Result < () , Failure >) -> Result < () , HostError >
+crate::host = fn host < 'lib , L : Loaded , R > (library : & 'lib L , f : impl for < 'run > FnOnce (& mut Scope < 'run , 'lib , L >) -> Result < R , HostError > ,) -> Result < R , HostFailure >
+crate::implemented = fn implemented < 'lib , L : Loaded > (library : & 'lib L , f : impl for < 'run > FnOnce (& mut Scope < 'run , 'lib , L >) -> Result < () , HostError > ,) -> Status
+crate::made = fn made (made : u8 , word : Word) -> Result < Word , Failure >
+crate::run = fn run < 'lib , L : Loaded , R > (library : & 'lib L , f : impl for < 'run > FnOnce (& mut Scope < 'run , 'lib , L >) -> R ,) -> Result < R , AlreadyRunning >
+dependency libloading = "0.8"
+dependency raoh = "0.9"
+dependency serde_json = { version = "1", features = ["arbitrary_precision"] }
+impl < 'a > Bound < 'a >
+impl < 'a > Bound < 'a > has fn requirements (& self , runtime : & Runtime) -> Result < * const * const Capability , Failure >
+impl < 'a > Bound < 'a > has unsafe fn new (runtime : & Runtime , bind : Option < BindFn > , requires : & [& 'a dyn Requirement] ,) -> Self
+impl < 'd , 'run , L : Loaded > Decoding < 'd , 'run , L >
+impl < 'd , 'run , L : Loaded > Decoding < 'd , 'run , L > has fn of < 'a , I : ? Sized , T , A : Answered < T > > (& 'a self , make : impl Fn (& mut Run < 'run , L > , & I) -> Result < A , Failure > + 'a ,) -> impl Decoder < I , Output = T > + 'a
+impl < 'd , 'run , L : Loaded > Decoding < 'd , 'run , L > has fn read < T > (run : & 'd mut Run < 'run , L > , decode : impl FnOnce (& Self) -> Result < T , Issues > ,) -> Result < Result < T , Issues > , Failure >
+impl < 'd , 'run , L : Loaded > Decoding < 'd , 'run , L > has fn reading < 'a , T > (& 'a self , decode_host : impl Fn (& mut Run < 'run , L > , & [u8]) -> Result < Reading < T > , Failure > + 'a ,) -> impl Decoder < Json , Output = T > + 'a
+impl < 'run , L : Loaded > Held < 'run , L >
+impl < 'run , L : Loaded > Held < 'run , L > has fn library (& self) -> & 'run L
+impl < 'run , L : Loaded > Held < 'run , L > has fn own (& self) -> (& 'run L , Word)
+impl < 'run , L : Loaded > Held < 'run , L > has fn word_in (& self , run : & Run < '_ , L >) -> Result < Word , Failure >
+impl < 'run , L : Loaded > Held < 'run , L > has unsafe fn new (library : & 'run L , at : Word) -> Self
+impl < 'run , L : Loaded > Run < 'run , L >
+impl < 'run , L : Loaded > Run < 'run , L > has fn call (& mut self , native : impl FnOnce () -> Status) -> Result < () , Failure >
+impl < 'run , L : Loaded > Run < 'run , L > has fn library (& self) -> & 'run L
+impl < 'run , L : Loaded > Run < 'run , L > has fn scope < R > (& mut self , f : impl for < 'inner > FnOnce (& mut Scope < 'inner , 'run , L >) -> R) -> R
+impl < 'run , L : Loaded > Run < 'run , L > has unsafe fn held (& self , at : Word) -> Held < 'run , L >
+impl < 'run , L : Loaded > Run < 'run , L > has unsafe fn host_function < D : 'static > (& mut self , implement : FunctionImplementFn , implementation : * const c_void , key : usize , dispatch : D ,) -> Word
+impl < 'run , L > Deref for Scope < 'run , '_ , L >
+impl < 'run , L > Deref for Scope < 'run , '_ , L > has fn deref (& self) -> & Run < 'run , L >
+impl < 'run , L > Deref for Scope < 'run , '_ , L > has type Target = Run < 'run , L > ;
+impl < 'run , L > DerefMut for Scope < 'run , '_ , L >
+impl < 'run , L > DerefMut for Scope < 'run , '_ , L > has fn deref_mut (& mut self) -> & mut Run < 'run , L >
+impl < 'run , L > Scope < 'run , '_ , L >
+impl < D > Implemented < D >
+impl < D > Implemented < D > has unsafe fn new (runtime : & Runtime , implement : ImplementFn , implementation : * const c_void , dispatch : D ,) -> Self
+impl < L > Clone for Held < '_ , L >
+impl < L > Clone for Held < '_ , L > has fn clone (& self) -> Self
+impl < L > Copy for Held < '_ , L >
+impl < T > Answered < T > for Construction < T >
+impl < T > Answered < T > for Construction < T > has fn into_result (self) -> Result < T , Issues >
+impl < T > Answered < T > for Reading < T >
+impl < T > Answered < T > for Reading < T > has fn into_result (self) -> Result < T , Issues >
+impl < T > Construction < T >
+impl < T > Construction < T > has fn into_result (self) -> Result < T , raoh :: Issue >
+impl < T > Construction < T > has fn of (reading : Reading < T >) -> Self
+impl < T > Reading < T >
+impl < T > Reading < T > has fn into_result (self) -> Result < T , raoh :: Issues >
+impl Abort
+impl Abort has fn name (& self) -> & 'static str
+impl Abort has fn status (& self) -> Status
+impl Capability
+impl Date
+impl Date has fn day (& self) -> u8
+impl Date has fn iso (& self) -> String
+impl Date has fn month (& self) -> u8
+impl Date has fn new (year : i32 , month : u8 , day : u8) -> Result < Self , NotATemporal >
+impl Date has fn year (& self) -> i32
+impl DateTime
+impl DateTime has fn date (& self) -> Date
+impl DateTime has fn iso (& self) -> String
+impl DateTime has fn new (date : Date , time : Time) -> Self
+impl DateTime has fn time (& self) -> Time
+impl Decimal
+impl Decimal has fn new (unscaled : & str , scale : i32) -> Result < Self , NotADecimal >
+impl Decimal has fn of (integer : i128 , scale : i32) -> Self
+impl Decimal has fn scale (& self) -> i32
+impl Decimal has fn unscaled (& self) -> & str
+impl Drop for NativeLibrary
+impl Drop for NativeLibrary has fn drop (& mut self)
+impl Eq for Decimal
+impl Hash for Decimal
+impl Hash for Decimal has fn hash < H : Hasher > (& self , state : & mut H)
+impl Hosted
+impl Instant
+impl Instant has fn iso (& self) -> String
+impl Instant has fn nano (& self) -> u32
+impl Instant has fn new (second : i64 , nano : u32) -> Result < Self , NotATemporal >
+impl Instant has fn second (& self) -> i64
+impl Made
+impl NativeLibrary
+impl NativeLibrary has fn path (& self) -> & Path
+impl NativeLibrary has unsafe fn function < F : Copy > (& self , name : & str) -> Result < F , LoadError >
+impl NativeLibrary has unsafe fn load (path : impl AsRef < Path > , surface : & [u8 ; SURFACE_LENGTH] ,) -> Result < Self , LoadError >
+impl NativeLibrary has unsafe fn runtime (& self , statuses : & 'static [(& 'static str , u32)] ,) -> Result < Runtime , LoadError >
+impl Ord for Decimal
+impl Ord for Decimal has fn cmp (& self , other : & Self) -> Ordering
+impl PartialEq for Decimal
+impl PartialEq for Decimal has fn eq (& self , other : & Self) -> bool
+impl PartialOrd for Decimal
+impl PartialOrd for Decimal has fn partial_cmp (& self , other : & Self) -> Option < Ordering >
+impl Row
+impl Row has const fn new (behavior : & 'static str , at : usize , identity : RowIdentity , kind : RowKind ,) -> Self
+impl Row has fn at (& self) -> usize
+impl Row has fn behavior (& self) -> & 'static str
+impl Row has fn identity (& self) -> RowIdentity
+impl Row has fn kind (& self) -> RowKind
+impl Row has fn shown (& self) -> String
+impl RowIdentity
+impl RowIdentity has fn shown (& self) -> String
+impl RowOutcome
+impl RowOutcome has fn answer (& self) -> Option < & str >
+impl RowOutcome has fn assert_kept (& self , row : & Row)
+impl RowOutcome has fn asserted (called : Result < () , Failure > , kept : u8 , answer : Word , read : impl FnOnce (Word) -> String ,) -> Self
+impl RowOutcome has fn kept (& self) -> bool
+impl RowOutcome has fn not_run (row : & Row) -> Self
+impl RowOutcome has fn owed (called : Result < () , Failure > , answer : Word , read : impl FnOnce (Word) -> String ,) -> Self
+impl RowOutcome has pub const UNWRITTEN : u8 = 2 ;
+impl Runtime
+impl Runtime has fn host < 'lib , R > (& 'lib self , f : impl for < 'run > FnOnce (& mut Scope < 'run , 'lib , Runtime >) -> Result < R , HostError > ,) -> Result < R , HostFailure >
+impl Runtime has fn run < 'lib , R > (& 'lib self , f : impl for < 'run > FnOnce (& mut Scope < 'run , 'lib , Runtime >) -> R ,) -> Result < R , AlreadyRunning >
+impl Runtime has fn statuses (& self) -> & Statuses
+impl Runtime has unsafe fn new (open : ScopeOpenFn , close : ScopeCloseFn , statuses : Statuses) -> Self
+impl Statuses
+impl Statuses has fn answered_status (& self) -> Status
+impl Statuses has fn host_exception (& self) -> Status
+impl Statuses has fn new (named : & 'static [(& 'static str , Status)]) -> Result < Self , UnnamedStatus >
+impl Statuses has fn no_place (& self) -> Failure
+impl Time
+impl Time has fn hour (& self) -> u8
+impl Time has fn iso (& self) -> String
+impl Time has fn minute (& self) -> u8
+impl Time has fn new (hour : u8 , minute : u8 , second : u8) -> Result < Self , NotATemporal >
+impl Time has fn second (& self) -> u8
+impl Words
+impl Words has fn date < L : Loaded > (& self , _run : & mut Run < '_ , L > , date : Date) -> Result < Word , Failure >
+impl Words has fn date_time < L : Loaded > (& self , _run : & mut Run < '_ , L > , date_time : DateTime ,) -> Result < Word , Failure >
+impl Words has fn decimal < L : Loaded > (& self , _run : & mut Run < '_ , L > , decimal : & Decimal ,) -> Result < Word , Failure >
+impl Words has fn instant < L : Loaded > (& self , _run : & mut Run < '_ , L > , instant : Instant ,) -> Result < Word , Failure >
+impl Words has fn string < L : Loaded > (& self , run : & mut Run < '_ , L > , text : & str) -> Result < Word , Failure >
+impl Words has fn time < L : Loaded > (& self , _run : & mut Run < '_ , L > , time : Time) -> Result < Word , Failure >
+impl Words has unsafe fn amount (& self , at : Word) -> Decimal
+impl Words has unsafe fn date_of (& self , at : Word) -> Date
+impl Words has unsafe fn date_time_of (& self , at : Word) -> DateTime
+impl Words has unsafe fn instant_of (& self , at : Word) -> Instant
+impl Words has unsafe fn load (library : & NativeLibrary , outcomes : & 'static [(& 'static str , i32)] ,) -> Result < Self , LoadError >
+impl Words has unsafe fn reading < T > (& self , decoded : Word , made : impl FnOnce (NonNull < u8 >) -> T ,) -> Reading < T >
+impl Words has unsafe fn text (& self , at : Word) -> String
+impl Words has unsafe fn time_of (& self , at : Word) -> Time
+impl fmt :: Display for Abort
+impl fmt :: Display for Abort has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for AlreadyRunning
+impl fmt :: Display for AlreadyRunning has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for CallbackFailure
+impl fmt :: Display for CallbackFailure has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for Date
+impl fmt :: Display for Date has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for DateTime
+impl fmt :: Display for DateTime has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for Failure
+impl fmt :: Display for Failure has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for HostFailure
+impl fmt :: Display for HostFailure has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for Instant
+impl fmt :: Display for Instant has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for LoadError
+impl fmt :: Display for LoadError has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for NotADecimal
+impl fmt :: Display for NotADecimal has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for NotATemporal
+impl fmt :: Display for NotATemporal has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for NotRun
+impl fmt :: Display for NotRun has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for Row
+impl fmt :: Display for Row has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for RowIdentity
+impl fmt :: Display for RowIdentity has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for RowOutcome
+impl fmt :: Display for RowOutcome has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for Time
+impl fmt :: Display for Time has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl fmt :: Display for UnnamedStatus
+impl fmt :: Display for UnnamedStatus has fn fmt (& self , f : & mut fmt :: Formatter < '_ >) -> fmt :: Result
+impl std :: error :: Error for AlreadyRunning
+impl std :: error :: Error for CallbackFailure
+impl std :: error :: Error for CallbackFailure has fn source (& self) -> Option < & (dyn std :: error :: Error + 'static) >
+impl std :: error :: Error for Failure
+impl std :: error :: Error for Failure has fn source (& self) -> Option < & (dyn std :: error :: Error + 'static) >
+impl std :: error :: Error for HostFailure
+impl std :: error :: Error for LoadError
+impl std :: error :: Error for LoadError has fn source (& self) -> Option < & (dyn std :: error :: Error + 'static) >
+impl std :: error :: Error for NotADecimal
+impl std :: error :: Error for NotATemporal
+impl std :: error :: Error for UnnamedStatus
+pub use raoh
+unsafe impl < D > Requirement for Implemented < D >
+unsafe impl < D > Requirement for Implemented < D > has fn capability (& self) -> NonNull < Capability >
+unsafe impl < D > Requirement for Implemented < D > has fn made (& self) -> Option < Made >
+unsafe impl Loaded for Runtime
+unsafe impl Loaded for Runtime has fn runtime (& self) -> & Runtime
+unsafe impl Requirement for Bound < '_ >
+unsafe impl Requirement for Bound < '_ > has fn capability (& self) -> NonNull < Capability >
+unsafe impl Requirement for Bound < '_ > has fn made (& self) -> Option < Made >

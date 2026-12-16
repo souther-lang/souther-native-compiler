@@ -30,6 +30,11 @@ trybuild = "1"
 # functions it calls, the rooms it lays out, and the generation it calls a library as. A test's
 # only: nothing this crate builds reads them.
 souther-native-abi = { path = "../../../native/crates/abi" }
+# The crate's own source, read as Rust, which is how the test of its protocol lists what a
+# generated crate can call: no toolchain this repository pins writes rustdoc's JSON.
+syn = { version = "3", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"
 
 # A function that cannot fail and says it can hands every caller a failure to answer for that never
 # comes, and a `?` at the call hides which calls can actually end the work.
