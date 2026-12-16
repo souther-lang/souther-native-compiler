@@ -196,8 +196,11 @@ of two things. `release-checksums.properties` is what the compiler fetches, the 
 generators, and the compiler carries it and checks each fetch against it.
 `publication-checksums.sha256` is what Central is given: every file of the publication and its
 SHA-256, as [`scripts/central-publication.sh`](../scripts/central-publication.sh) defines them,
-written by `publication` and attached by `release` once every bundle has been accepted. The script
-publishes only a publication that is, file for file, the one that record holds: it refuses one when
+written by `publication` and attached by `release` once every bundle has been accepted. That one
+definition is also what the script copies, compares, signs and bundles: it stages those files alone,
+compares what it staged with the record, and signs and bundles nothing else. A directory or a link
+under a version directory is refused, not left out. The script publishes only a publication that
+is, file for file, the one that record holds: it refuses one when
 the release does not exist, when the release has no record (every release before this record was
 kept), when GitHub cannot be asked, and when a file is another, missing or extra, and says which.
 `--rehearse` asks the same, so it too needs the release of its version.
