@@ -56,12 +56,11 @@ jobs:
           name: bundle-${{ matrix.platform }}
           path: dist/*
 
-  release:
+  # What is to be published, built once, here, with the checksum of every bundle written into the
+  # compiler. Read access only: nothing is published from this job.
+  publication:
     needs: bundle
     runs-on: ubuntu-latest
-    # The one job that writes: it creates the release.
-    permissions:
-      contents: write
     env:
       CHECKSUMS: compiler/src/main/resources/souther/nativecode/release-checksums.properties
     steps:
@@ -100,9 +99,11 @@ jobs:
           "rust=bindings/rust/generator/target/souther-binding-rust-$VERSION.jar"
           "go=bindings/go/generator/target/souther-binding-go-$VERSION.jar"
 
-      # What is published, as a Maven repository: built once, here, with the checksums in the compiler.
-      # The build refuses a release version that does not carry all of them. Each jar has its sources
-      # and its Javadoc beside it (the `publication` profile), which Maven Central requires.
+      # What is published, as a Maven repository. The build refuses a release version that does not
+      # carry all of the checksums. Each jar has its sources and its Javadoc beside it (the
+      # `publication` profile), which Maven Central requires. The tests are not run again here: the
+      # commit was built by `ci`, and what this build adds to it — the version and the checksums — is
+      # what `acceptance` asks of the publication itself, on every platform.
       - name: The publication
         run: >-
           mvn --batch-mode -Ppublication -DskipTests -Dexec.skip=true deploy
@@ -113,12 +114,6 @@ jobs:
       # whose poms name any snapshot is refused here, before anything is published.
       - run: scripts/verify-release-build.sh maven-repo "$VERSION" "$CHECKSUMS"
 
-      # The testkit as an author outside this repository has it: a project depending on the API and the
-      # testkit in this publication, and on nothing else of it, builds a library with the driver it
-      # fetches from these bundles and tests a generator. Before anything is published, so a testkit
-      # that cannot do that is never released.
-      - run: scripts/testkit-acceptance.sh maven-repo "$VERSION" dist
-
       # What Maven Central is to be given. It is the only copy of a compiler that carries these
       # checksums: they are not committed, so a rebuild from the tag has none, and a release version is
       # not built without them.
@@ -127,8 +122,97 @@ jobs:
           name: maven-repository
           path: maven-repo
 
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-checksums
+          path: ${{ env.CHECKSUMS }}
+
+      # Every file of the publication and its SHA-256, as scripts/central-publication.sh defines
+      # them. Attached to the release by `release`, after the acceptance, so the release holding it
+      # says this publication was accepted, and scripts/publish-to-central.sh publishes only a
+      # publication that is this one, file for file.
+      - name: The record of the publication
+        run: |
+          . scripts/central-publication.sh
+          publication_digest maven-repo "$VERSION" > publication-checksums.sha256
+          test -s publication-checksums.sha256
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: publication-checksums
+          path: publication-checksums.sha256
+
+  # The testkit as an author outside this repository has it, on each platform a bundle is built for: a
+  # project depending on the API and the testkit in this publication, and on nothing else of it, builds
+  # a library with the driver the publication's compiler fetches for that platform, held to the
+  # checksum it carries, and tests a generator. So every bundle is run, on the platform it is for, by
+  # the compiler that is to be published, before anything is.
+  #
+  # Each job is given its own platform's bundle and no other, and the script is told which that is:
+  # a compiler that asked this machine for another platform's bundle finds none and fails, so a pass
+  # is that platform's bundle run and not whichever the compiler picked. The pairs of platform and
+  # runner are the bundle job's, written the same way (ThePlatformsAReleaseBuildsAreTheOnesTheCompilerNamesTest).
+  acceptance:
+    needs: publication
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            on: ubuntu-latest
+          - platform: linux-aarch64
+            on: ubuntu-24.04-arm
+          - platform: macos-aarch64
+            on: macos-latest
+          - platform: macos-x86_64
+            on: macos-15-intel
+    runs-on: ${{ matrix.on }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: bundle-${{ matrix.platform }}
+          path: dist
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: maven-repository
+          path: maven-repo
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - run: scripts/testkit-acceptance.sh maven-repo "${GITHUB_REF_NAME#v}" dist "${{ matrix.platform }}"
+
+  release:
+    needs: acceptance
+    runs-on: ubuntu-latest
+    # The one job that writes: it creates the release, and runs nothing it built.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: bundle-*
+          merge-multiple: true
+          path: dist
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-checksums
+          path: checksums
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: publication-checksums
+          path: checksums
+
       - run: >-
-          gh release create "$GITHUB_REF_NAME" dist/*.zip "$CHECKSUMS" --verify-tag --generate-notes
-          --title "$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" dist/*.zip checksums/release-checksums.properties
+          checksums/publication-checksums.sha256
+          --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$GITHUB_REF_NAME"
         env:
           GH_TOKEN: ${{ github.token }}
