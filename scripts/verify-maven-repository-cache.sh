@@ -95,12 +95,14 @@ fi
 # jar is begun and never ended.
 python3 -I -B "$root/scripts/maven-repository-that-fails.py" "$scratch/port" &
 server=$!
-for _ in $(seq 1 100); do
-    [ -s "$scratch/port" ] && break
-    sleep 0.1
+# Each wait lasts as long as what it waits for takes, which a runner's first Python or JVM can take
+# seconds to, and no longer than that is running: what ends it is a process that stopped, never a
+# count of tries.
+while [ ! -s "$scratch/port" ] && kill -0 "$server" 2>/dev/null; do
+    sleep 0.02
 done
 if [ ! -s "$scratch/port" ]; then
-    echo "the repository made here did not start" >&2
+    echo "the repository made here stopped before it listened" >&2
     exit 1
 fi
 printf '<settings><mirrors><mirror><id>here</id><mirrorOf>*</mirrorOf><url>http://127.0.0.1:%s/</url></mirror></mirrors></settings>\n' \
@@ -126,16 +128,15 @@ MAVEN_OPTS="-XX:TieredStopAtLevel=1 -XX:+UseSerialGC" mvn -B -s "$scratch/settin
     validate > "$scratch/maven.log" 2>&1 &
 maven=$!
 begun=""
-for _ in $(seq 1 600); do
+while [ -z "$begun" ] && kill -0 "$maven" 2>/dev/null; do
+    sleep 0.02
     begun="$(find "$scratch/local" -name 'd-1.jar.*.tmp' 2>/dev/null)" || begun=""
-    [ -n "$begun" ] && break
-    sleep 0.1
 done
 kill -9 "$maven" 2>/dev/null || true
 wait "$maven" 2>/dev/null || true
 maven=""
 if [ -z "$begun" ]; then
-    fail "Maven did not begin d's jar: $(tail -n 20 "$scratch/maven.log")"
+    fail "Maven ended before it began d's jar: $(tail -n 20 "$scratch/maven.log")"
 else
     decides "a download completed and one killed" \
         "$(printf 'key=maven-v1-test-build:1-1\npath=%s\nany=true' "$scratch/local/cached")"

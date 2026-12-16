@@ -228,7 +228,7 @@ final class Workflow {
         @Override
         public Tag resolve(NodeId kind, String value, boolean implicit) {
             Tag tag = super.resolve(kind, value, implicit);
-            return Tag.BOOL.equals(tag) && !TRUE_OR_FALSE.matcher(value).matches() ? Tag.STR : tag;
+            return (Tag.BOOL.equals(tag) && !TRUE_OR_FALSE.matcher(value).matches()) ? Tag.STR : tag;
         }
     }
 
