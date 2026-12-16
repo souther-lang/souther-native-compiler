@@ -77,8 +77,18 @@ class TheRuntimesCallsAreOfTheTypesItsGenerationRecordsTest {
             Map.entry("souther_decoded_issue", "decoded_issue"),
             Map.entry("souther_issue_code", "issue_text"),
             Map.entry("souther_issue_message_key", "issue_text"),
-            Map.entry("souther_issue_path", "issue_text"),
+            Map.entry("souther_issue_steps", "issue_steps"),
+            Map.entry("souther_issue_step_key", "issue_step_key"),
+            Map.entry("souther_issue_step_index", "issue_step_index"),
             Map.entry("souther_issue_meta", "issue_text"));
+
+    /**
+     * The runtime's functions the module does not call, each with why: a function the record has
+     * and the module neither calls nor names here is one it was not written for.
+     */
+    private static final Map<String, String> NOT_CALLED = Map.of(
+            "souther_issue_path", "the place of an issue as a JSON Pointer, which a C host prints;"
+                    + " the module reads the place step by step, a key apart from an index");
 
     /**
      * The runtime's functions a host calls in the generation the module calls a library as, read
@@ -156,6 +166,9 @@ class TheRuntimesCallsAreOfTheTypesItsGenerationRecordsTest {
         Map<String, String> written = written();
 
         Map<String, Function> recorded = recorded();
+        assertThat(recorded.keySet()).as("what the module does not call is the generation's")
+                .containsAll(NOT_CALLED.keySet());
+        recorded.keySet().removeAll(NOT_CALLED.keySet());
         assertThat(SHIM.keySet()).as("every function of the runtime the library exports has a shim")
                 .isEqualTo(recorded.keySet());
         assertThat(new java.util.TreeSet<>(looked())).as("and is looked up when a library is loaded")

@@ -1,7 +1,6 @@
 package souther.bindings.php;
 
 import souther.nativecode.Generated;
-import souther.bindings.Manifest;
 import souther.nativecode.ManifestReader;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
@@ -155,7 +154,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
 
         assertThat(Files.readString(behaviorFile(written, "Twice"))).contains("function call(");
         assertThat(Files.readString(behaviorFile(written, "Shifted"))).contains(
-                "function call(\\Souther\\Runtime\\Date $day, int $n): \\Souther\\Runtime\\Date");
+                "function call(\\Souther\\Runtime\\Date $day, mixed $n): \\Souther\\Runtime\\Date");
         assertThat(Files.readString(behaviorFile(written, "ClockOf"))).contains(
                 "function call(\\Souther\\Runtime\\DateTime $at): \\Souther\\Runtime\\Time");
         assertThat(Files.readString(behaviorFile(written, "Seen"))).contains(
@@ -301,7 +300,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
         String written = behavior(generated, "Find");
 
         assertThat(written).contains(
-                "call(int $id):"
+                "call(mixed $id):"
                         + " \\Acme\\Billing\\M\\Found|\\Acme\\Billing\\M\\Missing",
                 "$session->ffi()->souther" + ManifestReader.ABI + "_m_m_b_find_answer_case($answer)",
                 "0 => new \\Acme\\Billing\\M\\Found($session->held($answer))",
@@ -568,7 +567,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 """), "Renew");
 
         assertThat(written).contains(
-                "call(int $session, int $ffi): int",
+                "call(mixed $session, mixed $ffi): int",
                 "$session_ = \\Acme\\Billing\\Binding::session();",
                 "$ffi_ = $session_->call();");
     }
@@ -604,7 +603,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
                         "public function _nativeHandle(): \\Souther\\Runtime\\NativeHandle");
         assertThat(Files.readString(generated.root().resolve("M").resolve("Data")
                 .resolve("Declared").resolve("Tag.php")))
-                .contains("public static function new(bool $encode, bool $decode, int $nativeHandle)",
+                .contains("public static function new(mixed $encode, mixed $decode, mixed $nativeHandle)",
                         "public static function encode(\\Acme\\Billing\\M\\Tag $value): string");
         everyFileIsPhp(generated);
     }
@@ -625,8 +624,10 @@ class APhpBindingIsWrittenFromTheManifestTest {
     }
 
     /**
-     * What generated code calls of the runtime is the version the runtime says it is: the two are
-     * written in two languages, and a binding refuses to load over a runtime of another version.
+     * What generated code calls of the runtime is the version the runtime says it is: the generator
+     * reads it from the declaration copied into its jar, and this asks PHP what the runtime's own
+     * file declares, so that a declaration the generator's reading takes for another number is a
+     * failure here and not a binding that refuses to load.
      */
     @Test
     void theRuntimeSpeaksTheVersionABindingIsWrittenFor() throws Exception {
@@ -634,7 +635,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
 
         assertThat(Php.ran(List.of("-r", "require '" + binding.toAbsolutePath()
                 + "'; echo \\Souther\\Runtime\\Binding::PROTOCOL;")))
-                .isEqualTo(String.valueOf(PhpBindings.RUNTIME_PROTOCOL));
+                .isEqualTo(String.valueOf(RuntimeProtocol.the()));
     }
 
     /**

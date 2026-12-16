@@ -306,6 +306,20 @@ pub const GENERATIONS: &[(u32, &str)] = &[
          names no reason answers `RUN_NO_ROOM` where nothing was written, where it trapped \
          (souther-native-compiler#175)",
     ),
+    (
+        17,
+        "a host hands a value of its own to a type's reading as its Raoh observed it, in the host \
+         value form (`HOST_VALUE_FORM`), where a PHP host wrote every container as an object and \
+         the reading took one keyed by its indices for an array, and the other hosts wrote JSON \
+         text and decided `required` and `type_mismatch` themselves; bytes that are not the form \
+         come to `DECODED_UNREADABLE`; and an issue's place is answered step by step, each a key \
+         or an index (`souther_issue_steps`, `_step_key`, `_step_index`), where it was only the \
+         JSON Pointer a host read back and could not tell `/0` of a key from `/0` of an index; \
+         and a map a host hands over under two keys the model holds equal is refused with \
+         `HOST_ADMISSION_DUPLICATE_KEY` (`souther_map_admitted`) before the call begins, where it \
+         was taken as `Map.fromList` takes a list and the later value won \
+         (souther-lang/souther#3406)",
+    ),
 ];
 
 /// Whether a module's name can stand in a symbol: it carries no `$`, which is what every symbol
@@ -812,15 +826,13 @@ pub fn host_decode_symbol(module: &str, name: &str) -> String {
     format!("{}_decode", host_under(module, 't', name))
 }
 
-/// Where a host reads a value of a declared type out of a value it built itself, written out with
-/// every container as an object keyed as the host keyed it: `(bytes, length, out) -> status`, as
-/// [`host_decode_symbol`] in every other respect.
+/// Where a host reads a value of a declared type out of a value of its own, as its Raoh observed
+/// it and wrote it in the host value form ([`HOST_VALUE_FORM`]): `(bytes, length, out) ->
+/// status`, as [`host_decode_symbol`] in every other respect.
 ///
-/// For a host whose one container is an ordered map, as PHP's array is. To such a host a list is
-/// the map keyed by its indices and an empty list is its empty object, so its value cannot say of
-/// a container which of the two it is, and text written from it would have to guess. Written with
-/// every container as an object, it loses nothing, and the reading takes a map keyed by its
-/// indices as an array where the declaration holds one there ([`DECODE_HOST_BEGIN`]).
+/// A host's Raoh says what each value is as input, and the form carries that and nothing decided
+/// from it: what a reading of the type takes, and what it finds wrong, is the reading's to say, as
+/// it says it of text.
 pub fn host_decode_host_value_symbol(module: &str, name: &str) -> String {
     format!("{}_decode_host", host_under(module, 't', name))
 }
@@ -1786,6 +1798,10 @@ pub const MAP_TO_LIST: &str = "souther_map_to_list";
 /// The map of a list of pairs, a later pair's value winning where two keys are equal, under the
 /// earlier pair's key.
 pub const MAP_FROM_LIST: &str = "souther_map_from_list";
+/// The map of a list of pairs a host handed over, written through room, answering whether it was:
+/// where two keys are equal it writes nothing and answers false, which the call it was handed to
+/// answers as [`HOST_ADMISSION_DUPLICATE_KEY`].
+pub const MAP_ADMITTED: &str = "souther_map_admitted";
 /// Whether two maps hold equal values under the same keys.
 pub const MAP_EQUAL: &str = "souther_map_equal";
 /// A map's hash, from its keys' kept hashes and its values' hashes under the function handed over.
@@ -2050,10 +2066,95 @@ pub const EXTERNAL_ENTRIES: &str = "souther_external_entries";
 /// not answered. The reading, its issues and every string they hold are taken from the arena; the
 /// document is not, and ending or abandoning a reading is what drops it.
 pub const DECODE_BEGIN: &str = "souther_decode_begin";
-/// `(bytes, length) -> reading`, as [`DECODE_BEGIN`], for a value a host built out of ordered
-/// maps and wrote with every container as an object ([`host_decode_host_value_symbol`]): a map
-/// keyed by its indices is read as an array wherever the reader takes one.
+/// `(bytes, length) -> reading`, as [`DECODE_BEGIN`], for a value of a host's written in the host
+/// value form ([`HOST_VALUE_FORM`], [`host_decode_host_value_symbol`]).
 pub const DECODE_HOST_BEGIN: &str = "souther_decode_host_begin";
+
+/// How a host hands a value of its own to a reading ([`DECODE_HOST_BEGIN`]): what its Raoh
+/// observed of the value, each place as the kind it is, written as one tag byte (`HOST_VALUE_*`)
+/// and what that kind holds. In the words a generation records.
+///
+/// The host's Raoh says what a value is as input, and the form says that and nothing the host
+/// decided from it: a missing value is handed as missing and not answered `required`, a value of
+/// no kind of the input model as what Raoh calls it in an issue's `actual` and not answered
+/// `type_mismatch`. A reading says what it finds wrong in it as it says it of text.
+///
+/// The bytes are a datum ([`HOST_INPUT_CONTRACT`]). A host's Raoh never hands what the form
+/// refuses — a string or a key that is not UTF-8, a number that is no JSON number, an object that
+/// names a member twice — so bytes that hold one, or a tag none of these is, or bytes left over,
+/// are a binding that broke the form: the reading comes to [`DECODED_UNREADABLE`], which no input
+/// is, and not to an issue a reading found in input.
+pub const HOST_VALUE_FORM: &[(&str, &str)] = &[
+    (
+        "observed",
+        "a place is the kind the host's Raoh observed it as, and nothing the host decided from it",
+    ),
+    (
+        "written",
+        "a tag byte, then what the kind holds; every length, count and float's bits as eight \
+         bytes, little-endian; text as UTF-8; a float's bits are followed by the decimal its \
+         host's Raoh reads it as, a JSON number, empty where the float is no number",
+    ),
+    (
+        "deepest",
+        "containers, the tags of HOST_VALUE_CONTAINERS, an empty one included, nest at most \
+         HOST_VALUE_DEEPEST deep; a container deeper, in a value that holds itself too, is \
+         written HOST_VALUE_DEEPER in its place, and the reading comes to no document at byte \
+         nought, as text that nests deeper does",
+    ),
+    (
+        "unreadable",
+        "bytes that are not the form, or that hold what a Raoh never observes, come to \
+         DECODED_UNREADABLE",
+    ),
+];
+/// A value that is not there: a member a field's decoder is handed none of.
+pub const HOST_VALUE_MISSING: u8 = 0;
+/// `null`.
+pub const HOST_VALUE_NULL: u8 = 1;
+/// `false`.
+pub const HOST_VALUE_FALSE: u8 = 2;
+/// `true`.
+pub const HOST_VALUE_TRUE: u8 = 3;
+/// A string: its length and its UTF-8.
+pub const HOST_VALUE_STRING: u8 = 4;
+/// A number as the lexeme of a JSON number: its length and its ASCII. A host integer is handed as
+/// its decimal, which every reading reads as it reads the lexeme.
+pub const HOST_VALUE_NUMBER: u8 = 5;
+/// A number handed over as a binary float, which a reading reads as the float it is and not as a
+/// lexeme: the bits of the float64, then the length and ASCII of the JSON number the host's Raoh
+/// reads it as a decimal, which is empty for an infinity or NaN and only for one. A float32 is
+/// handed as the float64 it is exactly. The decimal is the host Raoh's own reading, carried so that
+/// a reading of a `Decimal` takes it and never works it out again from the bits.
+///
+/// A reading holds the decimal to the shape of a JSON number, empty exactly where the bits are no
+/// number, and not to the value of the bits: the form is written by a binding runtime, which the
+/// library trusts as it trusts the rest of what it is handed, and a decimal that named another
+/// number than the bits would be that runtime's fault, as a wrong tag would be. What holds each
+/// runtime's decimal to its Raoh's reading is that runtime's tests against its Raoh.
+pub const HOST_VALUE_FLOAT: u8 = 6;
+/// An array: how many elements, and each.
+pub const HOST_VALUE_ARRAY: u8 = 7;
+/// An object: how many members, and each as its key's length, its UTF-8, and its value.
+pub const HOST_VALUE_OBJECT: u8 = 8;
+/// What a host's Raoh reads both as an empty array and as an empty object, as PHP's `[]`.
+pub const HOST_VALUE_EMPTY_ARRAY_OR_OBJECT: u8 = 9;
+/// A value of no kind of the input model: the length and UTF-8 of what Raoh names it in an issue's
+/// `actual`.
+pub const HOST_VALUE_UNSUPPORTED: u8 = 10;
+/// The value goes on deeper than the form nests ([`HOST_VALUE_DEEPEST`]).
+pub const HOST_VALUE_DEEPER: u8 = 11;
+/// How many containers the host value form nests at most, as many as text may.
+pub const HOST_VALUE_DEEPEST: u32 = 200;
+/// The tags that open a container, which [`HOST_VALUE_DEEPEST`] counts: each holds places of its
+/// own, or would as text, where an empty `[]` or `{}` opens a level as a full one does. A writer
+/// asks this of the tag it is about to write, and the reading of the tag it read, so the two count
+/// the same levels.
+pub const HOST_VALUE_CONTAINERS: &[u8] = &[
+    HOST_VALUE_ARRAY,
+    HOST_VALUE_OBJECT,
+    HOST_VALUE_EMPTY_ARRAY_OR_OBJECT,
+];
 /// `() -> reading`: a reading of no document, for a host's construction of a value
 /// ([`host_constructor_symbol`]), which reads nothing and records what a clause that did not hold
 /// says at the value's own place, the way a reader of the type records it. Ended and abandoned as
@@ -2219,7 +2320,7 @@ pub const READ_MAP_MIN_SIZE: &str = "souther_read_map_min_size";
 /// `(path, reading, map, i64) -> bool`: at most that many, `too_big`.
 pub const READ_MAP_MAX_SIZE: &str = "souther_read_map_max_size";
 
-/// What a host asks a reading once a decoder has answered it. `(reading) -> i32`, one of the three
+/// What a host asks a reading once a decoder has answered it. `(reading) -> i32`, one of the four
 /// below.
 pub const DECODED_OUTCOME: &str = "souther_decoded_outcome";
 /// The document was read as a value, which `DECODED_VALUE_OF` answers.
@@ -2228,13 +2329,28 @@ pub const DECODED_VALUE: i32 = 0;
 pub const DECODED_ISSUES: i32 = 1;
 /// The bytes are not JSON, and `DECODED_MALFORMED_AT` says where they stopped being it.
 pub const DECODED_MALFORMED: i32 = 2;
-/// That a reading's outcomes are three numbers and not fewer: a host tells them apart by the
+/// The bytes a host handed as a value of its own are not the host value form
+/// ([`HOST_VALUE_FORM`]): no input was handed, and the binding that wrote them broke the form.
+pub const DECODED_UNREADABLE: i32 = 3;
+/// That a reading's outcomes are four numbers and not fewer: a host tells them apart by the
 /// number, so two outcomes answered alike would be one it could not read.
-const _: () = assert!(
-    DECODED_VALUE != DECODED_ISSUES
-        && DECODED_ISSUES != DECODED_MALFORMED
-        && DECODED_VALUE != DECODED_MALFORMED
-);
+const _: () = {
+    let outcomes = [
+        DECODED_VALUE,
+        DECODED_ISSUES,
+        DECODED_MALFORMED,
+        DECODED_UNREADABLE,
+    ];
+    let mut at = 0;
+    while at < outcomes.len() {
+        let mut other = at + 1;
+        while other < outcomes.len() {
+            assert!(outcomes[at] != outcomes[other]);
+            other += 1;
+        }
+        at += 1;
+    }
+};
 /// `(reading) -> value`.
 pub const DECODED_VALUE_OF: &str = "souther_decoded_value";
 /// `(reading) -> i64`: the offset of the first byte that could not be read.
@@ -2248,8 +2364,16 @@ pub const ISSUE_CODE: &str = "souther_issue_code";
 /// `(issue) -> string`: the key a resolver picks its wording by, Raoh's, and the code where Raoh
 /// gives none of its own.
 pub const ISSUE_MESSAGE_KEY: &str = "souther_issue_message_key";
-/// `(issue) -> string`: a JSON Pointer, empty for the document's root.
+/// `(issue) -> string`: a JSON Pointer, empty for the document's root, written from the issue's
+/// steps where it is asked for, for a host that reads a pointer.
 pub const ISSUE_PATH: &str = "souther_issue_path";
+/// `(issue) -> i64`: how many steps down from the document's root the issue was found.
+pub const ISSUE_STEPS: &str = "souther_issue_steps";
+/// `(issue, i64) -> string`: the key that step is, or null where it is an index or there is none.
+pub const ISSUE_STEP_KEY: &str = "souther_issue_step_key";
+/// `(issue, i64) -> i64`: the index that step is, or below nought where it is a key or there is
+/// none.
+pub const ISSUE_STEP_INDEX: &str = "souther_issue_step_index";
 /// `(issue) -> string`: what Raoh calls its metadata, as a JSON object of a member for each name,
 /// each value written as [`META_TYPES`] says.
 pub const ISSUE_META: &str = "souther_issue_meta";
@@ -3128,6 +3252,21 @@ pub const HOST_RUNTIME: &[RuntimeFunction] = {
             name: ISSUE_PATH,
             takes: &[Given(Issue)],
             answers: Some(String),
+        },
+        RuntimeFunction {
+            name: ISSUE_STEPS,
+            takes: &[Given(Issue)],
+            answers: Some(Count),
+        },
+        RuntimeFunction {
+            name: ISSUE_STEP_KEY,
+            takes: &[Given(Issue), Given(Count)],
+            answers: Some(String),
+        },
+        RuntimeFunction {
+            name: ISSUE_STEP_INDEX,
+            takes: &[Given(Issue), Given(Count)],
+            answers: Some(Count),
         },
         RuntimeFunction {
             name: ISSUE_META,
@@ -4526,6 +4665,11 @@ pub const GENERATED_RUNTIME: &[GeneratedCall] = {
             answers: Some(Map),
         },
         GeneratedCall {
+            name: MAP_ADMITTED,
+            takes: &[Given(Host(List)), Given(Hasher), Given(Equality), Room(Map)],
+            answers: Some(Host(Bool)),
+        },
+        GeneratedCall {
             name: MAP_EQUAL,
             takes: &[Given(Map), Given(Map), Given(Equality), Given(Equality)],
             answers: Some(Host(Bool)),
@@ -4684,6 +4828,28 @@ pub const RUN_NO_ROOM: Status = 0x7fff_fffb;
 /// them as it names those.
 pub const EXECUTION_STATUSES: &[(&str, Status)] = &[("RUN_NO_ROOM", RUN_NO_ROOM)];
 
+/// A value a host handed over holds a map under two keys the map's key type holds equal, which no
+/// map is: the host's own map kept them apart, and the model's equality does not.
+///
+/// Answered where the value is taken in, before the call it was handed to begins: the behavior's
+/// body, a constructor's clauses and a type's invariants are never run over it. A value a host's
+/// implementation of a behavior answers is taken in the same way, and the call that asked it
+/// answers this, as it answers what the model would have, and not [`HOST_EXCEPTION`] or
+/// [`INJECTION_PROTOCOL_VIOLATION`]: the implementation answered, and what it answered is refused.
+/// Two keys a host's map had already made one before handing it over are no longer two, and
+/// nothing here can say they were.
+///
+/// Not a language abort: no computation of the model came to it. Not one an implementation may
+/// answer either ([`IMPLEMENTATION_ANSWERS`]). The values and scopes open around the call are as
+/// they were, as for every status a call answers without a value ([`SCOPE_CONTRACT`]).
+pub const HOST_ADMISSION_DUPLICATE_KEY: Status = 0x7fff_fffa;
+
+/// The statuses a call answers where a value a host handed over is not one the model holds, by the
+/// names a host is told them under. Reserved beside [`HOST_STATUSES`], and a header names them as
+/// it names those.
+pub const ADMISSION_STATUSES: &[(&str, Status)] =
+    &[("HOST_ADMISSION_DUPLICATE_KEY", HOST_ADMISSION_DUPLICATE_KEY)];
+
 /// What a function working out an exact answer answers where it wrote it ([`Word::Settled`]). One,
 /// as a truth that it wrote is.
 pub const SETTLED_WROTE: u8 = 1;
@@ -4754,8 +4920,8 @@ mod tests {
     }
 
     use super::{
-        ABI_GENERATION, EXAMPLE_STATUSES, EXECUTION_STATUSES, FAKE_NO_OUTPUT, FIRST_FIELD,
-        HOST_STATUSES, HostFunctionOperation, HostLeaf, HostListOperation, HostShape,
+        ABI_GENERATION, ADMISSION_STATUSES, EXAMPLE_STATUSES, EXECUTION_STATUSES, FAKE_NO_OUTPUT,
+        FIRST_FIELD, HOST_STATUSES, HostFunctionOperation, HostLeaf, HostListOperation, HostShape,
         IMPLEMENTATION_ANSWERS, INJECTION_PROTOCOL_VIOLATION, INJECTION_UNBOUND, SLOT, TOKEN,
         WHICH, behavior_symbol, boundary_symbol, checked_constructor_symbol, constructor_symbol,
         example_symbol, field_at, held_symbol, home_symbol, host_behavior_answer_case_symbol,
@@ -4783,13 +4949,13 @@ mod tests {
     fn a_behavior_is_reached_by_its_module_and_its_name() {
         assert_eq!(
             behavior_symbol("calculation", "add"),
-            "souther16.calculation.add"
+            "souther17.calculation.add"
         );
     }
 
     #[test]
     fn a_dotted_module_keeps_its_dots() {
-        assert_eq!(behavior_symbol("lib.pub", "bill"), "souther16.lib.pub.bill");
+        assert_eq!(behavior_symbol("lib.pub", "bill"), "souther17.lib.pub.bill");
     }
 
     /// What the reading rests on. Were this admitted, `a.b` / `c` and `a` / `b.c` would be spelt
@@ -4829,7 +4995,7 @@ mod tests {
     fn each_row_of_a_behavior_is_its_own_symbol() {
         assert_eq!(
             example_symbol("calculation", "add", 0),
-            "souther16.calculation.add$example$0"
+            "souther17.calculation.add$example$0"
         );
         assert_ne!(
             example_symbol("calculation", "add", 0),
@@ -4844,7 +5010,7 @@ mod tests {
     #[test]
     fn an_entry_and_its_boundary_are_two_symbols() {
         let entry = behavior_symbol("shop", "quote");
-        assert_eq!(boundary_symbol(&entry), "souther16.shop.quote$boundary");
+        assert_eq!(boundary_symbol(&entry), "souther17.shop.quote$boundary");
         assert_ne!(boundary_symbol(&entry), entry);
         assert_ne!(
             boundary_symbol(&example_symbol("shop", "quote", 0)),
@@ -4915,7 +5081,7 @@ mod tests {
     fn a_published_value_is_reached_by_its_module_and_its_name() {
         assert_eq!(
             value_symbol("pricing", "standard"),
-            "souther16.pricing$value$standard"
+            "souther17.pricing$value$standard"
         );
     }
 
@@ -4953,7 +5119,7 @@ mod tests {
     fn a_type_is_built_through_its_module_and_its_name() {
         assert_eq!(
             constructor_symbol("pricing", "Amount"),
-            "souther16.pricing$construct$Amount"
+            "souther17.pricing$construct$Amount"
         );
     }
 
@@ -4973,7 +5139,7 @@ mod tests {
     fn what_decides_a_construction_is_reached_by_the_types_module_and_name() {
         assert_eq!(
             checked_constructor_symbol("pricing", "Amount"),
-            "souther16.pricing$checked$Amount"
+            "souther17.pricing$checked$Amount"
         );
     }
 
@@ -5003,23 +5169,23 @@ mod tests {
     fn a_host_reaches_a_type_under_its_module_and_its_name() {
         assert_eq!(
             host_constructor_symbol("pricing", "Amount"),
-            "souther16_m_pricing_t_Amount_construct"
+            "souther17_m_pricing_t_Amount_construct"
         );
         assert_eq!(
             host_field_symbol("pricing", "Amount", "value"),
-            "souther16_m_pricing_t_Amount_f_value"
+            "souther17_m_pricing_t_Amount_f_value"
         );
         assert_eq!(
             host_case_symbol("pricing", "Result"),
-            "souther16_m_pricing_t_Result_case"
+            "souther17_m_pricing_t_Result_case"
         );
         assert_eq!(
             host_decode_symbol("pricing", "Amount"),
-            "souther16_m_pricing_t_Amount_decode"
+            "souther17_m_pricing_t_Amount_decode"
         );
         assert_eq!(
             host_encode_symbol("pricing", "Amount"),
-            "souther16_m_pricing_t_Amount_encode"
+            "souther17_m_pricing_t_Amount_encode"
         );
     }
 
@@ -5027,15 +5193,15 @@ mod tests {
     fn a_host_reaches_a_behavior_and_a_value_under_their_module() {
         assert_eq!(
             host_behavior_symbol("lib.shop", "quote"),
-            "souther16_m_lib_m_shop_b_quote"
+            "souther17_m_lib_m_shop_b_quote"
         );
         assert_eq!(
             host_value_symbol("lib.shop", "standard"),
-            "souther16_m_lib_m_shop_v_standard"
+            "souther17_m_lib_m_shop_v_standard"
         );
         assert_eq!(
             host_behavior_answer_case_symbol("lib.shop", "find"),
-            "souther16_m_lib_m_shop_b_find_answer_case"
+            "souther17_m_lib_m_shop_b_find_answer_case"
         );
     }
 
@@ -5048,7 +5214,7 @@ mod tests {
                 &HostShape::Leaf(Value),
                 HostListOperation::Construct
             ),
-            "souther16_m_shop_l_value_construct"
+            "souther17_m_shop_l_value_construct"
         );
         assert_eq!(
             host_list_symbol(
@@ -5056,7 +5222,7 @@ mod tests {
                 &HostShape::Option(Box::new(HostShape::Leaf(Int))),
                 HostListOperation::At
             ),
-            "souther16_m_lib_m_shop_l_o_int_at"
+            "souther17_m_lib_m_shop_l_o_int_at"
         );
         assert_eq!(
             host_list_symbol(
@@ -5067,7 +5233,7 @@ mod tests {
                 ]))),
                 HostListOperation::Length
             ),
-            "souther16_m_shop_l_l_t2_int_o_bool_length"
+            "souther17_m_shop_l_l_t2_int_o_bool_length"
         );
     }
 
@@ -5080,11 +5246,11 @@ mod tests {
         };
         assert_eq!(
             host_function_symbol("shop", &function, HostFunctionOperation::Call),
-            "souther16_m_shop_fn_f2_int_string_o_int_call"
+            "souther17_m_shop_fn_f2_int_string_o_int_call"
         );
         assert_eq!(
             host_function_symbol("shop", &function, HostFunctionOperation::Implement),
-            "souther16_m_shop_fn_f2_int_string_o_int_implement"
+            "souther17_m_shop_fn_f2_int_string_o_int_implement"
         );
     }
 
@@ -5168,11 +5334,11 @@ mod tests {
     fn a_name_that_is_not_ascii_letters_and_digits_is_escaped() {
         assert_eq!(
             host_behavior_symbol("shop", "foo_bar"),
-            "souther16_m_shop_b_foo__bar"
+            "souther17_m_shop_b_foo__bar"
         );
         assert_eq!(
             host_behavior_symbol("shop", "数量"),
-            "souther16_m_shop_b__u6570__u91cf_"
+            "souther17_m_shop_b__u6570__u91cf_"
         );
     }
 
@@ -5182,7 +5348,7 @@ mod tests {
     fn a_type_is_read_through_its_module_and_its_name() {
         assert_eq!(
             reader_symbol("pricing", "Amount"),
-            "souther16.pricing$read$Amount"
+            "souther17.pricing$read$Amount"
         );
     }
 
@@ -5411,6 +5577,7 @@ mod tests {
         for (name, number) in HOST_STATUSES
             .iter()
             .chain(EXECUTION_STATUSES)
+            .chain(ADMISSION_STATUSES)
             .chain(EXAMPLE_STATUSES)
         {
             assert!(!seen.contains(number), "{name} answers {number} twice");
@@ -5424,6 +5591,7 @@ mod tests {
         assert!(!IMPLEMENTATION_ANSWERS.contains(&INJECTION_PROTOCOL_VIOLATION));
         assert!(!IMPLEMENTATION_ANSWERS.contains(&FAKE_NO_OUTPUT));
         assert!(!IMPLEMENTATION_ANSWERS.contains(&super::RUN_NO_ROOM));
+        assert!(!IMPLEMENTATION_ANSWERS.contains(&super::HOST_ADMISSION_DUPLICATE_KEY));
     }
 
     /// Written is the byte a truth that it wrote is, and no place the byte false is, so a function

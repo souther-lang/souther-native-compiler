@@ -11,15 +11,17 @@ import static org.assertj.core.api.Assertions.assertThat;
  * behavior takes and answers, a field it builds a value with and reads back, and what a behavior
  * the host implements answers.
  *
- * <p>The library makes a set of what it is handed, so two members that are one are one, and a map
- * of the entries, the later of two under one key winning. The order a set or a map is handed back
- * in is no order the language says anything of, so the host sorts what it prints; what the value
- * is written as at a boundary is in the order the language fixes.
+ * <p>The library makes a set of what it is handed, so two members that are one are one. A map
+ * handed over under two keys that are one is refused with {@code DuplicateKey}, whether it is an
+ * argument, a field a value is built with or what an implementation returns, and the run goes on.
+ * The order a set or a map is handed back in is no order the language says anything of, so the
+ * host sorts what it prints; what the value is written as at a boundary is in the order the
+ * language fixes.
  */
 class APhpHostHandsOverAndReadsBackASetAndAMapTest {
 
     private static final String TALLY = """
-            module tally exposing ( Tally, sized, counted, total, tallied, asked )
+            module tally exposing ( Tally, sized, counted, total, tallied, asked, heavy )
 
             data Tally = { tags: Set<String>, counts: Map<String, Int> }
 
@@ -41,6 +43,12 @@ class APhpHostHandsOverAndReadsBackASetAndAMapTest {
             behavior asked : (n: Int) -> Int
                 depends on drawn
             let asked (n, drawn) = Set.size(drawn(n))
+
+            behavior weighed : (n: Int) -> Map<String, Int>
+
+            behavior heavy : (n: Int) -> Int
+                depends on weighed
+            let heavy (n, weighed) = Map.size(weighed(n))
             """;
 
     private static final String HOST = """
@@ -53,6 +61,15 @@ class APhpHostHandsOverAndReadsBackASetAndAMapTest {
             use Acme\\Tallying\\Binding;
             use Acme\\Tallying\\Tally\\Behavior;
             use Acme\\Tallying\\Tally\\Data\\Declared;
+            use Souther\\Runtime\\DuplicateKey;
+
+            function refused(\\Closure $call): string {
+                try {
+                    return 'answered ' . $call();
+                } catch (DuplicateKey $refused) {
+                    return 'refused';
+                }
+            }
 
             /** @param list<string|int> $members */
             function sorted(array $members): string {
@@ -71,7 +88,9 @@ class APhpHostHandsOverAndReadsBackASetAndAMapTest {
             $binding->run(function (): void {
                 echo "sized: ", Behavior\\Sized::call([3, 1, 3, 2]), "\\n";
                 echo "counted: ", entries(Behavior\\Counted::call(['b', 'a', 'b'])), "\\n";
-                echo "total: ", Behavior\\Total::call([['a', 1], ['b', 2], ['a', 5]]), "\\n";
+                echo "total: ", Behavior\\Total::call([['a', 1], ['b', 2], ['c', 4]]), "\\n";
+                echo "total of a key twice: ", refused(fn () => Behavior\\Total::call([['a', 1], ['b', 2], ['a', 5]])), "\\n";
+                echo "built with a key twice: ", refused(fn () => Declared\\Tally::new([], [['k', 1], ['k', 2]])->isOk()), "\\n";
                 $tally = Declared\\Tally::new(['y', 'x', 'y'], [['k', 1], ['j', 2]])->getOrThrow();
                 echo "tags: ", sorted($tally->tags()), "\\n";
                 echo "counts: ", entries($tally->counts()), "\\n";
@@ -82,18 +101,30 @@ class APhpHostHandsOverAndReadsBackASetAndAMapTest {
 
             $drawing = Behavior\\Drawn::implement(fn (int $n): array => [$n, 1, $n, 2]);
             echo "asked: ", $binding->run(fn (): int => Behavior\\Asked::call(5), $drawing), "\\n";
+
+            $weighing = Behavior\\Weighed::implement(fn (int $n): array => [['a', $n], ['b', 1]]);
+            echo "heavy: ", $binding->run(fn (): int => Behavior\\Heavy::call(5), $weighing), "\\n";
+            $twice = Behavior\\Weighed::implement(fn (int $n): array => [['a', $n], ['a', 1]]);
+            echo "heavy of a key twice: ", $binding->run(function (): string {
+                $said = refused(fn () => Behavior\\Heavy::call(5));
+                return $said . ', then ' . Behavior\\Sized::call([1, 2]);
+            }, $twice), "\\n";
             """;
 
     private static final String ANSWERED = """
             sized: 3
             counted: a=1,b=2
             total: 7
+            total of a key twice: refused
+            built with a key twice: refused
             tags: x,y
             counts: j=2,k=1
             tallied: 202
             written: {"tags":["x","y"],"counts":{"j":2,"k":1}}
             read: x,y
             asked: 3
+            heavy: 2
+            heavy of a key twice: refused, then 2
             """;
 
     private static final HostSuite.Scenario SCENARIO =

@@ -112,9 +112,9 @@ class APhpHostComposesATypesDecoderWithItsOwnTest {
                 $out[] = 'a unit as an array: ' . said(Declared\\Free::decoder()->decode([]));
                 $out[] = 'keys where a list is taken: ' . said(Declared\\Lines::decoder()->decode(
                     ['lines' => ['first' => ['sku' => 'a', 'quantity' => 1]]]));
-                // A PHP list is the map keyed by its indices, and a unit reads that map as it reads
-                // the same object written as text.
-                $out[] = 'a map keyed by its indices where a unit is taken: ' . said(
+                // A non-empty PHP list is an array as raoh-php reads it, and no object, so a unit
+                // refuses it, where the object written as text with the same keys is one.
+                $out[] = 'a list where a unit is taken: ' . said(
                     Declared\\Voucher::decoder()->decode(['note' => 'x', 'perk' => [1]]));
                 $out[] = 'the same map as text: ' . said(Declared\\Free::decode('{"0":1}'));
                 $out[] = 'case alone: ' . said(Declared\\Corporation::decoder()->decode(
@@ -143,7 +143,7 @@ class APhpHostComposesATypesDecoderWithItsOwnTest {
             no units: ok Perks
             a unit as an array: ok Free
             keys where a list is taken: [/lines type_mismatch]
-            a map keyed by its indices where a unit is taken: ok Voucher
+            a list where a unit is taken: [/perk type_mismatch]
             the same map as text: ok Free
             case alone: ok Corporation
             """;

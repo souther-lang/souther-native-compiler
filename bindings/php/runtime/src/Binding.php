@@ -20,7 +20,7 @@ abstract class Binding
      * the ABI generations: every file of a binding reads it before it declares anything, so its
      * name and where it stands are the same in every version.
      */
-    public const PROTOCOL = 17;
+    public const PROTOCOL = 18;
 
     /**
      * What each version of the protocol moved, by its number, oldest first. The versions before the
@@ -95,6 +95,14 @@ abstract class Binding
         17 => 'what a class of a value hands a binding for it begins with an underscore, which no '
             . 'name of a model\'s does, so a field of any name is a method beside it '
             . '(NativeValue::_nativeHandle)',
+        18 => 'a type\'s decoder hands the library its PHP value as raoh-php\'s InputModel reads '
+            . 'it, through the library\'s reading of a host\'s value, which says what is wrong with '
+            . 'it; a library of the generation that takes that form, and answers an issue\'s place '
+            . 'step by step; a map handed over under two keys the model holds equal is refused with '
+            . 'HOST_ADMISSION_DUPLICATE_KEY, thrown as DuplicateKey, a SoutherFailure and not a '
+            . 'SoutherAbort, and a reserved status the runtime does not tell apart is a LogicException '
+            . 'and no SoutherAbort (Session::decoder, NativeLibrary::ABI_GENERATION, '
+            . 'NativeLibrary::failure, DuplicateKey)',
     ];
 
     /**

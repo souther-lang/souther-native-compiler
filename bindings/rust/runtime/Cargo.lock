@@ -195,9 +195,12 @@ name = "souther-binding-runtime"
 version = "0.3.0"
 dependencies = [
  "libloading",
+ "proc-macro2",
+ "quote",
  "raoh",
  "serde_json",
  "souther-native-abi",
+ "syn",
  "trybuild",
 ]
 

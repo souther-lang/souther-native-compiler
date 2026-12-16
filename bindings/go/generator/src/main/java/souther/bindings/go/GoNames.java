@@ -1,14 +1,16 @@
 package souther.bindings.go;
 
+import souther.bindings.Claimed;
 import souther.bindings.NotBindable;
 import souther.bindings.Output;
 
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.IntFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -162,23 +164,89 @@ final class GoNames {
     }
 
     /**
-     * The methods Go's own packages call on any value that has them, by their name and a signature
-     * a reader's can have: {@code String} ({@code fmt.Stringer}), {@code Error} (which makes a
-     * value an {@code error}) and {@code GoString} ({@code fmt.GoStringer}). A reader so called
-     * would change what printing a value says, and what a type switch on {@code error} takes.
+     * The methods Go's own packages call on any value that has them, each with the signature
+     * {@code () string}: {@code String} ({@code fmt.Stringer}), {@code Error} (which makes a value
+     * an {@code error}) and {@code GoString} ({@code fmt.GoStringer}). A method of one of these
+     * names and that signature makes the type implement the interface, which changes what printing
+     * a value says, and what a type switch on {@code error} takes. The same name with another
+     * signature implements nothing.
      */
     private static final Set<String> CALLED_BY_GO = Set.of("String", "Error", "GoString");
 
     /**
-     * What the method reading the field {@code name} is called: the name exported
-     * ({@link #exported}), with an underscore after it where Go's own packages would call it
-     * ({@link #CALLED_BY_GO}), as protoc-gen-go writes such a field. A field called
-     * {@code string_} beside one called {@code string} comes to the same reader, and the two are
-     * refused where readers are claimed.
+     * Whether a method {@code exported}, taking nothing and answering Go's own {@code string} where
+     * {@code answersString} says so, is one Go's own packages would call ({@link #CALLED_BY_GO}).
+     * Whether it answers {@code string} is a question of the type's identity: a defined type whose
+     * underlying type is {@code string} is another type, and implements none of them.
      */
-    static String reader(String name, String what) {
-        String exported = exported(name, what);
-        return CALLED_BY_GO.contains(exported) ? exported + "_" : exported;
+    static boolean calledByGo(String exported, boolean answersString) {
+        return answersString && CALLED_BY_GO.contains(exported);
+    }
+
+    /**
+     * The names of the methods reading a type's fields, one for each of {@code fields} in order,
+     * each claimed in {@code methods}. A field's reader is its name exported ({@link #exported}),
+     * except where Go's own packages would call it ({@link #calledByGo}): there it is the name with
+     * the fewest underscores after it that no reader has, as protoc-gen-go writes such a field.
+     * Every reader keeping its name takes it first, so which name a reader is given does not
+     * depend on the order the fields are declared in: beside a field {@code string_}, a field
+     * {@code string} of type {@code String} is read by {@code String__}.
+     *
+     * @param answersString for each field, whether its reader answers Go's own {@code string}
+     */
+    static List<String> readers(List<String> fields, List<Boolean> answersString,
+                                Function<String, String> what, Claimed methods) {
+        List<String> exported = fields.stream().map(it -> exported(it, what.apply(it))).toList();
+        List<Boolean> renamed = new ArrayList<>();
+        for (int at = 0; at < fields.size(); at++) {
+            renamed.add(calledByGo(exported.get(at), answersString.get(at)));
+        }
+        return assigned(exported, renamed, at -> what.apply(fields.get(at)), methods);
+    }
+
+    /**
+     * What Go calls the parameters named {@code names}, in order, each claimed in
+     * {@code claimed}: as each is, or, where the name means something already
+     * ({@link #reserved}), the name with the fewest underscores after it that no parameter has.
+     * Every parameter keeping its name takes it first, so a parameter {@code string} beside one
+     * called {@code string_} is {@code string__}, whichever comes first.
+     */
+    static List<String> locals(List<String> names, Function<String, String> what,
+                               Claimed claimed) {
+        for (String name : names) {
+            if (!isIdentifier(name) || name.equals("_")) {
+                throw new NotBindable(what.apply(name) + " is named `" + name + "`, which Go takes"
+                        + " for no name");
+            }
+        }
+        return assigned(names, names.stream().map(GoNames::reserved).toList(),
+                at -> what.apply(names.get(at)), claimed);
+    }
+
+    /**
+     * {@code names} claimed in {@code claimed}: each not {@code renamed} as it is, first, and then
+     * each renamed one as the name with the fewest underscores after it that is not taken, in
+     * order. Since what is kept is taken before anything is renamed, the name a renamed one gets
+     * depends on what else is there and not on where it stands.
+     */
+    private static List<String> assigned(List<String> names, List<Boolean> renamed,
+                                         IntFunction<String> what, Claimed claimed) {
+        String[] named = new String[names.size()];
+        for (int at = 0; at < names.size(); at++) {
+            if (!renamed.get(at)) {
+                named[at] = claimed.claim(names.get(at), what.apply(at));
+            }
+        }
+        for (int at = 0; at < names.size(); at++) {
+            if (renamed.get(at)) {
+                String name = names.get(at) + "_";
+                while (claimed.has(name)) {
+                    name += "_";
+                }
+                named[at] = claimed.claim(name, what.apply(at));
+            }
+        }
+        return List.of(named);
     }
 
     /**

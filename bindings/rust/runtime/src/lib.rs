@@ -58,3 +58,15 @@ pub use temporal::{Date, DateTime, Instant, NotATemporal, Time};
 
 /// Raoh, whose issues a reading answers, as this runtime was built against it.
 pub use raoh;
+
+/// Which version of what a generated crate calls of this crate this is. It moves when a crate
+/// generated before would call something this does not have, or call it as something it is not,
+/// whatever the crate's own version says: a generated crate asks for this one by a caret
+/// requirement, which takes a later release of the same minor, and states the protocol it was
+/// written for in a constant assertion, which fails its build over any other. What the crate offers
+/// under each protocol is recorded in `protocol/<n>.txt`, and its test fails on a change to the
+/// public surface that leaves this where it was.
+///
+/// It says nothing of the native library, whose ABI generation [`NativeLibrary::load`] asks it
+/// for.
+pub const PROTOCOL: u32 = 2;
