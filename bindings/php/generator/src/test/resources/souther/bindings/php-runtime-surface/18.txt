@@ -50,6 +50,9 @@ Souther\Runtime\Hosted::capability(): FFI\CData
 Souther\Runtime\HostedFunction final extends - implements 
 Souther\Runtime\HostedFunction::__construct(Souther\Runtime\FunctionSlot $slot, int $token, FFI\CData $room, FFI\CData $userdata): - 
 Souther\Runtime\HostedFunction::__destruct(): - 
+Souther\Runtime\ImplementationFailed final extends RuntimeException implements Souther\Runtime\SoutherFailure,Stringable,Throwable
+Souther\Runtime\ImplementationFailed::__construct(Souther\Runtime\SoutherFailure $failure): - 
+Souther\Runtime\ImplementationFailed::guarding(Closure $implementation): Closure static
 Souther\Runtime\Implemented final extends - implements Souther\Runtime\Requirement
 Souther\Runtime\Implemented::by(string $binding, string $behavior, Closure $implementation): Souther\Runtime\Implemented static
 Souther\Runtime\Implemented::capability(Souther\Runtime\Session $session): FFI\CData 

@@ -59,7 +59,7 @@ final class FunctionSlot
         return $session->functionOf($this, $closure, function () use ($session, $closure): CData {
             $ffi = $session->ffi();
             $token = $this->next++;
-            $this->closures[$token] = $closure;
+            $this->closures[$token] = ImplementationFailed::guarding($closure);
             $room = $ffi->new('souther_hosted_function');
             $userdata = $ffi->new('int64_t');
             $userdata->cdata = $token;

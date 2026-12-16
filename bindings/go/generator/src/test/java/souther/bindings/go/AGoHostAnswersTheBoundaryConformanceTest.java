@@ -18,6 +18,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * A Go host answers what every binding answers at the boundary ({@link BoundaryConformance}),
  * each value written as a Go literal raoh-go reads: an object a {@code map[string]any}, an array
  * a {@code []any} and a number an {@code int64}.
+ *
+ * <p>Who refused a call is asked as a Go host asks it: a {@code *souther.HostError} first, which
+ * wraps what an implementation returned and which {@code errors.Is} sees through, then an
+ * {@code *souther.Abort}, and only then {@code souther.ErrDuplicateKey}, which must be the error
+ * itself.
  */
 class AGoHostAnswersTheBoundaryConformanceTest {
 
@@ -32,6 +37,7 @@ class AGoHostAnswersTheBoundaryConformanceTest {
             case Value.Whole it -> "int64(" + it.number() + ")";
             case Value.Truth it -> String.valueOf(it.truth());
             case Value.Null it -> "nil";
+            case Value.Nested it -> "nested(" + it.levels() + ", " + go(it.inner()) + ")";
         };
     }
 
@@ -58,9 +64,11 @@ class AGoHostAnswersTheBoundaryConformanceTest {
     private static String host() {
         StringBuilder main = new StringBuilder();
         for (Reading it : BoundaryConformance.READINGS) {
-            main.append("\t\tfmt.Println(").append(quoted(it.name() + ":")).append(", said(")
-                    .append(it.type()).append(".Decoder(r).Decode(").append(go(it.value()))
-                    .append(")))\n");
+            String asked = it.asked().map(behavior -> " + asked(" + behavior + ".Call(r, v))").orElse("");
+            main.append("\t\t{\n\t\t\tv, err := ").append(it.type()).append(".Decoder(r).Decode(")
+                    .append(go(it.value())).append(")\n\t\t\tfmt.Println(").append(quoted(it.name() + ":"))
+                    .append(", said(err, func() string { return ").append(it.type()).append(".Encode(v)")
+                    .append(asked).append(" }))\n\t\t}\n");
         }
         for (Handing it : BoundaryConformance.HANDINGS) {
             String called = switch (it.into()) {
@@ -77,7 +85,7 @@ class AGoHostAnswersTheBoundaryConformanceTest {
         for (Answering it : BoundaryConformance.ANSWERINGS) {
             main.append("\t\tfmt.Println(").append(quoted(it.name() + ":"))
                     .append(", outcome(heavy.Bind(r, weighed.Implement(r, weighing{")
-                    .append(pairs(it.pairs())).append(", ").append(it.fails())
+                    .append(pairs(it.pairs())).append(", ").append(quoted(it.does().name()))
                     .append("})).Call(r, 5)))\n");
         }
         main.append("\t\tfmt.Println(\"then:\", outcome(total.Call(r, ")
@@ -94,6 +102,8 @@ class AGoHostAnswersTheBoundaryConformanceTest {
                 	"example.com/conformbinding"
                 	"example.com/conformbinding/conform/behavior/heavy"
                 	"example.com/conformbinding/conform/behavior/held"
+                	"example.com/conformbinding/conform/behavior/measured"
+                	"example.com/conformbinding/conform/behavior/scored"
                 	"example.com/conformbinding/conform/behavior/total"
                 	"example.com/conformbinding/conform/behavior/totals"
                 	"example.com/conformbinding/conform/behavior/weighed"
@@ -107,9 +117,10 @@ class AGoHostAnswersTheBoundaryConformanceTest {
                 	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
                 )
 
-                func said[T any](_ T, err error) string {
+                // said is read where err is nil, and err's issues where it is not.
+                func said(err error, read func() string) string {
                 	if err == nil {
-                		return "ok"
+                		return "ok " + read()
                 	}
                 	issues, ok := errors.AsType[*raoh.Issues](err)
                 	if !ok {
@@ -130,15 +141,33 @@ class AGoHostAnswersTheBoundaryConformanceTest {
                 	return strings.Join(each, " ")
                 }
 
+                func asked(n int64, err error) string {
+                	if err != nil {
+                		return " failed: " + err.Error()
+                	}
+                	return fmt.Sprintf(" asked %%d", n)
+                }
+
+                // nested is inner inside levels arrays.
+                func nested(levels int, inner any) any {
+                	for range levels {
+                		inner = []any{inner}
+                	}
+                	return inner
+                }
+
                 func outcome(n int64, err error) string {
                 	var host *souther.HostError
+                	var abort *souther.Abort
                 	switch {
                 	case err == nil:
                 		return fmt.Sprintf("answered %%d", n)
-                	case errors.Is(err, souther.ErrDuplicateKey):
-                		return "refused"
                 	case errors.As(err, &host):
                 		return "host's own"
+                	case errors.As(err, &abort):
+                		return "aborted: " + abort.Name
+                	case err == souther.ErrDuplicateKey:
+                		return "refused"
                 	}
                 	return "failed: " + err.Error()
                 }
@@ -152,15 +181,21 @@ class AGoHostAnswersTheBoundaryConformanceTest {
                 	return held.Call(r, kept)
                 }
 
-                // weighing answers pairs, or fails on its own.
+                // weighing does what it is told with pairs.
                 type weighing struct {
                 	pairs []souther.Tuple2[string, int64]
-                	fails bool
+                	does  string
                 }
 
                 func (w weighing) Apply(r *conformbinding.Run, n int64) ([]souther.Tuple2[string, int64], error) {
-                	if w.fails {
+                	switch w.does {
+                	case "FAILS":
                 		return nil, errors.New("its own")
+                	case "PASSES_ON":
+                		if _, err := total.Call(r, w.pairs); err != nil {
+                			return nil, err
+                		}
+                		return nil, errors.New("total took what it should have refused")
                 	}
                 	return w.pairs, nil
                 }

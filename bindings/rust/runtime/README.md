@@ -150,8 +150,10 @@ stays open, what was made in it before stays good, and the next call is made as 
 
 A map handed to the library, or answered to it by a host implementation, under two keys the
 model's equality holds one comes to `Failure::DuplicateKey` (`HOST_ADMISSION_DUPLICATE_KEY`).
-Nothing was run over the value, and only that call is over, as for `RUN_NO_ROOM`. Two keys a Rust
-map had already made one before it was handed over are not seen.
+Nothing was run over the value, and only that call is over, as for `RUN_NO_ROOM`. An implementation
+that fails with a `Failure::DuplicateKey` of a call it made itself comes back as `Failure::Host`
+holding it, so `Failure::DuplicateKey` is always the refusal of the call it came out of. Two keys a
+Rust map had already made one before it was handed over are not seen.
 
 Every other status a call answers below the range the ABI reserves is a `Failure::Abort` with the
 name the manifest gives it, which `Abort::name` answers. The manifest names every status the library

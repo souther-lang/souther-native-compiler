@@ -300,7 +300,10 @@ under two namespaces calls each implementation through its own binding's, and th
 holds nothing of either. A call reaching what nothing was handed for throws `UnboundInjection`. An
 exception an implementation throws is the one that comes back out of the call that reached it, and
 an implementation answering a value of another type than the behavior answers comes back as a
-`TypeError`.
+`TypeError`. One of this runtime's failures that an implementation throws, a `DuplicateKey` of a
+call it made itself among them, comes back as an `ImplementationFailed` holding it as
+`getPrevious()`: a `SoutherFailure` a call throws is always what the library said of that call, and
+a function value's closure is held to the same.
 
 ## Holding an implementation to a behavior's rows
 

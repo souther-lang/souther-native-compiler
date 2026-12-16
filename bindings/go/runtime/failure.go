@@ -123,7 +123,10 @@ var (
 	// ErrDuplicateKey is a map handed to the library, or answered to it by a host implementation,
 	// under two keys the model's equality holds one, which no map of the model is. Nothing was run
 	// over the value: the call is over, it is no [*Abort] and no [*HostError], and the runs open
-	// around it stay open. Two keys a Go map had already made one are not seen.
+	// around it stay open. Two keys a Go map had already made one are not seen. A call refused so
+	// answers this error itself; a host implementation that returns it, from a call it made, is a
+	// [*HostError] wrapping it, which errors.Is sees through, so ask errors.As for a [*HostError]
+	// first to tell whose map it was.
 	ErrDuplicateKey = errors.New("a map handed over holds two keys the model holds equal")
 )
 

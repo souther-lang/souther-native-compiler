@@ -17,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * A Rust host answers what every binding answers at the boundary ({@link BoundaryConformance}),
  * each value written as a {@code serde_json::Value} by {@code json!}, its numbers {@code i64}.
+ * Who refused a call is the variant of {@code Failure} it came to.
  */
 class ARustHostAnswersTheBoundaryConformanceTest {
 
@@ -24,13 +25,14 @@ class ARustHostAnswersTheBoundaryConformanceTest {
         return switch (value) {
             case Value.Obj it -> it.members().stream()
                     .map(member -> quoted(member.key()) + ": " + rust(member.value()))
-                    .collect(Collectors.joining(", ", "{", "}"));
+                    .collect(Collectors.joining(", ", "json!({", "})"));
             case Value.Arr it -> it.elements().stream().map(ARustHostAnswersTheBoundaryConformanceTest::rust)
-                    .collect(Collectors.joining(", ", "[", "]"));
-            case Value.Text it -> quoted(it.text());
-            case Value.Whole it -> it.number() + "_i64";
-            case Value.Truth it -> String.valueOf(it.truth());
-            case Value.Null it -> "null";
+                    .collect(Collectors.joining(", ", "json!([", "])"));
+            case Value.Text it -> "json!(" + quoted(it.text()) + ")";
+            case Value.Whole it -> "json!(" + it.number() + "_i64)";
+            case Value.Truth it -> "json!(" + it.truth() + ")";
+            case Value.Null it -> "json!(null)";
+            case Value.Nested it -> "nested(" + it.levels() + ", " + rust(it.inner()) + ")";
         };
     }
 
@@ -57,9 +59,17 @@ class ARustHostAnswersTheBoundaryConformanceTest {
     private static String host() {
         StringBuilder main = new StringBuilder();
         for (Reading it : BoundaryConformance.READINGS) {
-            main.append("                println!(\"{} {}\", ").append(quoted(it.name() + ":"))
-                    .append(", said(Decoding::read(run, |decoding| ").append(it.type())
-                    .append("::decoder(decoding).decode(&json!(").append(rust(it.value())).append(")))));\n");
+            String asked = it.asked().map(behavior -> "asked(behavior::" + behavior + "::call(run, v))")
+                    .orElse("String::new()");
+            main.append("                let read = Decoding::read(run, |decoding| ").append(it.type())
+                    .append("::decoder(decoding).decode(&").append(rust(it.value())).append("));\n")
+                    .append("                let said = match read {\n")
+                    .append("                    Ok(Ok(v)) => format!(\"ok {}{}\", ").append(it.type())
+                    .append("::encode(&v), ").append(asked).append("),\n")
+                    .append("                    other => issues(other),\n")
+                    .append("                };\n")
+                    .append("                println!(\"{} {}\", ").append(quoted(it.name() + ":"))
+                    .append(", said);\n");
         }
         for (Handing it : BoundaryConformance.HANDINGS) {
             String called = switch (it.into()) {
@@ -76,7 +86,7 @@ class ARustHostAnswersTheBoundaryConformanceTest {
         for (Answering it : BoundaryConformance.ANSWERINGS) {
             main.append("                println!(\"{} {}\", ").append(quoted(it.name() + ":"))
                     .append(", outcome(behavior::heavy::bind(&library, &weighed::implement(&library, Weighing(")
-                    .append(pairs(it.pairs())).append(", ").append(it.fails())
+                    .append(pairs(it.pairs())).append(", ").append(quoted(it.does().name()))
                     .append("))).call(run, 5)));\n");
         }
         main.append("                println!(\"then: {}\", outcome(behavior::total::call(run, &")
@@ -88,9 +98,9 @@ class ARustHostAnswersTheBoundaryConformanceTest {
                 use conform_binding::raoh::{Decoder, Issues};
                 use conform_binding::{Decoding, Failure, HostError, Library, Run};
 
-                fn said<T>(read: Result<Result<T, Issues>, Failure>) -> String {
+                fn issues<T>(read: Result<Result<T, Issues>, Failure>) -> String {
                     match read {
-                        Ok(Ok(_)) => "ok".to_owned(),
+                        Ok(Ok(_)) => unreachable!("a value read is printed where it is read"),
                         Ok(Err(issues)) => issues
                             .iter()
                             .map(|it| {
@@ -108,6 +118,22 @@ class ARustHostAnswersTheBoundaryConformanceTest {
                     }
                 }
 
+                fn asked(answered: Result<i64, Failure>) -> String {
+                    match answered {
+                        Ok(n) => format!(" asked {n}"),
+                        Err(failure) => format!(" failed: {failure}"),
+                    }
+                }
+
+                /// `inner` inside `levels` arrays.
+                fn nested(levels: usize, inner: Value) -> Value {
+                    let mut value = inner;
+                    for _ in 0..levels {
+                        value = Value::Array(vec![value]);
+                    }
+                    value
+                }
+
                 fn outcome(answered: Result<i64, Failure>) -> String {
                     match answered {
                         Ok(n) => format!("answered {n}"),
@@ -123,15 +149,19 @@ class ARustHostAnswersTheBoundaryConformanceTest {
                     behavior::held::call(run, kept)
                 }
 
-                /// Answers its pairs, or fails on its own.
-                struct Weighing(Vec<(String, i64)>, bool);
+                /// Does what it is told with its pairs.
+                struct Weighing(Vec<(String, i64)>, &'static str);
 
                 impl weighed::Behavior for Weighing {
-                    fn apply<'run>(&self, _run: &mut Run<'run>, _n: i64) -> Result<Vec<(String, i64)>, HostError> {
-                        if self.1 {
-                            return Err("its own".into());
+                    fn apply<'run>(&self, run: &mut Run<'run>, _n: i64) -> Result<Vec<(String, i64)>, HostError> {
+                        match self.1 {
+                            "FAILS" => Err("its own".into()),
+                            "PASSES_ON" => match behavior::total::call(run, &self.0) {
+                                Err(failure) => Err(Box::new(failure)),
+                                Ok(n) => Err(format!("total took what it should have refused: {n}").into()),
+                            },
+                            _ => Ok(self.0.clone()),
                         }
-                        Ok(self.0.clone())
                     }
                 }
 

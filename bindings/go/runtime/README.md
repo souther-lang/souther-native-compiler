@@ -285,8 +285,12 @@ stay open, what was made in them is good until they end, and the next call is ma
 A map handed to the library under two keys the model's equality holds one, as an argument, a field
 a value is built with or what an implementation answers, is `souther.ErrDuplicateKey`
 (`HOST_ADMISSION_DUPLICATE_KEY`). Nothing was run over it, and as with `ErrRunNoRoom` only the call
-is over. It is no `*souther.HostError` where an implementation answered it. Two keys a Go map had
-already made one before the map was turned into a slice are not seen.
+is over. It is no `*souther.HostError` where an implementation answered it. An implementation that
+returns `ErrDuplicateKey` itself, from a call it made, comes back as a `*souther.HostError` wrapping
+it, which `errors.Is` sees through: compare the error with `ErrDuplicateKey` itself, or ask
+`errors.As` for a `*souther.HostError` first, to tell the call's own refusal from the
+implementation's. Two keys a Go map had already made one before the map was turned into a slice are
+not seen.
 
 ## Holding an implementation to the rows of its behavior
 

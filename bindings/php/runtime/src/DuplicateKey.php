@@ -9,7 +9,8 @@ namespace Souther\Runtime;
  * equality holds one, which no map of the model is.
  *
  * Not a `SoutherAbort`: no computation of the model came to it, and nothing was run over the value.
- * Not the implementation's own exception either, where an implementation returned it. The call that
+ * Not the implementation's own exception either, where an implementation returned it: one an
+ * implementation throws itself comes back as an `ImplementationFailed`. The call that
  * threw this is over and nothing else is: the run it was made in is still going, and the values
  * made in it are still good. Two keys a PHP array had already made one before it was handed over
  * are not seen.
