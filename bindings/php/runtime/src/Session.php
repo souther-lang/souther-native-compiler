@@ -405,18 +405,15 @@ final class Session
      * Each element is handed over as `$words` makes it, one word for each of `$columns`, which are
      * what C calls each word; the library is handed a column of each word, every element's at its
      * index. The columns are read for the length of the call and not kept, and the list is made in
-     * this run, which is why the call is started through the innermost run's session.
+     * this run, which is why the call is started through the innermost run's session. What the
+     * binding hands here it has asked of as the list it is, every element of it, before.
      *
      * @param list<string> $columns
-     * @param array<mixed> $elements
+     * @param list<mixed> $elements
      * @param \Closure(mixed): list<mixed> $words
      */
     public function list(string $construct, array $columns, array $elements, \Closure $words): CData
     {
-        if (!array_is_list($elements)) {
-            throw new \InvalidArgumentException(
-                'an array handed to a Souther library as a list has keys other than 0, 1, 2 and on');
-        }
         $ffi = $this->call();
         $count = count($elements);
         $held = array_map(

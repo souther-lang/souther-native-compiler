@@ -233,8 +233,8 @@ An optional is a `souther.Option`, at every depth, since a pointer cannot tell a
 nothing from nothing. A tuple is a `souther.Tuple2` and its like up to eight members. A list is a
 slice. A set is the slice of its members and a map the slice of its entries, each a `souther.Tuple2`
 of the key and the value, not a Go map: a `Map<String, Int>` is a `[]souther.Tuple2[string, int64]`.
-The library makes a set of what it is handed, two members that are one being one, and a map of the
-entries, the later of two under one key winning. What it hands back is in the order it holds them,
+The library makes a set of what it is handed, two members that are one being one, and refuses a map
+with two entries under keys that are one with `souther.ErrDuplicateKey`. What it hands back is in the order it holds them,
 which the language says nothing of; written in the external form (`Encode`), a set's members and a
 map's keys are in ascending order, as [the coverage document](../../../docs/language-coverage.md)
 says.

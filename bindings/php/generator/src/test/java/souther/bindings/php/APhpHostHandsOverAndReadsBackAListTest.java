@@ -132,7 +132,7 @@ class APhpHostHandsOverAndReadsBackAListTest {
                 }
                 try {
                     Declared\\Order::new([1 => $apple]);
-                } catch (InvalidArgumentException $refused) {
+                } catch (TypeError $refused) {
                     echo "not a list: ", $refused->getMessage(), "\\n";
                 }
             });
@@ -194,7 +194,7 @@ class APhpHostHandsOverAndReadsBackAListTest {
             ) {"said":[null,"gift wrap",null]}
             grid: [[1,2],[],[3]]
             not a line: TypeError
-            not a list: an array handed to a Souther library as a list has keys other than 0, 1, 2 and on
+            not a list: `cart.Order` was handed other than list<\\Acme\\Carts\\Cart\\OrderLine> for $lines
             checkout: 300007
             noted: 16
             unpriced: [/ invariant_violation]

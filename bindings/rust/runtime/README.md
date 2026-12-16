@@ -218,8 +218,8 @@ answers that it could not build it, the call comes to `Failure::ProtocolViolatio
 handing over a list that is not one. A set is the list of its members and a map the list of its
 entries, each a tuple of the key and the value: a `Map<String, Int>` is handed over as
 `&[(String, i64)]` and handed back as `Vec<(String, i64)>`, not as a `HashMap`. The library makes a
-set of what it is handed, two members that are one being one, and a map of the entries, the later of
-two under one key winning. What it hands back is in the order it holds them, which the language says
+set of what it is handed, two members that are one being one, and refuses a map with two entries
+under keys that are one with `Failure::DuplicateKey`. What it hands back is in the order it holds them, which the language says
 nothing of; written in the external form (`encode`), a set's members and a map's keys are in
 ascending order, as [the coverage document](../../../docs/language-coverage.md) says. A union no
 declaration names is an enum with a variant for each member, handed over by reference and handed

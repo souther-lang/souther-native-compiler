@@ -155,7 +155,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
 
         assertThat(Files.readString(behaviorFile(written, "Twice"))).contains("function call(");
         assertThat(Files.readString(behaviorFile(written, "Shifted"))).contains(
-                "function call(\\Souther\\Runtime\\Date $day, int $n): \\Souther\\Runtime\\Date");
+                "function call(\\Souther\\Runtime\\Date $day, mixed $n): \\Souther\\Runtime\\Date");
         assertThat(Files.readString(behaviorFile(written, "ClockOf"))).contains(
                 "function call(\\Souther\\Runtime\\DateTime $at): \\Souther\\Runtime\\Time");
         assertThat(Files.readString(behaviorFile(written, "Seen"))).contains(
@@ -301,7 +301,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
         String written = behavior(generated, "Find");
 
         assertThat(written).contains(
-                "call(int $id):"
+                "call(mixed $id):"
                         + " \\Acme\\Billing\\M\\Found|\\Acme\\Billing\\M\\Missing",
                 "$session->ffi()->souther" + ManifestReader.ABI + "_m_m_b_find_answer_case($answer)",
                 "0 => new \\Acme\\Billing\\M\\Found($session->held($answer))",
@@ -568,7 +568,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
                 """), "Renew");
 
         assertThat(written).contains(
-                "call(int $session, int $ffi): int",
+                "call(mixed $session, mixed $ffi): int",
                 "$session_ = \\Acme\\Billing\\Binding::session();",
                 "$ffi_ = $session_->call();");
     }
@@ -604,7 +604,7 @@ class APhpBindingIsWrittenFromTheManifestTest {
                         "public function _nativeHandle(): \\Souther\\Runtime\\NativeHandle");
         assertThat(Files.readString(generated.root().resolve("M").resolve("Data")
                 .resolve("Declared").resolve("Tag.php")))
-                .contains("public static function new(bool $encode, bool $decode, int $nativeHandle)",
+                .contains("public static function new(mixed $encode, mixed $decode, mixed $nativeHandle)",
                         "public static function encode(\\Acme\\Billing\\M\\Tag $value): string");
         everyFileIsPhp(generated);
     }

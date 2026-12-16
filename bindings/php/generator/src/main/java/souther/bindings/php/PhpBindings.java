@@ -806,24 +806,29 @@ public final class PhpBindings {
         String made = PhpNames.freeOf("reading", names);
         String status = PhpNames.freeOf("status", names);
 
+        // Every field is named, an optional one too: an optional says what the field holds, and
+        // is no leave to leave the field out.
         List<String> parameters = new ArrayList<>();
-        // An optional takes null where nothing after it has to be named: PHP reads a default
-        // before a parameter that has none as a mistake.
-        int defaulted = crossings.size();
-        while (defaulted > 0 && crossings.get(defaulted - 1).nullable()) {
-            defaulted--;
-        }
+        Set<String> taken = new HashSet<>(names);
+        taken.addAll(List.of(session, ffi, made, status));
+        StringBuilder admitted = new StringBuilder();
         List<String> given = new ArrayList<>();
         for (int at = 0; at < crossings.size(); at++) {
             Given crossing = crossings.get(at);
-            parameters.add(crossing.phpType() + " $" + names.get(at)
-                    + (at >= defaulted ? " = null" : ""));
-            given.addAll(crossing.given("$" + names.get(at), "$" + session));
+            parameters.add(crossing.parameterType() + " $" + names.get(at));
+            String into = PhpNames.freeOf("admitted" + at, taken);
+            taken.add(into);
+            Crossing.Admission admission = Crossing.admit(crossing, "$" + names.get(at), into,
+                    "$" + session, "`" + it.key() + "` was handed other than "
+                            + crossing.phpDocType() + " for $" + names.get(at));
+            admitted.append("        ").append(admission.statement()).append("\n");
+            given.addAll(admission.words());
         }
         given.add("\\FFI::addr($" + made + ")");
         StringBuilder described = new StringBuilder();
         for (int at = 0; at < crossings.size(); at++) {
-            for (String tag : paramTag(crossings.get(at), names.get(at))) {
+            for (String tag : paramTag(crossings.get(at), crossings.get(at).parameterType(),
+                    names.get(at))) {
                 described.append("     * ").append(tag).append("\n");
             }
         }
@@ -838,14 +843,14 @@ public final class PhpBindings {
                     public static function new(%s): \\Raoh\\Result
                     {
                         $%s = %s;
-                        $%s = $%s->call();
+                %s        $%s = $%s->call();
                         $%s = $%s->new('%s');
                         $%s = $%s->%s(%s);
                         return $%s->decoded($%s, $%s,
                             static fn (\\FFI\\CData $value): %s => new %s($%s->held($value)));
                     }
                 """.formatted(it.key(), described, it.fqcn(), String.join(", ", parameters),
-                session, innermost(), ffi, session, made, ffi,
+                session, innermost(), admitted, ffi, session, made, ffi,
                 Crossing.storage(construct.function().takes().getLast().word()), status, ffi,
                 construct.function().name(), String.join(", ", given), session, status, made,
                 it.fqcn(), it.fqcn(), session));
@@ -1192,12 +1197,19 @@ public final class PhpBindings {
         if (requirements != null) {
             given.add(requirements);
         }
-        for (int at = 0; at < takes.size(); at++) {
-            parameters.add(takes.get(at).phpType() + " $" + names.get(at));
-            given.addAll(takes.get(at).given("$" + names.get(at), "$" + session));
-        }
         StringBuilder body = new StringBuilder();
         body.append("        $").append(session).append(" = ").append(innermost()).append(";\n");
+        for (int at = 0; at < takes.size(); at++) {
+            Given taking = takes.get(at);
+            parameters.add(taking.parameterType() + " $" + names.get(at));
+            String into = PhpNames.freeOf("admitted" + at, taken);
+            taken.add(into);
+            Crossing.Admission admission = Crossing.admit(taking, "$" + names.get(at), into,
+                    "$" + session, what + " was handed other than " + taking.phpDocType()
+                            + " for $" + names.get(at));
+            body.append("        ").append(admission.statement()).append("\n");
+            given.addAll(admission.words());
+        }
         body.append("        $").append(ffi).append(" = $").append(session).append("->call();\n");
         for (int at = 0; at < rooms.size(); at++) {
             body.append("        $").append(roomNames.get(at)).append(" = $").append(ffi)
@@ -1211,7 +1223,7 @@ public final class PhpBindings {
         body.append("        return ").append(answers.of(read, "$" + session)).append(";\n");
         List<String> described = new ArrayList<>();
         for (int at = 0; at < takes.size(); at++) {
-            described.addAll(paramTag(takes.get(at), names.get(at)));
+            described.addAll(paramTag(takes.get(at), takes.get(at).parameterType(), names.get(at)));
         }
         return "\n" + docLines(List.of("Calls " + what + "."), described, answers) + """
                     %s(%s): %s
@@ -1257,20 +1269,21 @@ public final class PhpBindings {
             }
             arguments.add(crossing.of(handed, "$session"));
         }
+        // What the implementation answered is asked of as it came back, and nothing converts it
+        // here: where its own declared type converted it, that was the host's doing.
+        Crossing.Admission admission = Crossing.admit(answers, "$answer", "admitted", "$session",
+                "an implementation of " + what + " answered other than " + answers.phpDocType());
         StringBuilder written = new StringBuilder();
-        List<String> given = answers.given("$answer", "$session");
-        for (String word : given) {
+        for (String word : admission.words()) {
             written.append("                    $handed[").append(at++).append("][0] = ").append(word)
                     .append(";\n");
         }
         return """
                 static function (\\Souther\\Runtime\\Session $session, \\Closure $implementation, array $handed): void {
                                     $answer = $implementation(%s);
-                                    if (!(%s)) {
-                                        throw new \\TypeError('an implementation of %s answered other than %s');
-                                    }
-                %s                }""".formatted(String.join(", ", arguments), answers.holds("$answer"),
-                quotedInSingle(what), quotedInSingle(answers.phpType()), written);
+                                    %s
+                %s                }""".formatted(String.join(", ", arguments), admission.statement(),
+                written);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1294,7 +1307,7 @@ public final class PhpBindings {
         List<String> described = new ArrayList<>();
         for (int at = 0; at < takes.size(); at++) {
             parameters.add(takes.get(at).phpType() + " $" + names.get(at));
-            described.addAll(paramTag(takes.get(at), names.get(at)));
+            described.addAll(paramTag(takes.get(at), takes.get(at).phpType(), names.get(at)));
         }
         StringBuilder php = new StringBuilder();
         php.append(doc("", "What implements `" + it.key() + "`, which the library asks a host to"
@@ -1405,10 +1418,11 @@ public final class PhpBindings {
         List<String> parameters = new ArrayList<>();
         List<String> arguments = new ArrayList<>();
         List<String> described = new ArrayList<>();
+        // Typed as `call` is, so what `call` asks of is what the caller handed.
         for (int at = 0; at < takes.size(); at++) {
-            parameters.add(takes.get(at).phpType() + " $" + names.get(at));
+            parameters.add(takes.get(at).parameterType() + " $" + names.get(at));
             arguments.add("$" + names.get(at));
-            described.addAll(paramTag(takes.get(at), names.get(at)));
+            described.addAll(paramTag(takes.get(at), takes.get(at).parameterType(), names.get(at)));
         }
 
         StringBuilder php = new StringBuilder();
@@ -1481,11 +1495,12 @@ public final class PhpBindings {
     }
 
     /**
-     * The {@code @param} tag of a docblock for {@code crossing} under {@code name}, where the
-     * docblock says more of it than its PHP type does, and none where it does not.
+     * The {@code @param} tag of a docblock for {@code crossing} under {@code name}, declared as
+     * {@code declared}, where the docblock says more of it than that does, and none where it does
+     * not.
      */
-    private static List<String> paramTag(Crossing crossing, String name) {
-        return crossing.phpDocType().equals(crossing.phpType()) ? List.of()
+    private static List<String> paramTag(Crossing crossing, String declared, String name) {
+        return crossing.phpDocType().equals(declared) ? List.of()
                 : List.of("@param " + crossing.phpDocType() + " $" + name);
     }
 

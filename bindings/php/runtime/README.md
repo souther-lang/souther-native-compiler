@@ -168,18 +168,29 @@ of them is a `\DateTimeInterface`, a moment in a zone, which only an `Instant` i
 reach every year one does; `Date::of` and `Instant::of` take one, and `Instant::toDateTime` gives
 one, to the microsecond.
 
+What a host hands over is asked of as it was handed, before the library is called, and a value
+that is not one of the type is a `TypeError`: an argument, a field a value is built with, what a
+function value is called with, and what an implementation or a closure handed over as a function
+value returns. Everything it holds is asked of too, each element of a list and each member of a
+tuple. PHP converts a scalar handed to a parameter typed `int`, `bool` or `string` in a file
+without `strict_types`, so a parameter taking one, an optional one or a union with one is typed
+`mixed`, with the type in the docblock: `"4"` is not an `Int`, wherever it is handed from. A class,
+an `array` and a `\Closure` are typed as themselves, since PHP converts none of them. Where an
+implementation's own declared return type converted what it returned, that was the host's own doing,
+and the binding asks of what came back. Every field is named when a value is built, an optional
+one too: an optional says what the field holds, and is no leave to leave it out.
+
 A list is a PHP list both ways, typed `array` for PHP and `list<T>` in the docblock for PHPStan. An
 element is handed over as a value of its type is anywhere else, in the run the list is built in, so
-an array with a key out of order is an `\InvalidArgumentException` and an element of another type a
-`TypeError`, both before the library is called. A list read is copied into a PHP array when it is
+an array with a key out of order is a `TypeError`, as is an element of another type. A list read is copied into a PHP array when it is
 read, each element held as a field's value is. A list is built and read through the functions the
 module offers for a list of its element, and a function handing a list that the module offers no way
 to build or read is not written. A tuple is a PHP list of its members, typed `array` for PHP and
 `array{0: T0, 1: T1}` in the docblock. A set is the list of its members and a map the list of its
 entries, each a tuple of the key and the value: a `Map<String, Int>` is
 `[['classic', 1], ['sf', 1]]` both ways, not an array keyed by the map's keys. The library makes a
-set of what it is handed, two members that are one being one, and a map of the entries, the later of
-two under one key winning. What it hands back is in the order it holds them, which the language says
+set of what it is handed, two members that are one being one, and refuses a map with two entries
+under keys that are one with `DuplicateKey`. What it hands back is in the order it holds them, which the language says
 nothing of; written in the external form (`encode`), a set's members and a map's keys are in
 ascending order, as [the coverage document](../../../docs/language-coverage.md) says. An optional is
 null where it holds nothing and what it holds where it holds something, except where what it holds
