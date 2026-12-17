@@ -63,7 +63,7 @@ refused() {
     shift 2
     if said="$("$@" 2>&1)"; then
         fail "$name: accepted"
-    elif ! printf '%s' "$said" | grep -qF -- "$says"; then
+    elif [[ "$said" != *"$says"* ]]; then
         fail "$name: refused without saying \`$says\`: $said"
     fi
 }
@@ -194,8 +194,9 @@ else
     if [ "$bundled" != "$recorded" ]; then
         fail "what the bundle holds is not what the record holds: $bundled"
     fi
-    if unzip -p "$scratch/out/souther-native-$version.zip" \
-            "$group/souther-bindings-api/$version/souther-bindings-api-$version.jar.asc" | grep -q stale; then
+    signature="$(unzip -p "$scratch/out/souther-native-$version.zip" \
+        "$group/souther-bindings-api/$version/souther-bindings-api-$version.jar.asc")"
+    if [[ "$signature" == *stale* ]]; then
         fail "a signature that came with the download is in the bundle"
     fi
 fi

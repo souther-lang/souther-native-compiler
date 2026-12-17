@@ -67,7 +67,7 @@ case "$version" in
         ;;
 esac
 artifacts="$(cd "$repository/$group_path" && find . -mindepth 1 -maxdepth 1 -type d | sed 's#^\./##' | sort)"
-if ! printf '%s\n' "$artifacts" | grep -qx 'souther-native-parent'; then
+if ! grep -qx 'souther-native-parent' <<< "$artifacts"; then
     echo "$repository holds no souther-native-parent, which every other pom of it inherits from" >&2
     exit 1
 fi

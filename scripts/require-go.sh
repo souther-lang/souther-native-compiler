@@ -24,7 +24,8 @@ if ! command -v go > /dev/null 2>&1; then
     exit 1
 fi
 go_have="$(go env GOVERSION | sed 's/^go//')"
-if [ "$(printf '%s\n%s\n' "$go_version" "$go_have" | sort -V | head -n1)" != "$go_version" ]; then
+older="$(printf '%s\n%s\n' "$go_version" "$go_have" | sort -V)"
+if [ "${older%%$'\n'*}" != "$go_version" ]; then
     echo "Go $go_version is needed and this is Go $go_have: the job has to install the Go the runtime module names" >&2
     exit 1
 fi

@@ -1,0 +1,256 @@
+package souther.nativecode;
+
+import org.yaml.snakeyaml.DumperOptions;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+import org.yaml.snakeyaml.nodes.NodeId;
+import org.yaml.snakeyaml.nodes.Tag;
+import org.yaml.snakeyaml.representer.Representer;
+import org.yaml.snakeyaml.resolver.Resolver;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+/**
+ * A workflow of {@code .github/workflows}, or a composite action of {@code .github/actions}, read as
+ * the YAML it is. A test that holds what a workflow says reads it here, by the keys GitHub reads,
+ * and not by the lines it happens to be written on: a value is the same value written on one line,
+ * quoted, in {@code ${{ }}} or as a block scalar, and a reading of lines misses all but the form it
+ * was written for. Where it misses, what it holds is not asked of what it did not find.
+ */
+final class Workflow {
+
+    private final String name;
+    private final Map<String, Object> yaml;
+
+    private Workflow(String name, Map<String, Object> yaml) {
+        this.name = name;
+        this.yaml = yaml;
+    }
+
+    /** The workflow {@code .github/workflows/<file>}. */
+    static Workflow named(String file) {
+        Path path = Repository.file(".github", "workflows", file);
+        try {
+            return of(file, Files.readString(path));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** <text>, read as a workflow called <name>. */
+    static Workflow of(String name, String text) {
+        LoaderOptions options = new LoaderOptions();
+        Object read = new Yaml(new SafeConstructor(options), new Representer(new DumperOptions()),
+                new DumperOptions(), options, new TrueAndFalseAlone()).load(text);
+        if (!(read instanceof Map<?, ?> map)) {
+            throw new IllegalArgumentException(name + " is not a mapping");
+        }
+        return new Workflow(name, strings(map));
+    }
+
+    /** Every workflow, and every composite action, as one: what holds of a step holds in both. */
+    static List<Workflow> everyOne() {
+        List<Workflow> all = new ArrayList<>();
+        for (Path workflow : files(Repository.file(".github", "workflows"), 1)) {
+            all.add(named(workflow.getFileName().toString()));
+        }
+        for (Path action : files(Repository.file(".github", "actions"), 2)) {
+            if (action.getFileName().toString().matches("action\\.ya?ml")) {
+                try {
+                    all.add(of(Repository.root().relativize(action).toString(), Files.readString(action)));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+        }
+        return all;
+    }
+
+    private static List<Path> files(Path directory, int depth) {
+        try (Stream<Path> files = Files.walk(directory, depth)) {
+            return files.filter(Files::isRegularFile)
+                    .filter(it -> it.toString().endsWith(".yml") || it.toString().endsWith(".yaml"))
+                    .sorted().toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    String name() {
+        return name;
+    }
+
+    /** The permissions every job is given that says none of its own, or null where none is said. */
+    Object permissions() {
+        return yaml.get("permissions");
+    }
+
+    /** The jobs, in the order they are written. */
+    Map<String, Job> jobs() {
+        Map<String, Job> jobs = new LinkedHashMap<>();
+        mapping(yaml.get("jobs")).forEach((job, body) -> jobs.put(job, new Job(job, mapping(body))));
+        return jobs;
+    }
+
+    /**
+     * Every step: of every job of a workflow, and of a composite action. Each with where it is, for
+     * a test to name it.
+     */
+    List<Step> steps() {
+        List<Step> steps = new ArrayList<>();
+        for (Job job : jobs().values()) {
+            steps.addAll(steps(name + " " + job.name(), job.yaml().get("steps")));
+        }
+        steps.addAll(steps(name, mapping(yaml.get("runs")).get("steps")));
+        return steps;
+    }
+
+    private static List<Step> steps(String in, Object steps) {
+        List<Step> read = new ArrayList<>();
+        for (Object step : list(steps)) {
+            Map<String, Object> body = mapping(step);
+            String runs = String.valueOf(body.getOrDefault("run", "")).strip();
+            Object named = body.getOrDefault("name", body.getOrDefault("uses", runs.lines().findFirst().orElse("")));
+            read.add(new Step(in + ": " + named, body));
+        }
+        return read;
+    }
+
+    /** A job: its name and what it is written with. */
+    record Job(String name, Map<String, Object> yaml) {
+
+        /** The jobs it waits for, written as one or as a list. */
+        List<String> needs() {
+            Object needs = yaml.get("needs");
+            if (needs == null) {
+                return List.of();
+            }
+            return needs instanceof List<?> many ? many.stream().map(String::valueOf).toList() : List.of(String.valueOf(needs));
+        }
+
+        /** Its own condition, or "" where it has none. */
+        String condition() {
+            Object condition = yaml.get("if");
+            return condition == null ? "" : String.valueOf(condition);
+        }
+
+        /** What it says of whether its failure fails the run, or null where it says nothing. */
+        Object continueOnError() {
+            return yaml.get("continue-on-error");
+        }
+
+        /** Its own permissions, or null where it says none. */
+        Object permissions() {
+            return yaml.get("permissions");
+        }
+
+        /** The workflow it calls, or "" where it runs steps. */
+        String uses() {
+            Object uses = yaml.get("uses");
+            return uses == null ? "" : String.valueOf(uses);
+        }
+
+        List<Step> steps() {
+            return Workflow.steps(name, yaml.get("steps"));
+        }
+
+        /** The entries of its matrix's {@code include}, each a mapping of its keys to their values. */
+        List<Map<String, Object>> include() {
+            Object matrix = mapping(yaml.get("strategy")).get("matrix");
+            return list(mapping(matrix).get("include")).stream().map(Workflow::mapping).toList();
+        }
+    }
+
+    /** A step: where it is, for a test to name it, and what it is written with. */
+    record Step(String where, Map<String, Object> yaml) {
+
+        /** The action it uses, as written, or "". */
+        String uses() {
+            Object uses = yaml.get("uses");
+            return uses == null ? "" : String.valueOf(uses);
+        }
+
+        /**
+         * Whether it uses <action>, as GitHub resolves the name: one of this repository's, {@code ./}
+         * and a path, by the path as written, which a Linux runner reads as it is; one on GitHub,
+         * {@code owner/repository}, at whatever ref, by a name whose case GitHub does not read.
+         */
+        boolean uses(String action) {
+            String uses = uses();
+            if (action.startsWith("./")) {
+                return uses.equals(action);
+            }
+            int at = uses.indexOf('@');
+            return at >= 0 && uses.substring(0, at).equalsIgnoreCase(action);
+        }
+
+        /** What it runs, or "". */
+        String run() {
+            Object run = yaml.get("run");
+            return run == null ? "" : String.valueOf(run);
+        }
+
+        /** What it gives the action it uses. */
+        Map<String, Object> with() {
+            return mapping(yaml.get("with"));
+        }
+
+        /** What it says of whether its failure fails the job, or null where it says nothing. */
+        Object continueOnError() {
+            return yaml.get("continue-on-error");
+        }
+    }
+
+    private static Map<String, Object> mapping(Object value) {
+        if (value == null) {
+            return Map.of();
+        }
+        if (!(value instanceof Map<?, ?> map)) {
+            throw new IllegalArgumentException("not a mapping: " + value);
+        }
+        return strings(map);
+    }
+
+    private static List<?> list(Object value) {
+        if (value == null) {
+            return List.of();
+        }
+        if (!(value instanceof List<?> list)) {
+            throw new IllegalArgumentException("not a list: " + value);
+        }
+        return list;
+    }
+
+    /**
+     * Booleans as GitHub reads them, true and false alone. YAML 1.1, which SnakeYAML reads, has
+     * {@code on}, {@code off}, {@code yes} and {@code no} besides, and a workflow's {@code on:} and a
+     * matrix entry's {@code on:} are the words.
+     */
+    private static final class TrueAndFalseAlone extends Resolver {
+
+        private static final Pattern TRUE_OR_FALSE = Pattern.compile("true|True|TRUE|false|False|FALSE");
+
+        @Override
+        public Tag resolve(NodeId kind, String value, boolean implicit) {
+            Tag tag = super.resolve(kind, value, implicit);
+            return (Tag.BOOL.equals(tag) && !TRUE_OR_FALSE.matcher(value).matches()) ? Tag.STR : tag;
+        }
+    }
+
+    /** A mapping by the text of its keys. */
+    private static Map<String, Object> strings(Map<?, ?> map) {
+        Map<String, Object> keyed = new LinkedHashMap<>();
+        map.forEach((key, value) -> keyed.put(String.valueOf(key), value));
+        return keyed;
+    }
+}

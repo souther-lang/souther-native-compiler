@@ -22,7 +22,8 @@ shift
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
 mvn --batch-mode --quiet -f "$root/pom.xml" -pl launcher -am package -DskipTests >&2
-version="$(sed -n 's#^    <version>\(.*\)</version>$#\1#p' "$root/pom.xml" | head -1)"
+version="$(sed -n 's#^    <version>\(.*\)</version>$#\1#p' "$root/pom.xml")"
+version="${version%%$'\n'*}"
 
 home="$(mktemp -d)"
 trap 'rm -rf "$home"' EXIT

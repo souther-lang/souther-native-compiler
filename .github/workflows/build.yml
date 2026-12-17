@@ -18,6 +18,14 @@ on:
   pull_request:
   workflow_call:
 
+# Maven keeps what it downloads under ~/.m2/repository/cached and what a build installs under
+# ~/.m2/repository/installed, so a job caches the first and never what it built itself. It is also
+# told not to fetch the list of prefixes a repository holds before resolving from it: the list only
+# lets it skip asking for what the repository lacks, and Central answers that fetch with HTTP 429 as
+# it does any other. MAVEN_ARGS is read by Maven 3.9 and later.
+env:
+  MAVEN_ARGS: -Daether.enhancedLocalRepository.split=true -Daether.remoteRepositoryFilter.prefixes=false
+
 jobs:
   build:
     if: github.event_name != 'pull_request' || github.head_ref != 'develop'
@@ -33,7 +41,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+
+      # The Maven the runner has, which has to be 3.9 or later for MAVEN_ARGS above to be read.
+      - run: mvn --version
+
+      # Each job, and each host, keeps a cache of its own of what Maven downloaded, since they
+      # resolve different things, and saves it again whenever it downloaded more. It is saved after
+      # the last step that runs Maven, scripts/souther-native's included.
+      - uses: ./.github/actions/maven-repository-restore
+        with:
+          cache: build-${{ matrix.on }}
 
       # PHP with FFI, because what a build hands a host is held to a reader of C declarations
       # that has no preprocessor, and PHP's `FFI::cdef` is the one the tests run. The version is
@@ -151,7 +168,9 @@ jobs:
       # Each cart example requires its runtime from the registry, at the release its lock names, and
       # is built that way where the clone's runtime is at a published version; where it is not, its
       # script builds a copy of the example over the clone's runtime (docs/development.md).
-      - run: >-
+      # It takes about two minutes on either host.
+      - timeout-minutes: 20
+        run: >-
           scripts/in-parallel.sh
           'scripts/php-from-the-command-line.sh
           && scripts/composer-locks.sh
@@ -173,6 +192,11 @@ jobs:
       # What publishing to Maven Central asks before it signs anything, held on every change, as the
       # runtimes' publishing is: only the publication a release recorded as accepted, file for file.
       - run: scripts/verify-central-publication.sh
+
+      # What decides whether a job's Maven repository is saved, held on each host to what the Maven
+      # there leaves when a download is refused or killed.
+      - run: scripts/verify-maven-repository-cache.sh
+        timeout-minutes: 3
 
       - if: github.ref == 'refs/heads/develop' && steps.go-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -211,6 +235,11 @@ jobs:
           && scripts/verify-php-runtime-release.sh
           && scripts/php-cart-example.sh
 
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: build-${{ matrix.on }}
+
   # Every souther issue this repository names is a premise that the pinned souther does not yet
   # answer it, and the code around the reference works around the gap. A premise the pin has
   # overtaken is a workaround for an answer the program now gives, and nothing else would say so.
@@ -224,7 +253,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+      # A cache of this job's own, as the build's is, for the reason given there.
+      - uses: ./.github/actions/maven-repository-restore
+        with:
+          cache: premises
       - run: scripts/upstream-premises.sh
         env:
           GH_TOKEN: ${{ github.token }}
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: premises

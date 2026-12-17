@@ -168,11 +168,13 @@ listed_runtime_checked() {
     # This trap takes the place of in_background's, and does what it did: says how this ended, after
     # stopping the registry, which is not left serving however this ends.
     trap 'ended=$?; [ -z "${server:-}" ] || kill "$server" 2>/dev/null || true; printf "%s" "$ended" > "$work/listed.status"' EXIT
+    # As long as the registry takes to start, which a runner's first Python can take seconds to, and
+    # no longer than it is running: what ends it is a registry that stopped, never a count of tries.
     port=""
-    for _ in $(seq 200); do
-        port="$(sed -nE 's/.* port ([0-9]+) .*/\1/p' "$work/server.log" | head -1)"
-        [ -z "$port" ] || break
+    while [ -z "$port" ] && kill -0 "$server" 2>/dev/null; do
         sleep 0.02
+        port="$(sed -nE 's/.* port ([0-9]+) .*/\1/p' "$work/server.log")"
+        port="${port%%$'\n'*}"
     done
     [ -n "$port" ] || stop_because "the registry did not start: $(cat "$work/server.log")"
     printf '{"dl":"http://127.0.0.1:%s/crates"}' "$port" > "$work/registry/config.json"
