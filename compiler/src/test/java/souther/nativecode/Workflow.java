@@ -90,6 +90,16 @@ final class Workflow {
         return name;
     }
 
+    /** Whether it is a composite action, whose steps a step of a workflow runs by using it. */
+    boolean isAction() {
+        return yaml.containsKey("runs");
+    }
+
+    /** What a step writes in {@code uses} to run this action: {@code ./} and its directory. */
+    String usedAs() {
+        return "./" + Path.of(name).getParent().toString().replace('\\', '/');
+    }
+
     /** The permissions every job is given that says none of its own, or null where none is said. */
     Object permissions() {
         return yaml.get("permissions");
@@ -203,6 +213,12 @@ final class Workflow {
         /** What it gives the action it uses. */
         Map<String, Object> with() {
             return mapping(yaml.get("with"));
+        }
+
+        /** Its condition, or "" where it has none. */
+        String condition() {
+            Object condition = yaml.get("if");
+            return condition == null ? "" : String.valueOf(condition);
         }
 
         /** What it says of whether its failure fails the job, or null where it says nothing. */

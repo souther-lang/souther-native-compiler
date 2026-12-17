@@ -4,15 +4,24 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The save of a job's Maven cache reads what the restore of it recorded, under the cache's name, and
- * where it finds no record it saves nothing and says the job was not restored, which a job that
- * failed before its restore makes true. A save named otherwise than the job's restore would say the
- * same on every run of a job that was restored, and the cache would never be saved again. So the
- * save names a cache the same job restored, earlier.
+ * What maven-repository-save asks of the job that runs it, which it cannot tell from a job that
+ * failed.
+ *
+ * <p>It reads what the restore of the job's cache recorded, under the cache's name, and where it
+ * finds no record it saves nothing and says the job was not restored, which a job that failed before
+ * its restore makes true. A save named otherwise than the job's restore would say the same on every
+ * run of a job that was restored, and the cache would never be saved again. So the save names a cache
+ * the same job restored, earlier.
+ *
+ * <p>It is there to keep what a job downloaded before it failed. A save with no condition runs only
+ * where every step before it passed, and a job that failed would start from nothing again on every
+ * run. So it is run on a failed job too: its condition asks {@code failure()}, {@code always()} or
+ * {@code !cancelled()}.
  */
 class EveryMavenCacheSavedIsOneItsJobRestoredTest {
 
@@ -20,8 +29,8 @@ class EveryMavenCacheSavedIsOneItsJobRestoredTest {
     private static final String SAVE = "./.github/actions/maven-repository-save";
 
     @Test
-    void everySaveIsOfACacheItsJobRestoredBefore() {
-        List<String> unrestored = new ArrayList<>();
+    void everySaveIsOfACacheItsJobRestoredBeforeAndRunsOnAFailedJob() {
+        List<String> wrong = new ArrayList<>();
         int saves = 0;
         for (Workflow workflow : Workflow.everyOne()) {
             for (Workflow.Job job : workflow.jobs().values()) {
@@ -31,14 +40,23 @@ class EveryMavenCacheSavedIsOneItsJobRestoredTest {
                         restored.add(step.with().get("cache"));
                     } else if (step.uses(SAVE)) {
                         saves++;
+                        String where = workflow.name() + " " + step.where();
                         if (!restored.contains(step.with().get("cache"))) {
-                            unrestored.add(workflow.name() + " " + step.where() + ": " + step.with().get("cache"));
+                            wrong.add(where + ": saves " + step.with().get("cache") + ", which the job did not restore before");
+                        }
+                        if (!runsOnAFailedJob(step.condition())) {
+                            wrong.add(where + ": not run on a failed job: if: " + step.condition());
                         }
                     }
                 }
             }
         }
         assertThat(saves).as("saves of a Maven cache found").isPositive();
-        assertThat(unrestored).as("saves of a cache the job did not restore before").isEmpty();
+        assertThat(wrong).as("saves of a Maven cache that would not save what a job downloaded").isEmpty();
+    }
+
+    private static boolean runsOnAFailedJob(String condition) {
+        String asked = condition.toLowerCase(Locale.ROOT).replaceAll("\\s", "");
+        return asked.contains("failure()") || asked.contains("always()") || asked.contains("!cancelled()");
     }
 }

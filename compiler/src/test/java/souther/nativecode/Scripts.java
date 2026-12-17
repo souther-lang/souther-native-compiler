@@ -14,8 +14,8 @@ import java.util.stream.Stream;
 
 /**
  * The shell scripts of {@code scripts} and of the actions, read as the tests that hold how they are written read them:
- * as commands, each across the lines a trailing backslash joins, a quote left open joins, or a here
- * document a command opens holds, with no comment line among them, and each with the function it is
+ * as commands, each across the lines a trailing backslash joins, a trailing pipe, and or or joins, a
+ * quote left open joins, or a here document a command opens holds, with no comment line among them, and each with the function it is
  * in, where it is in one, and whether it is the last of it. This is a reading of the way these
  * scripts are written, a function opening with its name, a pair of parentheses and a brace on a line
  * of its own and closing with a brace at the start of one, and not a parser of the shell.
@@ -25,6 +25,9 @@ final class Scripts {
     private static final Pattern OPENS = Pattern.compile("^([A-Za-z_][A-Za-z0-9_]*)\\(\\) \\{\\s*$");
 
     private static final Pattern HERE = Pattern.compile("<<-?\\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\\1");
+
+    /** A line that ends in a pipe, an and or an or, whose command the next line goes on with. */
+    private static final Pattern CONTINUED = Pattern.compile("(?:\\||&&)\\s*$");
 
     /**
      * A command: the script it is in, the line it starts on, what it says (a here document's lines
@@ -90,12 +93,15 @@ final class Scripts {
     }
 
     static List<Command> commands(Path script) {
-        List<String> lines;
         try {
-            lines = Files.readAllLines(script, StandardCharsets.UTF_8);
+            return commands(script, Files.readAllLines(script, StandardCharsets.UTF_8));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** The commands of <lines>, the text of <script>. */
+    static List<Command> commands(Path script, List<String> lines) {
         List<Command> commands = new ArrayList<>();
         StringBuilder command = new StringBuilder();
         String function = "";
@@ -129,7 +135,7 @@ final class Scripts {
             }
             command.append(line);
             at++;
-            if (open(command.toString())) {
+            if (open(command.toString()) || CONTINUED.matcher(line).find()) {
                 command.append('\n');
                 continue;
             }

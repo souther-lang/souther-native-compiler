@@ -14,15 +14,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * A wait on a process a script started, for a server to listen or a download to begin, is two
  * questions with two owners. Whether what it waits for is ready, or has stopped, is the script's to
- * ask, and it asks for as long as that is running. How long a step may take is the workflow's to
- * say, as the step's {@code timeout-minutes}, where it is said once for the step and ends a wait on
- * what hangs.
+ * ask, and it asks for as long as that is running. How long it may take is the workflow's to say, as
+ * a {@code timeout-minutes}, which ends a wait on what hangs. GitHub reads one of a job and of a job's
+ * step, and of nothing in a composite action, so that is where it is said.
  *
  * <p>A script that gives up after a count of tries says the second in place of the workflow, and
  * says it for a machine it has not seen: a macOS runner's first Python took more than the ten
  * seconds a verification gave it, and the verification said the server did not start. So no
- * script counts its tries, and every step that runs a script that waits on a process, directly or
- * through another script, says how long it may take.
+ * script counts its tries, and every step of a job that runs a script that waits on a process,
+ * directly, through another script or through a composite action, says how long it may take, or its
+ * job does.
  */
 class NoWaitEndsAfterACountOfTriesTest {
 
@@ -56,18 +57,77 @@ class NoWaitEndsAfterACountOfTriesTest {
     void everyStepThatWaitsOnAProcessSaysHowLongItMayTake() {
         Set<String> waiting = scriptsThatWait();
         assertThat(waiting).as("scripts that wait on a process").isNotEmpty();
+        assertThat(unbounded(waiting, Workflow.everyOne()))
+                .as("steps that run a wait on a process, and neither they nor their job say timeout-minutes").isEmpty();
+    }
 
+    /**
+     * A wait run through a composite action is bounded where a job uses the action, by the step or
+     * by the job, and not inside the action, where GitHub reads no timeout-minutes.
+     */
+    @Test
+    void aWaitRunThroughAnActionIsBoundedWhereAJobRunsIt() {
+        Workflow action = Workflow.of(".github/actions/verify-cache/action.yml", """
+                runs:
+                  using: composite
+                  steps:
+                    - shell: bash
+                      run: ${{ github.action_path }}/verify.sh
+                """);
+        Workflow workflow = Workflow.of("a.yml", """
+                jobs:
+                  step:
+                    steps:
+                      - uses: ./.github/actions/verify-cache
+                        timeout-minutes: 3
+                  job:
+                    timeout-minutes: 10
+                    steps:
+                      - uses: ./.github/actions/verify-cache
+                  neither:
+                    steps:
+                      - uses: ./.github/actions/verify-cache
+                """);
+        assertThat(unbounded(Set.of("verify.sh"), List.of(action, workflow)))
+                .containsExactly("a.yml neither: ./.github/actions/verify-cache");
+    }
+
+    /**
+     * The steps of a job, of <workflows>, that run a wait on a process, and neither say how long
+     * they may take nor are in a job that does. A step runs one where what it runs names one of
+     * <waiting>, the scripts that wait, or where it uses a composite action, of <workflows>, a step
+     * of which runs one.
+     */
+    private static List<String> unbounded(Set<String> waiting, List<Workflow> workflows) {
+        Set<String> actions = new LinkedHashSet<>();
+        int before;
+        do {
+            before = actions.size();
+            for (Workflow workflow : workflows) {
+                if (workflow.isAction() && workflow.steps().stream().anyMatch(step -> waits(step, waiting, actions))) {
+                    actions.add(workflow.usedAs());
+                }
+            }
+        } while (actions.size() > before);
         List<String> unbounded = new ArrayList<>();
-        for (Workflow workflow : Workflow.everyOne()) {
-            for (Workflow.Step step : workflow.steps()) {
-                String runs = Scripts.code(step.run());
-                boolean waits = waiting.stream().anyMatch(runs::contains);
-                if (waits && !step.yaml().containsKey("timeout-minutes")) {
-                    unbounded.add(step.where());
+        for (Workflow workflow : workflows) {
+            for (Workflow.Job job : workflow.jobs().values()) {
+                if (job.yaml().containsKey("timeout-minutes")) {
+                    continue;
+                }
+                for (Workflow.Step step : job.steps()) {
+                    if (waits(step, waiting, actions) && !step.yaml().containsKey("timeout-minutes")) {
+                        unbounded.add(workflow.name() + " " + step.where());
+                    }
                 }
             }
         }
-        assertThat(unbounded).as("steps that run a wait on a process and say no timeout-minutes").isEmpty();
+        return unbounded;
+    }
+
+    private static boolean waits(Workflow.Step step, Set<String> scripts, Set<String> actions) {
+        String runs = Scripts.code(step.run());
+        return scripts.stream().anyMatch(runs::contains) || actions.stream().anyMatch(step::uses);
     }
 
     /**
