@@ -8,7 +8,7 @@
 # Prints why <version> is not one the runtime can be published at, and nothing where it is: a
 # version is a semantic version.
 php_version_refusal() {
-    if ! printf '%s' "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+    if ! [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
         echo "the version '$1' of the runtime is not a semantic version"
     fi
 }

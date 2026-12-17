@@ -24,9 +24,9 @@ class ThePlatformsAReleaseBuildsAreTheOnesTheCompilerNamesTest {
             "^\\s*(linux-[a-z0-9_]+ \\| .*?)\\) ;;\\s*$", Pattern.MULTILINE);
 
     @Test
-    void theReleaseWorkflowBuildsABundleForEachOfThemOnce() throws IOException {
-        List<String> built = ReleaseWorkflow.platformsAndRunners(ReleaseWorkflow.jobs().get("bundle"))
-                .stream().map(Map.Entry::getKey).toList();
+    void theReleaseWorkflowBuildsABundleForEachOfThemOnce() {
+        List<Object> built = Workflow.named("release.yml").jobs().get("bundle").include().stream()
+                .map(entry -> entry.get("platform")).toList();
 
         assertThat(built).doesNotHaveDuplicates();
         assertThat(new TreeSet<>(built)).isEqualTo(new TreeSet<>(NativeBundle.PLATFORMS));
@@ -38,16 +38,26 @@ class ThePlatformsAReleaseBuildsAreTheOnesTheCompilerNamesTest {
      * the other's.
      */
     @Test
-    void everyBundleIsAcceptedOnThePlatformItIsBuiltFor() throws IOException {
-        Map<String, String> jobs = ReleaseWorkflow.jobs();
-        String acceptance = jobs.get("acceptance");
+    void everyBundleIsAcceptedOnThePlatformItIsBuiltFor() {
+        Map<String, Workflow.Job> jobs = Workflow.named("release.yml").jobs();
+        Workflow.Job acceptance = jobs.get("acceptance");
 
-        assertThat(ReleaseWorkflow.platformsAndRunners(acceptance))
-                .isEqualTo(ReleaseWorkflow.platformsAndRunners(jobs.get("bundle")));
-        assertThat(acceptance).as("the acceptance is given its own platform's bundle")
-                .contains("name: bundle-${{ matrix.platform }}")
-                .doesNotContain("pattern: bundle-*")
-                .contains("scripts/testkit-acceptance.sh maven-repo \"${GITHUB_REF_NAME#v}\" dist \"${{ matrix.platform }}\"");
+        assertThat(platformsAndRunners(acceptance)).isEqualTo(platformsAndRunners(jobs.get("bundle")));
+        List<Map<String, Object>> given = acceptance.steps().stream()
+                .filter(step -> step.uses("actions/download-artifact"))
+                .map(Workflow.Step::with)
+                .toList();
+        assertThat(given).as("what the acceptance is given: its own platform's bundle, and the publication")
+                .containsExactlyInAnyOrder(Map.of("name", "bundle-${{ matrix.platform }}", "path", "dist"),
+                        Map.of("name", "maven-repository", "path", "maven-repo"));
+        assertThat(acceptance.steps()).as("the acceptance is told which platform it is")
+                .anyMatch(step -> step.run().contains(
+                        "scripts/testkit-acceptance.sh maven-repo \"${GITHUB_REF_NAME#v}\" dist \"${{ matrix.platform }}\""));
+    }
+
+    /** The platform and the runner of each entry of <job>'s matrix, in the order written. */
+    private static List<Map.Entry<Object, Object>> platformsAndRunners(Workflow.Job job) {
+        return job.include().stream().map(entry -> Map.entry(entry.get("platform"), entry.get("on"))).toList();
     }
 
     @Test

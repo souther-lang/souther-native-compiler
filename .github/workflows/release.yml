@@ -15,6 +15,12 @@ on:
 permissions:
   contents: read
 
+# What Maven downloads is kept apart from what a build installs, and the list of prefixes is not
+# fetched, as in the build (whose workflow says why). A called workflow does not take this one's
+# env, so the build sets its own.
+env:
+  MAVEN_ARGS: -Daether.enhancedLocalRepository.split=true -Daether.remoteRepositoryFilter.prefixes=false
+
 jobs:
   # The build of the commit that is tagged, run here and not remembered from when it was pushed: a tag
   # can be put on any commit, and what is published from a commit that does not pass is a compiler that
@@ -76,7 +82,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
+
+      # A cache of this job's own, of what Maven downloaded, as each job of the build has. A run for
+      # a tag restores only what was saved for that tag or for the default branch, main, and nothing
+      # saves a Maven cache for main. So the first run for a tag finds no cache of this job's, and
+      # starts from the one the build's Linux job saved earlier in the run, which resolved the same
+      # reactor; a rerun for the tag finds this job's own.
+      - uses: ./.github/actions/maven-repository-restore
+        with:
+          cache: publication
+          fallback: build-ubuntu-latest
 
       - name: The version the tag names
         run: |
@@ -108,6 +123,13 @@ jobs:
         run: >-
           mvn --batch-mode -Ppublication -DskipTests -Dexec.skip=true deploy
           -DaltDeploymentRepository=release::file:./maven-repo
+
+      # After the last step that resolves into this job's local repository: the testkit's
+      # acceptance below resolves into one of its own.
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: publication
 
       # This job resolves Souther again, apart from the build it called. The two are the same Souther
       # only where souther.version names a release, which no repository can change, so a publication
