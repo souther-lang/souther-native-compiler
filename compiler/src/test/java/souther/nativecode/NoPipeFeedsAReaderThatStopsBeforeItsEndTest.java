@@ -6,8 +6,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -24,8 +27,16 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>So what such a reader reads is given it whole, as a here-string or a file, or what it answers
  * is asked of the shell itself: {@code [[ ]]} for whether a text holds another,
  * {@code ${text%%$'\n'*}} for a first line. What is asked here is each pipe, {@code |} or
- * {@code |&}, of each script and each step's {@code run} as {@link Scripts} reads them, and whether
- * the part it pipes into is such a reader, by a pattern of the ways this repository writes one.
+ * {@code |&}, of each script and each step's {@code run} that bash runs, as {@link Scripts} reads
+ * them, and whether the part it pipes into is such a reader, by a pattern of the ways this
+ * repository writes one.
+ *
+ * <p>That is a lint: it finds the forms known here, and promises nothing of any other way to write
+ * a reader that stops. What the shell does is held by running it, and by shellcheck in CI. Which
+ * shell runs a step's run is read from the workflows, and that is whole over what it knows: the
+ * shells GitHub names and the runners it hosts, by their labels. A step whose shell is anything else
+ * is refused until it says one: on runners of two kinds, on a runner GitHub does not host, named by
+ * an expression a matrix does not answer, or by a shell named otherwise than GitHub names its own.
  */
 class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
 
@@ -50,15 +61,26 @@ class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
         assertThat(stopping).as("pipes into a reader that may stop before what writes them has written all").isEmpty();
     }
 
+    @Test
+    void everyStepSaysTheShellItRunsWithWhereItsRunnersDoNot() {
+        assertThat(untold(Workflow.everyOne()))
+                .as("steps whose shell the text does not tell: say shell: bash, sh, pwsh, powershell, cmd or python")
+                .isEmpty();
+    }
+
     /**
-     * Each step is read apart, however it is called: two of one name that both pipe into a reader
-     * that stops are two, and two of one name that do not are none, whatever their text joined would be.
+     * Each step is read apart, however it is called, and by the shell that runs it: two of one name
+     * that both pipe into a reader that stops are two, a run pwsh runs is not bash's, a matrix's
+     * runners are read from the matrix, a job's default is the shell of its steps, and a step whose
+     * shell the text does not tell, on a runner GitHub does not host or by a shell named otherwise
+     * than GitHub names its own, is told apart.
      */
     @Test
-    void aStepIsReadApartFromAnotherOfItsName() {
+    void aStepIsReadApartFromAnotherOfItsNameAndByItsShell() {
         Workflow workflow = Workflow.of("a.yml", """
                 jobs:
                   j:
+                    runs-on: ubuntu-latest
                     steps:
                       - name: List
                         run: find "$repository" | command head -n 1
@@ -68,22 +90,167 @@ class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
                         run: "echo done # |"
                       - name: Inspect
                         run: head -n 1 input.txt
+                      - shell:
+                        run: echo done
+                      - run: |
+                          # the first command names the step
+                          find . | head -n 1
+                  windows:
+                    runs-on: windows-latest
+                    steps:
+                      - run: Get-ChildItem | Select-Object -First 1 | head
+                  linux:
+                    strategy:
+                      matrix:
+                        os: [ubuntu-latest, macos-latest]
+                    runs-on: ${{ matrix.os }}
+                    steps:
+                      - run: find . | head -n 1
+                  mixed:
+                    strategy:
+                      matrix:
+                        os: [ubuntu-latest, windows-latest]
+                    runs-on: ${{ matrix.os }}
+                    steps:
+                      - run: echo done
+                      - shell: bash
+                        run: echo done
+                  unnamed:
+                    runs-on: ${{ inputs.runner }}
+                    steps:
+                      - run: echo done
+                  hosted:
+                    runs-on: self-hosted
+                    steps:
+                      - run: echo done
+                      - shell: ${{ inputs.shell }}
+                        run: echo done
+                      - shell: bash -e {0}
+                        run: echo done
+                      - shell: bash
+                        run: echo done
+                  computed:
+                    strategy:
+                      matrix: ${{ fromJSON(inputs.matrix) }}
+                    runs-on: ${{ matrix.os }}
+                    steps:
+                      - run: echo done
+                  included:
+                    strategy:
+                      matrix:
+                        os: [ubuntu-latest]
+                        include: ${{ fromJSON(inputs.extra) }}
+                    runs-on: ${{ matrix.os }}
+                    steps:
+                      - run: echo done
+                  defaulted:
+                    runs-on: self-hosted
+                    defaults:
+                      run:
+                        shell: bash
+                    steps:
+                      - run: find . | head -n 1
                 """);
-        assertThat(stepsThatStop(List.of(workflow))).containsExactly("a.yml j steps[0]: List", "a.yml j steps[1]: List");
+        Workflow action = Workflow.of(".github/actions/a/action.yml", """
+                runs:
+                  using: composite
+                  steps:
+                    - run: echo done
+                    - shell: bash
+                      run: echo done
+                """);
+        Workflow defaults = Workflow.of("b.yml", """
+                defaults:
+                  run:
+                    shell: bash
+                jobs:
+                  hosted:
+                    runs-on: self-hosted
+                    steps:
+                      - run: find . | head -n 1
+                  own:
+                    runs-on: ubuntu-latest
+                    defaults:
+                      run:
+                        shell: pwsh
+                    steps:
+                      - run: find . | head -n 1
+                """);
+        assertThat(List.of(stepsThatStop(List.of(workflow, defaults)), untold(List.of(workflow, action, defaults))))
+                .containsExactly(
+                List.of("a.yml j steps[0]: List", "a.yml j steps[1]: List", "a.yml j steps[5]: find . | head -n 1",
+                        "a.yml linux steps[0]: find . | head -n 1", "a.yml defaulted steps[0]: find . | head -n 1",
+                        "b.yml hosted steps[0]: find . | head -n 1"),
+                List.of("a.yml j steps[4]: echo done", "a.yml mixed steps[0]: echo done", "a.yml unnamed steps[0]: echo done",
+                        "a.yml hosted steps[0]: echo done", "a.yml hosted steps[1]: echo done",
+                        "a.yml hosted steps[2]: echo done", "a.yml computed steps[0]: echo done",
+                        "a.yml included steps[0]: echo done", ".github/actions/a/action.yml steps[0]: echo done"));
     }
 
-    /** The steps of <workflows>, each read apart, whose run pipes into a reader that stops. */
+    /**
+     * A scalar is read as GitHub reads it: true and false the only booleans, nothing the only null,
+     * and every other plain value, a number, a time or a word YAML 1.1 takes for a boolean, its text;
+     * an alias is what its anchor names; a key {@code <<} merges nothing.
+     */
+    @Test
+    void aWorkflowIsReadAsGitHubReadsItsYaml() {
+        Workflow read = Workflow.of("a.yml", """
+                on: push
+                jobs:
+                  j:
+                    number: 1
+                    quoted: '1'
+                    word: yes
+                    yes: True
+                    no: false
+                    none: ~
+                    time: 2026-01-01
+                    anchored: &a { x: 1 }
+                    aliased: *a
+                    <<: { merged: 1 }
+                """);
+        Map<String, Object> expected = new LinkedHashMap<>();
+        expected.put("number", "1");
+        expected.put("quoted", "1");
+        expected.put("word", "yes");
+        expected.put("yes", true);
+        expected.put("no", false);
+        expected.put("none", null);
+        expected.put("time", "2026-01-01");
+        expected.put("anchored", Map.of("x", "1"));
+        expected.put("aliased", Map.of("x", "1"));
+        expected.put("<<", Map.of("merged", "1"));
+        assertThat(read.jobs().get("j").yaml()).isEqualTo(expected);
+    }
+
+    /** Each shell GitHub names is told as what it is, and any other name, or a command, is untold. */
+    @Test
+    void aShellIsToldByTheNamesGitHubGivesItsOwn() {
+        assertThat(Stream.of("bash", "sh", "pwsh", "powershell", "cmd", "python", "bash -e {0}", "zsh", "null")
+                .map(Workflow.Shell::named).toList()).containsExactly(Workflow.Shell.BASH, Workflow.Shell.BASH,
+                Workflow.Shell.OTHER, Workflow.Shell.OTHER, Workflow.Shell.OTHER, Workflow.Shell.OTHER,
+                Workflow.Shell.UNTOLD, Workflow.Shell.UNTOLD, Workflow.Shell.UNTOLD);
+    }
+
+    /** The steps of <workflows>, each read apart, whose run bash runs and pipes into a reader that stops. */
     private static List<String> stepsThatStop(List<Workflow> workflows) {
         List<String> stopping = new ArrayList<>();
         for (Workflow workflow : workflows) {
             for (Workflow.Step step : workflow.steps()) {
-                if (Scripts.commands(Path.of(workflow.name()), step.run().lines().toList()).stream()
+                if (step.runByBash() && Scripts.commands(Path.of(workflow.name()), step.run().lines().toList()).stream()
                         .anyMatch(it -> stops(it.parts()))) {
                     stopping.add(step.where());
                 }
             }
         }
         return stopping;
+    }
+
+    /** The steps of <workflows> with a run whose shell the text does not tell. */
+    private static List<String> untold(List<Workflow> workflows) {
+        return workflows.stream().flatMap(it -> it.steps().stream())
+                .filter(step -> !step.run().isEmpty() && step.shell() == Workflow.Shell.UNTOLD)
+                .map(Workflow.Step::where).toList();
     }
 
     /** What is to be found, in the ways the scripts write it, and the forms that read to the end. */

@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced after asking.sh by the scripts that make, of Git objects, what is published or what a verification holds it
 # to: a crate packaged of a checkout, a mirror's commit, an archive Composer reads, a commit a test
 # makes. What such a command makes is the commit's, and nothing of whoever runs the script: no

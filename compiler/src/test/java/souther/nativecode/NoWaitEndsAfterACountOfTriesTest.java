@@ -22,10 +22,17 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>A script that gives up after a count of tries says the second in place of the workflow, and
  * says it for a machine it has not seen: a macOS runner's first Python took more than the ten
  * seconds a verification gave it, and the verification said the server did not start. So nothing
- * counts its tries. A wait is a loop that sleeps until something is so, and a question whether a
- * process still runs; every step of a job that runs one, written in its own {@code run}, in a script
- * it runs, directly or through another, or in a composite action it uses, says how long it may
- * take, or its job does.
+ * counts its tries. A wait found is a loop that sleeps until something is so, and a question whether
+ * a process still runs; every step of a job that runs one found, written in its own {@code run} that
+ * bash runs, in a script its run names, directly or through another and whatever shell runs it, or
+ * in a composite action it uses, says how long it may take, or its job does.
+ *
+ * <p>Both are lints over the shell: a wait is found by the forms written here, and a count of tries
+ * by a {@code for} over {@code $(seq …)} or {@code {1..N}} that sleeps. A script is found to be run
+ * where its file name is in what runs it, and a script run by a name built some other way is not. A
+ * wait written another way, or run so, is not found, and nothing is promised of it: the waits asked
+ * to be bounded are the ones found, and every one of those is asked of. What the shell does is held
+ * by running it, and by shellcheck in CI.
  */
 class NoWaitEndsAfterACountOfTriesTest {
 
@@ -48,7 +55,7 @@ class NoWaitEndsAfterACountOfTriesTest {
         }
         for (Workflow workflow : Workflow.everyOne()) {
             for (Workflow.Step step : workflow.steps()) {
-                if (COUNTED_WAIT.matcher(Scripts.code(step.run())).find()) {
+                if (COUNTED_WAIT.matcher(bashRun(step)).find()) {
                     counted.add(step.where());
                 }
             }
@@ -92,15 +99,18 @@ class NoWaitEndsAfterACountOfTriesTest {
         Workflow workflow = Workflow.of("a.yml", """
                 jobs:
                   step:
+                    runs-on: ubuntu-latest
                     steps:
                       - uses: ./.github/actions/verify-cache
                         timeout-minutes: 3
                   job:
+                    runs-on: ubuntu-latest
                     timeout-minutes: 10
                     steps:
                       - uses: ./.github/actions/verify-cache
                       - run: until [ -s port ]; do sleep 1; done
                   neither:
+                    runs-on: ubuntu-latest
                     steps:
                       - uses: ./.github/actions/verify-cache
                       - uses: ./.github/actions/maven/listen
@@ -111,7 +121,12 @@ class NoWaitEndsAfterACountOfTriesTest {
                             sleep 1
                           done
                       - run: echo none
+                      - shell: pwsh
+                        run: Start-Sleep 1; while ($true) { sleep 1 }
+                      - shell: pwsh
+                        run: bash ./verify.sh
                   twice:
+                    runs-on: ubuntu-latest
                     steps:
                       - uses: ./.github/actions/verify-cache
                       - uses: ./.github/actions/verify-cache
@@ -122,6 +137,7 @@ class NoWaitEndsAfterACountOfTriesTest {
                 "a.yml neither steps[1]: ./.github/actions/maven/listen",
                 "a.yml neither steps[2]: ./verify.sh",
                 "a.yml neither steps[3]: Wait for the server",
+                "a.yml neither steps[6]: bash ./verify.sh",
                 "a.yml twice steps[0]: ./.github/actions/verify-cache");
     }
 
@@ -180,13 +196,23 @@ class NoWaitEndsAfterACountOfTriesTest {
         return waiting;
     }
 
+    /** What bash runs of <step>: its run with no comment line, or "" where another shell runs it. */
+    private static String bashRun(Workflow.Step step) {
+        return step.runByBash() ? Scripts.code(step.run()) : "";
+    }
+
     private static List<String> unbounded(List<Waiting> waiting) {
         return waiting.stream().filter(it -> !it.bounded()).map(Waiting::where).toList();
     }
 
+    /**
+     * Whether <step> runs a wait that is found: one written in what bash runs of it, which is read as
+     * shell; a script of <scripts> named in its run, whatever shell runs it, since any of them can
+     * run a script; or an action of <actions> it uses.
+     */
     private static boolean waits(Workflow.Step step, Set<String> scripts, Set<String> actions) {
         String runs = Scripts.code(step.run());
-        return WAITS.matcher(runs).find() || scripts.stream().anyMatch(runs::contains)
+        return WAITS.matcher(bashRun(step)).find() || scripts.stream().anyMatch(runs::contains)
                 || actions.stream().anyMatch(step::uses);
     }
 

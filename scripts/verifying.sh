@@ -1,3 +1,6 @@
+# shellcheck shell=bash
+# The sourcing script's `work` and `root` are read here and assigned there.
+# shellcheck disable=SC2154
 # Sourced by the scripts that hold how a runtime is published (scripts/verify-*-runtime-release.sh),
 # after asking.sh and once they have made their directory, `work`, whose trap deletes it: Git as
 # those scripts run it, and the commits they make of what they are to hold.

@@ -72,12 +72,6 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: bundle-*
-          merge-multiple: true
-          path: dist
-
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
@@ -92,6 +86,12 @@ jobs:
         with:
           cache: publication
           fallback: build-ubuntu-latest
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: bundle-*
+          merge-multiple: true
+          path: dist
 
       - name: The version the tag names
         run: |
@@ -123,13 +123,6 @@ jobs:
         run: >-
           mvn --batch-mode -Ppublication -DskipTests -Dexec.skip=true deploy
           -DaltDeploymentRepository=release::file:./maven-repo
-
-      # After the last step that resolves into this job's local repository: the testkit's
-      # acceptance below resolves into one of its own.
-      - if: success() || failure()
-        uses: ./.github/actions/maven-repository-save
-        with:
-          cache: publication
 
       # This job resolves Souther again, apart from the build it called. The two are the same Souther
       # only where souther.version names a release, which no repository can change, so a publication
@@ -163,6 +156,13 @@ jobs:
         with:
           name: publication-checksums
           path: publication-checksums.sha256
+
+      # The job's last step, so what any step before it downloaded is kept, whether the job passed
+      # or failed.
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: publication
 
   # The testkit as an author outside this repository has it, on each platform a bundle is built for: a
   # project depending on the API and the testkit in this publication, and on nothing else of it, builds

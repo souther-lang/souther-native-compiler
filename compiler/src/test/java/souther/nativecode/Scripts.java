@@ -58,6 +58,17 @@ final class Scripts {
      */
     private static final Set<String> JOINING = Set.of("|", "|&", "&&", "||");
 
+    /** A reserved word before a command's name, which runs the command after it. */
+    private static final Pattern RESERVED = Pattern.compile("^(?:!|\\{|if|elif|while|until|do|then|else|time)(?:\\s+|$)");
+
+    private static final Pattern ASSIGNMENT = Pattern.compile(
+            "^[A-Za-z_][A-Za-z0-9_]*(?:\\[[^\\]]*\\])?\\+?=(?:'[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s'\"])*(?:\\s+|$)");
+
+    /** A command that runs the one after it. */
+    private static final Pattern RUNS_THE_NEXT = Pattern.compile("^(?:command|exec|env)(?:\\s+-\\S+)*(?:\\s+|$)");
+
+    private static final Pattern FIRST_WORD = Pattern.compile("^(?:'([^']*)'|\"([^\"]*)\"|(\\S+))");
+
     /**
      * A command: the script it is in, the line it starts on, the code the shell runs, its lines one
      * after another and no comment, its parts in order, its function, or "", and whether it is the
@@ -96,6 +107,30 @@ final class Scripts {
         /** Whether the list it ends is run apart, by {@code &}, where nothing waits for how it ends. */
         boolean background() {
             return operator.equals("&");
+        }
+
+        /**
+         * The name of the command it runs: its first word after the reserved words and assignments
+         * before it, and after {@code command}, {@code exec} or {@code env}, which run what follows;
+         * of a path, its last name; "" where it runs none. A part that is a reserved word with no
+         * command after it, {@code for}, {@code done}, {@code fi}, is named by that word.
+         */
+        String command() {
+            String rest = own;
+            while (true) {
+                String stripped = RUNS_THE_NEXT.matcher(ASSIGNMENT.matcher(RESERVED.matcher(rest).replaceFirst(""))
+                        .replaceFirst("")).replaceFirst("");
+                if (stripped.equals(rest)) {
+                    break;
+                }
+                rest = stripped;
+            }
+            Matcher word = FIRST_WORD.matcher(rest);
+            if (!word.lookingAt()) {
+                return "";
+            }
+            String name = word.group().replace("'", "").replace("\"", "");
+            return name.substring(name.lastIndexOf('/') + 1);
         }
 
         Stream<Part> andWhatItHolds() {

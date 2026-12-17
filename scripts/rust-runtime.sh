@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by the scripts that ask what the Rust runtime is, of a commit and of a registry, after
 # asking.sh: what the runtime is packaged out of, what a sparse index says of a crate, the crate it
 # lists, and what one crate has that another has not, which scripts/crates.py reads out of the

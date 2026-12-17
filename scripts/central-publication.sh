@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # What a publication for Maven Central is, and whether one is the publication a release accepted.
 # Sourced by scripts/publish-to-central.sh, and by scripts/verify-central-publication.sh, which holds
 # each function to what it answers.

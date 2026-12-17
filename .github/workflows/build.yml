@@ -42,15 +42,15 @@ jobs:
           distribution: temurin
           java-version: '25'
 
-      # The Maven the runner has, which has to be 3.9 or later for MAVEN_ARGS above to be read.
-      - run: mvn --version
-
       # Each job, and each host, keeps a cache of its own of what Maven downloaded, since they
       # resolve different things, and saves it again whenever it downloaded more. It is saved after
       # the last step that runs Maven, scripts/souther-native's included.
       - uses: ./.github/actions/maven-repository-restore
         with:
           cache: build-${{ matrix.on }}
+
+      # The Maven the runner has, which has to be 3.9 or later for MAVEN_ARGS above to be read.
+      - run: mvn --version
 
       # PHP with FFI, because what a build hands a host is held to a reader of C declarations
       # that has no preprocessor, and PHP's `FFI::cdef` is the one the tests run. The version is
@@ -196,9 +196,10 @@ jobs:
       - run: scripts/verify-central-publication.sh
         timeout-minutes: 3
 
-      # What decides whether a job's Maven repository is saved, held on each host to what the Maven
-      # there leaves when a download is refused or killed.
-      - run: scripts/verify-maven-repository-cache.sh
+      # What decides whether a job's Maven repository is saved and what of it, held on each host to
+      # the Maven there: what it leaves when a resolution fails or is killed, and that what is kept of
+      # that hinders no resolution after it.
+      - run: scripts/verify-maven-repository-cache.sh maven
         timeout-minutes: 3
 
       - if: github.ref == 'refs/heads/develop' && steps.go-cache.outputs.cache-hit != 'true'
@@ -242,6 +243,16 @@ jobs:
         uses: ./.github/actions/maven-repository-save
         with:
           cache: build-${{ matrix.on }}
+
+  # What the shell of the scripts means, read by a reader of the shell; the runner has it. It follows
+  # what a script sources, from the script's own directory, at the severity of a warning: a note is
+  # a suggestion.
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Check the scripts with shellcheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck -x -P SCRIPTDIR --severity=warning
 
   # Every souther issue this repository names is a premise that the pinned souther does not yet
   # answer it, and the code around the reference works around the gap. A premise the pin has

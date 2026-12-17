@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by a script that asks something outside itself, a Git remote, a registry or a command run
 # for its status, and acts on the answer.
 #
