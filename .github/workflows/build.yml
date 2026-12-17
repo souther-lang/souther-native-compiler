@@ -191,7 +191,10 @@ jobs:
 
       # What publishing to Maven Central asks before it signs anything, held on every change, as the
       # runtimes' publishing is: only the publication a release recorded as accepted, file for file.
+      # It takes seconds; publish-to-central.sh waits on Central's answer, which a rehearsal never
+      # asks for, and the bound is said here, where a wait that hangs is ended.
       - run: scripts/verify-central-publication.sh
+        timeout-minutes: 3
 
       # What decides whether a job's Maven repository is saved, held on each host to what the Maven
       # there leaves when a download is refused or killed.

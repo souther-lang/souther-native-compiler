@@ -58,13 +58,17 @@ final class Workflow {
         return new Workflow(name, strings(map));
     }
 
-    /** Every workflow, and every composite action, as one: what holds of a step holds in both. */
+    /**
+     * Every workflow, which GitHub reads only directly in {@code .github/workflows}, and every
+     * composite action, which a step may use from any depth of {@code .github/actions}, as one: what
+     * holds of a step holds in both.
+     */
     static List<Workflow> everyOne() {
         List<Workflow> all = new ArrayList<>();
         for (Path workflow : files(Repository.file(".github", "workflows"), 1)) {
             all.add(named(workflow.getFileName().toString()));
         }
-        for (Path action : files(Repository.file(".github", "actions"), 2)) {
+        for (Path action : files(Repository.file(".github", "actions"), Integer.MAX_VALUE)) {
             if (action.getFileName().toString().matches("action\\.ya?ml")) {
                 try {
                     all.add(of(Repository.root().relativize(action).toString(), Files.readString(action)));
