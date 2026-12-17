@@ -19,6 +19,8 @@ class ScriptsTest {
         "a |\nb",
         "a && # c\nb",
         "a ||\nb",
+        "a |&\nb",
+        "a |& # c\nb",
         "a \\\n# c\nb",
         "a \\\n\nb",
         "echo \"`a`\"",

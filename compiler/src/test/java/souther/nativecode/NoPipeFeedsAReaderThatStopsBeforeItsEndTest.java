@@ -93,7 +93,7 @@ class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
     private static boolean stops(List<Scripts.Part> parts) {
         for (int at = 0; at < parts.size(); at++) {
             Scripts.Part part = parts.get(at);
-            if (part.operator().startsWith("|") && !part.operator().equals("||") && at + 1 < parts.size()
+            if (part.pipes() && at + 1 < parts.size()
                     && A_READER_THAT_STOPS.matcher(parts.get(at + 1).own()).lookingAt()) {
                 return true;
             }

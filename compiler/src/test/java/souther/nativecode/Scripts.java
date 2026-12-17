@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -52,6 +53,12 @@ final class Scripts {
     private static final Pattern ESAC = Pattern.compile("esac(?=[\\s;|&()<>]|$)");
 
     /**
+     * The operators that join the part after them to the pipeline or the list of the one before: a
+     * line one ends goes on with the next. The others, {@code ;}, {@code ;;} and {@code &}, end a list.
+     */
+    private static final Set<String> JOINING = Set.of("|", "|&", "&&", "||");
+
+    /**
      * A command: the script it is in, the line it starts on, the code the shell runs, its lines one
      * after another and no comment, its parts in order, its function, or "", and whether it is the
      * last command of that function.
@@ -75,6 +82,21 @@ final class Scripts {
      * where the end of a line, or of the group, is a {@code ;}; and the groups it holds, in order.
      */
     record Part(String code, String own, String operator, List<Group> groups) {
+
+        /** Whether the part after it is of its pipeline or its list: the operator joins them. */
+        boolean joins() {
+            return JOINING.contains(operator);
+        }
+
+        /** Whether its output, by {@code |}, or its output and its error, by {@code |&}, is the next part's input. */
+        boolean pipes() {
+            return operator.equals("|") || operator.equals("|&");
+        }
+
+        /** Whether the list it ends is run apart, by {@code &}, where nothing waits for how it ends. */
+        boolean background() {
+            return operator.equals("&");
+        }
 
         Stream<Part> andWhatItHolds() {
             return Stream.concat(Stream.of(this),
@@ -330,7 +352,7 @@ final class Scripts {
                 String operator = operator();
                 if (operator != null) {
                     if (part.empty()) {
-                        if (operator.equals("\n") && (last.equals("|") || last.equals("&&") || last.equals("||"))) {
+                        if (operator.equals("\n") && JOINING.contains(last)) {
                             throw new Refused("a line that " + last + " ends, which the next line goes on with");
                         }
                     } else {

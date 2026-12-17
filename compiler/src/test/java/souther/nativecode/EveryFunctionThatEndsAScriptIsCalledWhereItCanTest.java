@@ -24,7 +24,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * have failed, and {@code refused ... "$(runtime_commit ...)"} would have checked HEAD where the
  * commit could not be made. So every command substitution that runs a function that ends the
  * script, or calls one that does, is the whole of the right of an assignment that is a simple
- * command of its own. A here document substitutes no command: {@link Scripts} refuses one that does.
+ * command of its own, and not run apart by {@code &}, where nothing reads how it ended. A here
+ * document substitutes no command: {@link Scripts} refuses one that does.
  */
 class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
 
@@ -53,8 +54,9 @@ class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
                 "    exit 1",
                 "}",
                 "r=\"$(f)\" && echo \"$(f)\"",
-                "s=\"$(f)\" || echo \"$s\""))))
-                .containsExactly("a.sh:4: r=\"$(f)\" && echo \"$(f)\"");
+                "s=\"$(f)\" || echo \"$s\"",
+                "t=\"$(f)\" &"))))
+                .containsExactly("a.sh:4: r=\"$(f)\" && echo \"$(f)\"", "a.sh:6: t=\"$(f)\" &");
     }
 
     /** Where a part of <commands> substitutes a function that ends the script and is more than its assignment. */
@@ -85,7 +87,7 @@ class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
             for (Scripts.Part part : command.everyPart()) {
                 boolean substitutes = part.groups().stream()
                         .anyMatch(group -> group.substitution() && runs(group.parts(), ending));
-                if (substitutes && !(part.groups().size() == 1
+                if (substitutes && !(part.groups().size() == 1 && !part.background()
                         && WHOLE_OF_AN_ASSIGNMENT.matcher(part.own()).matches())) {
                     misplaced.add(command.where());
                 }

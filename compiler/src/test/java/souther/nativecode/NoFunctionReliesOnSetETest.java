@@ -29,9 +29,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code do}, is no command, and what follows it is asked of.
  *
  * <p>A function ends the script where each of its definitions runs one command after another, with
- * no condition, loop or return, and last {@code exit} with a status that is not 0: an {@code exit}
- * that a condition may skip ends nothing, and a bare one ends the script with the status of the
- * command before it, which a message has.
+ * no condition, loop or return and none apart, and last {@code exit} with a status that is not 0:
+ * an {@code exit} that a condition may skip ends nothing, one run apart by {@code &} ends only the
+ * shell it is run in, and a bare one ends the script with the status of the command before it, which
+ * a message has. A list run apart is read by nothing, whatever follows its or.
  *
  * <p>A command this cannot see into, an expansion such as {@code "$@"}, is never followed by an
  * operator, which would stop set -e in it where it is a function: it is run last, under set -e, where
@@ -70,9 +71,6 @@ class NoFunctionReliesOnSetETest {
     /** A command whose name is an expansion, which may be a function that relies on set -e. */
     private static final Pattern UNSEEN = Pattern.compile("^\"?\\$[{@0-9A-Za-z_]");
 
-    /** The operators that end a list the shell runs as one step. */
-    private static final Set<String> ENDS_A_STEP = Set.of(";", ";;", "&");
-
     @Test
     void everyStepOfAFunctionButItsLastIsOneWhoseFailureIsRead() {
         List<Scripts.Command> commands = Scripts.commands();
@@ -83,8 +81,8 @@ class NoFunctionReliesOnSetETest {
 
     /**
      * A list's failure is read by an or followed by what cannot fail or ends the script, and not by
-     * its first command's not failing, nor by a function that ends with an exit a condition may skip
-     * or one with no status.
+     * its first command's not failing, nor by a function that ends with an exit a condition may skip,
+     * one with no status or one run apart, nor where the list itself is run apart.
      */
     @Test
     void aStepIsAskedOfAsTheListItIs() {
@@ -100,6 +98,10 @@ class NoFunctionReliesOnSetETest {
                 "    echo \"$*\" >&2",
                 "    exit",
                 "}",
+                "away() {",
+                "    echo \"$*\" >&2",
+                "    exit 1 &",
+                "}",
                 "f() {",
                 "    true",
                 "    true && prepare",
@@ -109,15 +111,19 @@ class NoFunctionReliesOnSetETest {
                 "    prepare || stop",
                 "    prepare || maybe",
                 "    prepare || bare",
+                "    prepare || away",
+                "    prepare || stop &",
                 "    if a; then prepare; fi",
                 "    last",
                 "}"));
         assertThat(unread(commands, stopping(commands))).containsExactly(
-                "a.sh:14: true && prepare",
-                "a.sh:15: prepare || recover",
-                "a.sh:19: prepare || maybe",
-                "a.sh:20: prepare || bare",
-                "a.sh:21: if a; then prepare; fi");
+                "a.sh:18: true && prepare",
+                "a.sh:19: prepare || recover",
+                "a.sh:23: prepare || maybe",
+                "a.sh:24: prepare || bare",
+                "a.sh:25: prepare || away",
+                "a.sh:26: prepare || stop &",
+                "a.sh:27: if a; then prepare; fi");
     }
 
     /** The steps of the functions of <commands> but each one's last whose failure is not read. */
@@ -146,7 +152,7 @@ class NoFunctionReliesOnSetETest {
         List<Scripts.Part> step = new ArrayList<>();
         for (Scripts.Part part : parts) {
             step.add(part);
-            if (ENDS_A_STEP.contains(part.operator())) {
+            if (!part.joins()) {
                 steps.add(step);
                 step = new ArrayList<>();
             }
@@ -189,7 +195,7 @@ class NoFunctionReliesOnSetETest {
         }
         for (int at = 0; at < steps.size(); at++) {
             List<Scripts.Part> step = steps.get(at);
-            if (step.size() != 1) {
+            if (step.size() != 1 || step.get(0).background()) {
                 return false;
             }
             String own = step.get(0).own();
@@ -214,6 +220,10 @@ class NoFunctionReliesOnSetETest {
     }
 
     private static boolean read(List<Scripts.Part> step, Set<String> stopping) {
+        if (step.get(step.size() - 1).background()) {
+            // Run apart, its ending is read by nothing, and an exit in it ends only itself.
+            return false;
+        }
         for (Scripts.Part part : step) {
             if (UNSEEN.matcher(command(part)).find()) {
                 // `"$@" || exit` reads how the command ended, and where it is a function, that is what

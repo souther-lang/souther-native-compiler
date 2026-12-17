@@ -43,7 +43,7 @@ class EveryAnswerAScriptReadsIsItsStandardOutputTest {
     private static boolean merges(List<Scripts.Part> parts, boolean answered) {
         for (Scripts.Part part : parts) {
             boolean beside = part.own().endsWith("2>&1");
-            if (part.operator().equals("|&") || (beside && (answered || part.operator().equals("|")))) {
+            if (part.operator().equals("|&") || (beside && (answered || part.pipes()))) {
                 return true;
             }
             if (part.groups().stream().anyMatch(group -> merges(group.parts(), group.substitution() || answered))) {
