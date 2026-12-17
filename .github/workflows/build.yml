@@ -42,15 +42,15 @@ jobs:
           distribution: temurin
           java-version: '25'
 
-      # The Maven the runner has, which has to be 3.9 or later for MAVEN_ARGS above to be read.
-      - run: mvn --version
-
       # Each job, and each host, keeps a cache of its own of what Maven downloaded, since they
       # resolve different things, and saves it again whenever it downloaded more. It is saved after
       # the last step that runs Maven, scripts/souther-native's included.
       - uses: ./.github/actions/maven-repository-restore
         with:
           cache: build-${{ matrix.on }}
+
+      # The Maven the runner has, which has to be 3.9 or later for MAVEN_ARGS above to be read.
+      - run: mvn --version
 
       # PHP with FFI, because what a build hands a host is held to a reader of C declarations
       # that has no preprocessor, and PHP's `FFI::cdef` is the one the tests run. The version is
