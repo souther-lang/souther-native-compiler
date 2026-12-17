@@ -17,11 +17,15 @@
 #     release, the release has no record, or GitHub could not be asked.
 #
 # Then publish-to-central.sh itself, rehearsed, with a `gh` that answers in place of GitHub and a
-# `gpg` that records what it is asked to sign: what it signs and what its bundle holds are the files
-# the record holds, each once, and no signature that came with the download, and the checksums it
-# writes beside them are theirs; and a publication it refuses has nothing signed, both where it
-# refuses before staging (a directory under a version directory) and where it refuses after the
-# record is compared (a file that a checksum the deploy wrote does not hold to).
+# `gpg` that records what it is asked to sign: what it signs is the files the record holds, each once,
+# and its bundle holds each of them, a signature made here and its four checksums, each that of the
+# file, and nothing else. Each step at which it refuses has a case that only that step refuses, told
+# by what it says, and which leaves no bundle and, but where it is the signature that is refused,
+# nothing signed: that a function answers rightly does not hold that the script asks it and stops on
+# its answer. The steps are a directory with no publication, no version, two, a snapshot, no parent, a
+# jar with no pom, one with no Javadoc, a directory under a version directory, no release, a file
+# that is not the one the release accepted, one a checksum the deploy wrote does not hold to, and a
+# signature that does not verify.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,7 +40,10 @@ compiler="$group/souther-native-compiler/$version/souther-native-compiler-$versi
 
 # The least publication publish-to-central.sh takes: the parent pom every other inherits from, and
 # one jar with its pom, its sources and its Javadoc, which Central requires beside it, and the
-# checksum a deploy writes beside it; and the metadata a deploy writes above the version.
+# checksum a deploy writes beside it; and the metadata a deploy writes above the version. The jar is
+# the same each time, so its checksum is read once.
+jar_sha1="$(shasum -a 1 <<< 'jar')"
+jar_sha1="${jar_sha1%% *}"
 publication() {
     local repository="$1"
     rm -rf "$repository"
@@ -47,7 +54,7 @@ publication() {
     printf 'sources\n' > "$repository/$compiler-sources.jar"
     printf 'javadoc\n' > "$repository/$compiler-javadoc.jar"
     printf '<metadata/>\n' > "$repository/$group/souther-native-compiler/maven-metadata.xml"
-    (cd "$repository" && shasum -a 1 "$compiler.jar") | cut -d ' ' -f 1 > "$repository/$compiler.jar.sha1"
+    printf '%s\n' "$jar_sha1" > "$repository/$compiler.jar.sha1"
 }
 
 failures=0
@@ -134,7 +141,7 @@ stub "$scratch/gh-no-release" 'echo "release not found" >&2; exit 1'
 stub "$scratch/gh-no-record" 'echo "no assets match the file pattern" >&2; exit 1'
 stub "$scratch/gh-unreachable" 'echo "error connecting to api.github.com" >&2; exit 1'
 stub "$scratch/gh-record" "dir=\"\$(printf '%s\n' \"\$@\" | sed -n '/^-D\$/{n;p;}')\"; cp '$record' \"\$dir/publication-checksums.sha256\""
-stub "$scratch/bin/gpg" "if [ \"\$1\" = --verify ]; then exit 0; fi
+stub "$scratch/bin/gpg" "if [ \"\$1\" = --verify ]; then [ -z \"\${SIGNATURE_FAILS:-}\" ]; exit; fi
 while [ \"\$#\" -gt 1 ]; do
     if [ \"\$1\" = --output ]; then out=\"\$2\"; fi
     shift
@@ -158,14 +165,16 @@ if ! cmp -s "$record" "$scratch/fetched-record/publication-checksums.sha256"; th
 fi
 
 # publish-to-central.sh --rehearse of <repository>, in a directory of its own, where it leaves its
-# bundle; what gpg signed is in $scratch/signed.
+# bundle, with <gh> ($scratch/gh-record where none is named) in place of GitHub; what gpg signed is in
+# $scratch/signed.
 rehearse() {
     rm -rf "$scratch/out" "$scratch/signed"
     mkdir "$scratch/out"
     : > "$scratch/signed"
-    (cd "$scratch/out" && PATH="$scratch/bin:$PATH" GH="$scratch/gh-record" \
+    (cd "$scratch/out" && PATH="$scratch/bin:$PATH" GH="${2:-$scratch/gh-record}" \
         "$root/scripts/publish-to-central.sh" --rehearse "$1")
 }
+bundle="$scratch/out/souther-native-$version.zip"
 
 publication "$repository"
 printf 'stale signature\n' > "$repository/$compiler.jar.asc"
@@ -175,37 +184,103 @@ else
     if [ "$(sed "s#^.*/staging/##" "$scratch/signed" | LC_ALL=C sort)" != "$recorded" ]; then
         fail "what is signed is not what the record holds: $(cat "$scratch/signed")"
     fi
-    bundled="$(unzip -Z1 "$scratch/out/souther-native-$version.zip" | grep -v '/$' \
-        | grep -Ev '\.(md5|sha1|sha256|sha512|asc)$' | LC_ALL=C sort)"
-    if [ "$bundled" != "$recorded" ]; then
-        fail "what the bundle holds is not what the record holds: $bundled"
+    # The bundle holds each file the record holds, its signature and its four checksums, and nothing
+    # else; each signature is one made here, and each checksum is that of the file beside it.
+    mkdir "$scratch/unzipped"
+    (cd "$scratch/unzipped" && unzip -q "$bundle")
+    expected=""
+    while IFS= read -r file; do
+        expected="$expected$file"$'\n'"$file.asc"$'\n'"$file.md5"$'\n'"$file.sha1"$'\n'"$file.sha256"$'\n'"$file.sha512"$'\n'
+    done <<< "$recorded"
+    bundled="$(cd "$scratch/unzipped" && find . -type f | sed 's#^\./##' | LC_ALL=C sort)"
+    if [ "$bundled" != "$(LC_ALL=C sort <<< "${expected%$'\n'}")" ]; then
+        fail "the bundle holds other than each recorded file, its signature and its four checksums: $bundled"
     fi
-    signature="$(unzip -p "$scratch/out/souther-native-$version.zip" "$compiler.jar.asc")"
-    if [[ "$signature" == *stale* ]]; then
-        fail "a signature that came with the download is in the bundle"
-    fi
-    written="$(unzip -p "$scratch/out/souther-native-$version.zip" "$compiler.pom.md5")"
-    if [ "$written" != "$(openssl dgst -md5 -r "$repository/$compiler.pom" | cut -d ' ' -f 1)" ]; then
-        fail "the MD5 written beside the pom is not its MD5: $written"
-    fi
+    for algorithm in md5 sha1 sha256 sha512; do
+        written=""
+        while IFS= read -r file; do
+            if [ -f "$scratch/unzipped/$file.$algorithm" ]; then
+                written="$written$(< "$scratch/unzipped/$file.$algorithm")  $file"$'\n'
+            fi
+        done <<< "$recorded"
+        case "$algorithm" in
+            md5) actual="$(cd "$scratch/unzipped" && openssl dgst -md5 -r $recorded | sed -E 's/ \*?/  /')" ;;
+            *) actual="$(cd "$scratch/unzipped" && shasum -a "${algorithm#sha}" $recorded)" ;;
+        esac
+        if [ "${written%$'\n'}" != "$actual" ]; then
+            fail "the ${algorithm} written beside the files are not theirs: $written"
+        fi
+    done
+    while IFS= read -r file; do
+        if [ -f "$scratch/unzipped/$file.asc" ] && [ "$(< "$scratch/unzipped/$file.asc")" != signature ]; then
+            fail "the signature of $file in the bundle is not one made here"
+        fi
+    done <<< "$recorded"
 fi
 
+# <name> <what the refusal says> <repository> [<gh>]: publish-to-central.sh, rehearsed, refuses it
+# saying that, and leaves no bundle; and, but where it is a signature it refuses, has nothing signed.
+# What it says is said by the one step that refuses, so that step is what each case holds.
+withheld() {
+    local name="$1"
+    refused "$name, rehearsed" "$2" rehearse "$3" "${4:-}"
+    if [ -e "$bundle" ]; then
+        fail "$name: a bundle is left"
+    fi
+    if [ -z "${SIGNATURE_FAILS:-}" ] && [ -s "$scratch/signed" ]; then
+        fail "$name: something is signed: $(cat "$scratch/signed")"
+    fi
+}
+
+mkdir "$scratch/no-group"
+withheld "a directory that holds no publication" "holds no $group: give the directory" "$scratch/no-group"
+
 publication "$repository"
-printf '0000000000000000000000000000000000000000\n' > "$repository/$compiler.jar.sha1"
-refused "a file its checksum does not hold to, rehearsed" "is not the file its sha1 says it is" \
-    rehearse "$repository"
-if [ -s "$scratch/signed" ]; then
-    fail "a publication refused for a checksum had something signed: $(cat "$scratch/signed")"
-fi
+rm -r "$repository/$group/souther-native-parent/$version" "$repository/$group/souther-native-compiler/$version"
+withheld "no version" "holds no version of anything" "$repository"
+
+publication "$repository"
+mkdir "$repository/$group/souther-native-compiler/9.9.8"
+withheld "two versions" "holds more than one version" "$repository"
+
+publication "$repository"
+for artifact in souther-native-parent souther-native-compiler; do
+    mv "$repository/$group/$artifact/$version" "$repository/$group/$artifact/$version-SNAPSHOT"
+done
+withheld "a snapshot" "$version-SNAPSHOT is a snapshot" "$repository"
+
+publication "$repository"
+rm -r "$repository/$group/souther-native-parent"
+withheld "no parent" "holds no souther-native-parent" "$repository"
+
+publication "$repository"
+rm "$repository/$compiler.pom"
+# Named from the root, where the record names it from the repository's.
+withheld "a jar with no pom" "/$compiler.pom" "$repository"
+
+publication "$repository"
+rm "$repository/$compiler-javadoc.jar"
+withheld "a jar with no Javadoc" "which Maven Central requires beside" "$repository"
 
 publication "$repository"
 mkdir "$repository/$group/souther-native-compiler/$version/nested"
 printf 'nested\n' > "$repository/$group/souther-native-compiler/$version/nested/nested.jar"
-refused "a directory under a version directory, rehearsed" "$group/souther-native-compiler/$version/nested" \
-    rehearse "$repository"
-if [ -s "$scratch/signed" ]; then
-    fail "a publication refused had something signed: $(cat "$scratch/signed")"
-fi
+withheld "a directory under a version directory" "$group/souther-native-compiler/$version/nested" "$repository"
+
+publication "$repository"
+withheld "no release" "there is no release v$version" "$repository" "$scratch/gh-no-release"
+
+# The pom, which no checksum the deploy wrote is of, so that the record is all that tells it apart.
+publication "$repository"
+printf 'rebuilt\n' >> "$repository/$compiler.pom"
+withheld "a file that is not the one accepted" "is not the publication of $version that the release accepted" "$repository"
+
+publication "$repository"
+printf '0000000000000000000000000000000000000000\n' > "$repository/$compiler.jar.sha1"
+withheld "a file its checksum does not hold to" "is not the file its sha1 says it is" "$repository"
+
+publication "$repository"
+SIGNATURE_FAILS=1 withheld "a signature that does not verify" "does not verify" "$repository"
 
 if [ "$failures" -ne 0 ]; then
     echo "$failures of what publish-to-central.sh asks did not answer as it has to" >&2
