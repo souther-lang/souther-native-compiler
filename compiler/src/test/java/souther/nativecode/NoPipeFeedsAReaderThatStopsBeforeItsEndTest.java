@@ -46,7 +46,36 @@ class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
                 stopping.add(command.where());
             }
         }
-        for (Workflow workflow : Workflow.everyOne()) {
+        stopping.addAll(stepsThatStop(Workflow.everyOne()));
+        assertThat(stopping).as("pipes into a reader that may stop before what writes them has written all").isEmpty();
+    }
+
+    /**
+     * Each step is read apart, however it is called: two of one name that both pipe into a reader
+     * that stops are two, and two of one name that do not are none, whatever their text joined would be.
+     */
+    @Test
+    void aStepIsReadApartFromAnotherOfItsName() {
+        Workflow workflow = Workflow.of("a.yml", """
+                jobs:
+                  j:
+                    steps:
+                      - name: List
+                        run: find "$repository" | command head -n 1
+                      - name: List
+                        run: git ls-remote o | read first
+                      - name: Inspect
+                        run: "echo done # |"
+                      - name: Inspect
+                        run: head -n 1 input.txt
+                """);
+        assertThat(stepsThatStop(List.of(workflow))).containsExactly("a.yml j steps[0]: List", "a.yml j steps[1]: List");
+    }
+
+    /** The steps of <workflows>, each read apart, whose run pipes into a reader that stops. */
+    private static List<String> stepsThatStop(List<Workflow> workflows) {
+        List<String> stopping = new ArrayList<>();
+        for (Workflow workflow : workflows) {
             for (Workflow.Step step : workflow.steps()) {
                 if (Scripts.commands(Path.of(workflow.name()), step.run().lines().toList()).stream()
                         .anyMatch(it -> stops(it.parts()))) {
@@ -54,7 +83,7 @@ class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
                 }
             }
         }
-        assertThat(stopping).as("pipes into a reader that may stop before what writes them has written all").isEmpty();
+        return stopping;
     }
 
     /** What is to be found, in the ways the scripts write it, and the forms that read to the end. */

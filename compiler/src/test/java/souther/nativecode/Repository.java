@@ -44,6 +44,29 @@ public final class Repository {
     }
 
     /**
+     * What a check calls {@code file}: its path from the root, its names joined with {@code /}
+     * whatever the platform's separator.
+     *
+     * <p>Not its file name. The repository holds files of one name in different directories —
+     * sources of different packages and modules, a script of {@code scripts/} and one of an
+     * action's — so a check that named one by its file name exempted, chose or counted every file
+     * of that name. A file outside the repository, or the root itself, is refused rather than
+     * named by a path that climbs out of it.
+     */
+    public static String nameOf(Path file) {
+        Path root = root();
+        Path absolute = file.toAbsolutePath().normalize();
+        if (!absolute.startsWith(root) || absolute.equals(root)) {
+            throw new IllegalArgumentException(file + " is not a file of the repository at " + root);
+        }
+        List<String> names = new ArrayList<>();
+        for (Path name : root.relativize(absolute)) {
+            names.add(name.toString());
+        }
+        return String.join("/", names);
+    }
+
+    /**
      * Every file of the repository's own whose name {@code named} takes, in order: what a build
      * or a tool writes — {@code target}, {@code vendor}, {@code node_modules}, and whatever is
      * hidden, {@code .git} and the worktrees in {@code .wt} among it — is never walked into, so a

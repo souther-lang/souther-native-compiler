@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -42,7 +43,7 @@ class NoWaitEndsAfterACountOfTriesTest {
         List<String> counted = new ArrayList<>();
         for (Path script : Scripts.shell()) {
             if (COUNTED_WAIT.matcher(Scripts.code(script)).find()) {
-                counted.add(script.getFileName().toString());
+                counted.add(Repository.root().relativize(script).toString());
             }
         }
         for (Workflow workflow : Workflow.everyOne()) {
@@ -57,7 +58,8 @@ class NoWaitEndsAfterACountOfTriesTest {
 
     @Test
     void everyStepThatWaitsSaysHowLongItMayTake() {
-        List<Waiting> waiting = stepsThatWait(scriptsThatWait(), Workflow.everyOne());
+        List<Script> scripts = Scripts.shell().stream().map(it -> new Script(it, Scripts.commands(it))).toList();
+        List<Waiting> waiting = stepsThatWait(waitingNames(scripts), Workflow.everyOne());
         assertThat(waiting).as("steps of a job that wait").isNotEmpty();
         assertThat(unbounded(waiting))
                 .as("steps that run a wait, and neither they nor their job say timeout-minutes").isEmpty();
@@ -116,11 +118,28 @@ class NoWaitEndsAfterACountOfTriesTest {
                         timeout-minutes: 3
                 """);
         assertThat(unbounded(stepsThatWait(Set.of("verify.sh"), List.of(byScript, inline, workflow)))).containsExactly(
-                "a.yml neither: ./.github/actions/verify-cache",
-                "a.yml neither: ./.github/actions/maven/listen",
-                "a.yml neither: ./verify.sh",
-                "a.yml neither: Wait for the server",
-                "a.yml twice: ./.github/actions/verify-cache");
+                "a.yml neither steps[0]: ./.github/actions/verify-cache",
+                "a.yml neither steps[1]: ./.github/actions/maven/listen",
+                "a.yml neither steps[2]: ./verify.sh",
+                "a.yml neither steps[3]: Wait for the server",
+                "a.yml twice steps[0]: ./.github/actions/verify-cache");
+    }
+
+    /**
+     * A script is one of a list, by its path, and what waits is a file name any of them has: two
+     * scripts of one name are both read, in either order, and a script that runs one that waits waits.
+     */
+    @Test
+    void everyScriptOfANameIsReadForWhetherItWaits() {
+        Script waiting = script("scripts/verify.sh", "while [ ! -s port ]; do sleep 1; done");
+        Script not = script(".github/actions/a/verify.sh", "echo done");
+        Script running = script("scripts/release.sh", "\"$here/verify.sh\"");
+        assertThat(List.of(waitingNames(List.of(waiting, not, running)), waitingNames(List.of(running, not, waiting))))
+                .containsExactly(Set.of("verify.sh", "release.sh"), Set.of("verify.sh", "release.sh"));
+    }
+
+    private static Script script(String path, String text) {
+        return new Script(Path.of(path), Scripts.commands(Path.of(path), text.lines().toList()));
     }
 
     /**
@@ -171,23 +190,36 @@ class NoWaitEndsAfterACountOfTriesTest {
                 || actions.stream().anyMatch(step::uses);
     }
 
+    /** A script, by its path, and its commands as {@link Scripts} reads them. */
+    private record Script(Path path, List<Scripts.Command> commands) {
+
+        /** What another names it by: its file name, which two scripts may share. */
+        String name() {
+            return path.getFileName().toString();
+        }
+    }
+
     /**
-     * The scripts that wait, by what they run, its commands one after another, since a loop is
-     * several; and the ones that run them, by name: a command, not a comment, of one names the other.
+     * The names of <scripts> that wait, by what they run, their commands one after another, since a
+     * loop is several; and of the ones that run them: a command, not a comment, of one names the
+     * other by its file name, which two scripts may share, so a name waits where any script of that
+     * name does. That is more than the script a step runs where two share a name, and asks a step that
+     * runs the other to say how long it may take: what a name runs is not read here.
      */
-    private static Set<String> scriptsThatWait() {
+    private static Set<String> waitingNames(List<Script> scripts) {
         Set<String> waiting = new LinkedHashSet<>();
-        for (Path script : Scripts.shell()) {
-            if (WAITS.matcher(Scripts.code(script)).find()) {
-                waiting.add(script.getFileName().toString());
+        for (Script script : scripts) {
+            String code = script.commands().stream().map(Scripts.Command::code).collect(Collectors.joining("\n"));
+            if (WAITS.matcher(code).find()) {
+                waiting.add(script.name());
             }
         }
         int before;
         do {
             before = waiting.size();
-            for (Scripts.Command command : Scripts.commands()) {
-                if (waiting.stream().anyMatch(command.code()::contains)) {
-                    waiting.add(command.script().getFileName().toString());
+            for (Script script : scripts) {
+                if (script.commands().stream().anyMatch(command -> waiting.stream().anyMatch(command.code()::contains))) {
+                    waiting.add(script.name());
                 }
             }
         } while (waiting.size() > before);

@@ -42,9 +42,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 class NoFunctionReliesOnSetETest {
 
     /** The scripts these are, and what they source: what publishes, builds, and the verifications' commits. */
-    private static final Pattern HELD = Pattern.compile(
-            "asking\\.sh|[a-z]+-runtime\\.sh|git-alone\\.sh|verifying\\.sh|publish-[a-z-]+\\.sh|central-publication\\.sh"
-                    + "|[a-z]+-cart-example\\.sh");
+    private static final List<String> HELD_SCRIPTS = List.of("asking\\.sh", "[a-z]+-runtime\\.sh",
+            "git-alone\\.sh", "verifying\\.sh", "publish-[a-z-]+\\.sh", "central-publication\\.sh",
+            "[a-z]+-cart-example\\.sh");
+
+    private static final Pattern HELD = Scripts.ofScripts(HELD_SCRIPTS);
+
+    @Test
+    void everyScriptHeldIsOneThereIs() {
+        assertThat(Scripts.namingNone(HELD_SCRIPTS)).as("names held that take no script").isEmpty();
+    }
 
     /** Words that make the list after them a condition, whose ending they read. */
     private static final Set<String> CONDITIONS = Set.of("if", "elif", "while", "until");
@@ -74,7 +81,7 @@ class NoFunctionReliesOnSetETest {
     @Test
     void everyStepOfAFunctionButItsLastIsOneWhoseFailureIsRead() {
         List<Scripts.Command> commands = Scripts.commands();
-        assertThat(unread(commands.stream().filter(it -> HELD.matcher(it.script().getFileName().toString()).matches())
+        assertThat(unread(commands.stream().filter(it -> HELD.matcher(Repository.nameOf(it.script())).matches())
                 .toList(), stopping(commands)))
                 .as("steps of a function whose failure set -e would be left to stop").isEmpty();
     }

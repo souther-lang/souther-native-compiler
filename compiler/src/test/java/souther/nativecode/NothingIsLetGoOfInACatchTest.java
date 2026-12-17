@@ -37,7 +37,7 @@ class NothingIsLetGoOfInACatchTest {
                 for (Path file : files.filter(it -> it.toString().endsWith(".java")).toList()) {
                     Matcher matcher = LETTING_GO.matcher(Files.readString(file));
                     while (matcher.find()) {
-                        found.add(file.getFileName() + ": " + matcher.group().strip());
+                        found.add(Repository.nameOf(file) + ": " + matcher.group().strip());
                     }
                 }
             }

@@ -36,24 +36,24 @@ class WhyTheCommandFailedIsSaidInOnePlaceTest {
             for (Path file : files.filter(it -> it.toString().endsWith(".java")).toList()) {
                 String text = Files.readString(file, StandardCharsets.UTF_8);
                 if (text.contains(".getMessage()")) {
-                    taking.add(file.getFileName().toString());
+                    taking.add(Repository.nameOf(file));
                 }
                 if (text.contains(".getCause()") || text.contains(".getSuppressed()")) {
-                    walking.add(file.getFileName().toString());
+                    walking.add(Repository.nameOf(file));
                 }
             }
         }
 
         assertThat(taking).containsExactly(
-                // A pattern's machine refused by the library that makes it, in that library's words.
-                "PatternImages.java",
                 // A compile error with no diagnostic, which carries Souther's own sentence.
-                "Refusal.java",
+                "compiler/src/main/java/souther/nativecode/Refusal.java",
                 // A build tool's own main, which throws what it caught on.
-                "ReleaseChecksums.java");
+                "compiler/src/main/java/souther/nativecode/ReleaseChecksums.java",
+                // A pattern's machine refused by the library that makes it, in that library's words.
+                "compiler/src/main/java/souther/nativecode/transport/PatternImages.java");
         assertThat(walking).as("what is said of a throwable is said by Why").containsExactly(
                 // What a generator's constructor threw, out of the lookup's wrapper that says
                 // nothing more, which is what is said as the generator's.
-                "GeneratorFailed.java");
+                "compiler/src/main/java/souther/nativecode/GeneratorFailed.java");
     }
 }

@@ -26,9 +26,10 @@ class OneStatementOfWhatAReleaseIsTest {
                 Repository.file("bindings", "testkit", "src", "main", "java"))) {
             try (Stream<Path> files = Files.walk(sources)) {
                 for (Path file : files.filter(it -> it.toString().endsWith(".java")
-                        && !it.getFileName().toString().equals("Release.java")).toList()) {
+                        && !Repository.nameOf(it).equals(
+                                "compiler/src/main/java/souther/nativecode/Release.java")).toList()) {
                     if (Files.readString(file).contains("\"-SNAPSHOT\"")) {
-                        said.add(file.getFileName().toString());
+                        said.add(Repository.nameOf(file));
                     }
                 }
             }

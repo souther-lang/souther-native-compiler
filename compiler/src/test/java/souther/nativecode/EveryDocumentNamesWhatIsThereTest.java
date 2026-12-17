@@ -233,14 +233,23 @@ class EveryDocumentNamesWhatIsThereTest {
         return links;
     }
 
-    /** The simple name of every top-level type the API and the command define, read off the sources. */
+    /**
+     * The simple name of every top-level type the API and the command define, read off the sources.
+     *
+     * <p>A document links to a type by its simple name, which is the name of its file in its
+     * package's directory. Two of the packages defining one would leave a link naming either, so
+     * that is refused here rather than resolved to whichever package is read first.
+     */
     private static Set<String> sourceTypes() throws IOException {
         Set<String> types = new TreeSet<>();
         for (Path source : SOURCES) {
             try (Stream<Path> files = Files.list(source)) {
-                files.map(it -> it.getFileName().toString())
-                        .filter(it -> it.endsWith(".java") && !it.equals("package-info.java"))
-                        .forEach(it -> types.add(it.substring(0, it.length() - ".java".length())));
+                for (String file : files.map(it -> it.getFileName().toString())
+                        .filter(it -> it.endsWith(".java") && !it.equals("package-info.java")).toList()) {
+                    String type = file.substring(0, file.length() - ".java".length());
+                    assertThat(types.add(type)).as("%s is defined by more than one of %s", type, SOURCES)
+                            .isTrue();
+                }
             }
         }
         assertThat(types).contains("BindingGenerator", "Manifest", "Bindings");
