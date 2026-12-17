@@ -58,13 +58,17 @@ final class Workflow {
         return new Workflow(name, strings(map));
     }
 
-    /** Every workflow, and every composite action, as one: what holds of a step holds in both. */
+    /**
+     * Every workflow, which GitHub reads only directly in {@code .github/workflows}, and every
+     * composite action, which a step may use from any depth of {@code .github/actions}, as one: what
+     * holds of a step holds in both.
+     */
     static List<Workflow> everyOne() {
         List<Workflow> all = new ArrayList<>();
         for (Path workflow : files(Repository.file(".github", "workflows"), 1)) {
             all.add(named(workflow.getFileName().toString()));
         }
-        for (Path action : files(Repository.file(".github", "actions"), 2)) {
+        for (Path action : files(Repository.file(".github", "actions"), Integer.MAX_VALUE)) {
             if (action.getFileName().toString().matches("action\\.ya?ml")) {
                 try {
                     all.add(of(Repository.root().relativize(action).toString(), Files.readString(action)));
@@ -88,6 +92,16 @@ final class Workflow {
 
     String name() {
         return name;
+    }
+
+    /** Whether it is a composite action, whose steps a step of a workflow runs by using it. */
+    boolean isAction() {
+        return yaml.containsKey("runs");
+    }
+
+    /** What a step writes in {@code uses} to run this action: {@code ./} and its directory. */
+    String usedAs() {
+        return "./" + Path.of(name).getParent().toString().replace('\\', '/');
     }
 
     /** The permissions every job is given that says none of its own, or null where none is said. */
@@ -203,6 +217,12 @@ final class Workflow {
         /** What it gives the action it uses. */
         Map<String, Object> with() {
             return mapping(yaml.get("with"));
+        }
+
+        /** Its condition, or "" where it has none. */
+        String condition() {
+            Object condition = yaml.get("if");
+            return condition == null ? "" : String.valueOf(condition);
         }
 
         /** What it says of whether its failure fails the job, or null where it says nothing. */

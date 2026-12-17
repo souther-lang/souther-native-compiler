@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -20,18 +21,20 @@ import static org.assertj.core.api.Assertions.assertThat;
  * what grew: a list of 307 downloaded directories printed whole, and one of thousands killed the
  * step that was to save them.
  *
- * <p>So nothing is piped into such a reader. What it reads is given it whole, as a here-string or a
- * file, or what it answers is asked of the shell itself: {@code [[ ]]} for whether a text holds
- * another, {@code ${text%%$'\n'*}} for a first line.
+ * <p>So what such a reader reads is given it whole, as a here-string or a file, or what it answers
+ * is asked of the shell itself: {@code [[ ]]} for whether a text holds another,
+ * {@code ${text%%$'\n'*}} for a first line. What is asked here is each pipe, {@code |} or
+ * {@code |&}, of each script and each step's {@code run} as {@link Scripts} reads them, and whether
+ * the part it pipes into is such a reader, by a pattern of the ways this repository writes one.
  */
 class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
 
     /**
-     * A pipe, not an or, into a reader that stops before the end: head, read, grep asked whether, for
-     * so many, or for the files that hold, and sed told to quit.
+     * A reader that stops before the end, after {@code command} or not: head, read, grep asked
+     * whether, for so many, or for the files that hold, and sed told to quit.
      */
-    private static final Pattern INTO_A_READER_THAT_STOPS = Pattern.compile(
-            "(?<![|])\\|(?![|])\\s*(?:head\\b|read\\b"
+    private static final Pattern A_READER_THAT_STOPS = Pattern.compile(
+            "(?:command\\s+)?(?:head\\b|read\\b"
                     + "|grep\\b[^|]*\\s-(?:-quiet|-silent|-max-count|-files-with|[A-Za-z]*[qlmL])"
                     + "|sed\\b[^|]*[;{'0-9]\\s*q\\s*[;}'])");
 
@@ -39,13 +42,14 @@ class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
     void noScriptPipesIntoAReaderThatStopsBeforeItsEnd() {
         List<String> stopping = new ArrayList<>();
         for (Scripts.Command command : Scripts.commands()) {
-            if (stops(command.text())) {
+            if (stops(command.parts())) {
                 stopping.add(command.where());
             }
         }
         for (Workflow workflow : Workflow.everyOne()) {
             for (Workflow.Step step : workflow.steps()) {
-                if (stops(Scripts.code(step.run()))) {
+                if (Scripts.commands(Path.of(workflow.name()), step.run().lines().toList()).stream()
+                        .anyMatch(it -> stops(it.parts()))) {
                     stopping.add(step.where());
                 }
             }
@@ -53,13 +57,16 @@ class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
         assertThat(stopping).as("pipes into a reader that may stop before what writes them has written all").isEmpty();
     }
 
-    /** What the pattern is to find, in the ways the scripts write it, and the forms that read to the end. */
+    /** What is to be found, in the ways the scripts write it, and the forms that read to the end. */
     @ParameterizedTest
     @ValueSource(strings = {
         "printf '%s\\n' \"$records\" | head -n 20 >&2",
         "if ! printf '%s' \"$v\" | grep -Eq '^[0-9]+$'; then",
         "find . | sed -n '/x/{p;q;}'",
-        "git ls-remote o | read first"
+        "git ls-remote o | read first",
+        "find \"$repository\" | \\\n    command head -n 1",
+        "seq 100000 |& head -n 1",
+        "x=\"$(find . | head -n 1)\""
     })
     void aPipeIntoAReaderThatStopsIsFound(String command) {
         assertThat(stops(command)).isTrue();
@@ -78,7 +85,22 @@ class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
         assertThat(stops(command)).isFalse();
     }
 
-    private static boolean stops(String text) {
-        return INTO_A_READER_THAT_STOPS.matcher(text).find();
+    private static boolean stops(String lines) {
+        return Scripts.commands(Path.of("a.sh"), List.of(lines.split("\n"))).stream().anyMatch(it -> stops(it.parts()));
+    }
+
+    /** Whether a part of <parts>, or of a group one of them holds, pipes into a reader that stops. */
+    private static boolean stops(List<Scripts.Part> parts) {
+        for (int at = 0; at < parts.size(); at++) {
+            Scripts.Part part = parts.get(at);
+            if (part.pipes() && at + 1 < parts.size()
+                    && A_READER_THAT_STOPS.matcher(parts.get(at + 1).own()).lookingAt()) {
+                return true;
+            }
+            if (part.groups().stream().anyMatch(group -> stops(group.parts()))) {
+                return true;
+            }
+        }
+        return false;
     }
 }

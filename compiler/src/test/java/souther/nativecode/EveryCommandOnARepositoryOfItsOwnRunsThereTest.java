@@ -2,7 +2,6 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -24,11 +23,11 @@ class EveryCommandOnARepositoryOfItsOwnRunsThereTest {
 
     @Test
     void noPublisherRunsGitElsewhereAsTheEnvironmentWouldSendIt() {
-        List<String> sent = Scripts.commands().stream()
+        assertThat(Scripts.commands().stream()
                 .filter(it -> HELD.matcher(it.script().getFileName().toString()).matches())
-                .filter(it -> ELSEWHERE.matcher(it.head()).find())
+                .filter(it -> ELSEWHERE.matcher(it.code()).find())
                 .map(Scripts.Command::where)
-                .toList();
-        assertThat(sent).as("git -C in what publishes, which GIT_DIR would send elsewhere").isEmpty();
+                .toList())
+                .as("git -C in what publishes, which GIT_DIR would send elsewhere").isEmpty();
     }
 }

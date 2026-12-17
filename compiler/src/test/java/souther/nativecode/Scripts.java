@@ -7,40 +7,105 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * The shell scripts of {@code scripts} and of the actions, read as the tests that hold how they are written read them:
- * as commands, each across the lines a trailing backslash joins, a quote left open joins, or a here
- * document a command opens holds, with no comment line among them, and each with the function it is
- * in, where it is in one, and whether it is the last of it. This is a reading of the way these
- * scripts are written, a function opening with its name, a pair of parentheses and a brace on a line
- * of its own and closing with a brace at the start of one, and not a parser of the shell.
+ * The shell scripts of {@code scripts} and of the actions, read as the tests that hold how they are
+ * written read them: as commands, each with the code the shell runs, the parts it runs one by one,
+ * and the function it is in, where it is in one, and whether it is the last of it.
+ *
+ * <p>A test asks one of three things of a script. Whether it runs something anywhere it asks of a
+ * command's code. Whether two words are said to one command, a commit and who makes it, it asks of
+ * a part: a simple command, apart from the ones a pipe or a list joins it to and from the ones it
+ * substitutes. How a command's ending is read, by a list or by an assignment, it asks of the parts
+ * in their order and of the groups they hold. So a script is read for its quotes, its substitutions
+ * and subshells, its operators and its case patterns, the way the shell reads them, and for nothing
+ * else: where a backslash continues a line, the two are dropped, as the shell drops them.
+ *
+ * <p>Nor are these scripts written in every form the shell reads. A form this reading would take
+ * otherwise than the shell does is refused, with where it is, and not read the nearest way: a line
+ * a pipe, an and or an or ends, which the shell goes on with past comments and blank lines; a
+ * comment or a blank line after a line a backslash continues, which ends the command; a command
+ * substituted between backquotes; a here document opened with {@code <<-}, whose end a tab may
+ * precede; one whose word is more than a name, quoted whole or not, up to where the shell's word
+ * ends; an unquoted one that substitutes a command, which would run code that is not a command's;
+ * and a script that ends inside a command. A here document is otherwise data, read from the line
+ * after the one that opens it up to a line that is its word and nothing else, and is no command's
+ * code.
+ *
+ * <p>A function is one that opens with its name, a pair of parentheses and a brace on a line of its
+ * own and closes with a brace at the start of one.
  */
 final class Scripts {
 
     private static final Pattern OPENS = Pattern.compile("^([A-Za-z_][A-Za-z0-9_]*)\\(\\) \\{\\s*$");
 
-    private static final Pattern HERE = Pattern.compile("<<-?\\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\\1");
+    /** A here document's word, after its {@code <<}, quoted or not. */
+    private static final Pattern WORD = Pattern.compile("\\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\\1(?=[\\s;|&()<>]|$)");
+
+    /** What a part says where the next word is a case's first pattern. */
+    private static final Pattern CASE = Pattern.compile("\\s*case\\s.*\\sin", Pattern.DOTALL);
+
+    private static final Pattern ESAC = Pattern.compile("esac(?=[\\s;|&()<>]|$)");
 
     /**
-     * A command: the script it is in, the line it starts on, what it says (a here document's lines
-     * after its first line), its function, or "", and whether it is the last command of that function.
+     * The operators that join the part after them to the pipeline or the list of the one before: a
+     * line one ends goes on with the next. The others, {@code ;}, {@code ;;} and {@code &}, end a list.
      */
-    record Command(Path script, int line, String text, String function, boolean last) {
+    private static final Set<String> JOINING = Set.of("|", "|&", "&&", "||");
+
+    /**
+     * A command: the script it is in, the line it starts on, the code the shell runs, its lines one
+     * after another and no comment, its parts in order, its function, or "", and whether it is the
+     * last command of that function.
+     */
+    record Command(Path script, int line, String code, List<Part> parts, String function, boolean last) {
 
         String where() {
-            return script.getFileName() + ":" + line + ": " + text.strip();
+            return script.getFileName() + ":" + line + ": " + code.strip();
         }
 
-        /** What it says up to the first line break: a here document's command, without the document. */
-        String head() {
-            int end = text.indexOf('\n');
-            return end < 0 ? text : text.substring(0, end);
+        /** Every part of this command and of what its parts substitute or run in a subshell. */
+        List<Part> everyPart() {
+            return parts.stream().flatMap(Part::andWhatItHolds).toList();
         }
+    }
+
+    /**
+     * A simple command of a command, or of a group: its code; its own, the code with what its groups
+     * run left out, as {@code x="$()"}; the operator after it, {@code |}, {@code |&}, which pipes its
+     * standard error with its output, {@code ||}, {@code &&}, {@code ;}, {@code ;;} or {@code &},
+     * where the end of a line, or of the group, is a {@code ;}; and the groups it holds, in order.
+     */
+    record Part(String code, String own, String operator, List<Group> groups) {
+
+        /** Whether the part after it is of its pipeline or its list: the operator joins them. */
+        boolean joins() {
+            return JOINING.contains(operator);
+        }
+
+        /** Whether its output, by {@code |}, or its output and its error, by {@code |&}, is the next part's input. */
+        boolean pipes() {
+            return operator.equals("|") || operator.equals("|&");
+        }
+
+        /** Whether the list it ends is run apart, by {@code &}, where nothing waits for how it ends. */
+        boolean background() {
+            return operator.equals("&");
+        }
+
+        Stream<Part> andWhatItHolds() {
+            return Stream.concat(Stream.of(this),
+                    groups.stream().flatMap(it -> it.parts().stream()).flatMap(Part::andWhatItHolds));
+        }
+    }
+
+    /** What a part runs apart: a command substitution, {@code $(...)}, or a subshell, {@code (...)}. */
+    record Group(boolean substitution, List<Part> parts) {
     }
 
     private Scripts() {
@@ -67,12 +132,12 @@ final class Scripts {
     }
 
     /**
-     * What <script> runs: its commands, one after another, with no comment among them. A test that
-     * asks what a script does asks it of this and not of the file's text, where a comment, or the
-     * pattern of a test like it, says the words of a command without running them.
+     * What <script> runs: the code of its commands, one after another. A test that asks what a script
+     * does asks it of this and not of the file's text, where a comment, a document, or the pattern of
+     * a test like it, says the words of a command without running them.
      */
     static String code(Path script) {
-        return commands(script).stream().map(Command::text).collect(Collectors.joining("\n"));
+        return commands(script).stream().map(Command::code).collect(Collectors.joining("\n"));
     }
 
     /** What the shell text <run>, a step's, runs: its lines but the ones that are comments. */
@@ -90,22 +155,26 @@ final class Scripts {
     }
 
     static List<Command> commands(Path script) {
-        List<String> lines;
         try {
-            lines = Files.readAllLines(script, StandardCharsets.UTF_8);
+            return commands(script, Files.readAllLines(script, StandardCharsets.UTF_8));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    /** The commands of <lines>, the text of <script>; refuses a form they are not to be written in. */
+    static List<Command> commands(Path script, List<String> lines) {
         List<Command> commands = new ArrayList<>();
-        StringBuilder command = new StringBuilder();
+        StringBuilder code = new StringBuilder();
         String function = "";
+        boolean pattern = false;
         int from = 0;
         int at = 0;
         while (at < lines.size()) {
             String line = lines.get(at);
-            if (command.isEmpty()) {
+            if (code.isEmpty()) {
                 from = at;
-                if (line.strip().startsWith("#") || line.isBlank()) {
+                if (line.isBlank() || line.strip().startsWith("#")) {
                     at++;
                     continue;
                 }
@@ -122,30 +191,49 @@ final class Scripts {
                     continue;
                 }
             }
-            if (line.endsWith("\\") && !open(command + line)) {
-                command.append(line, 0, line.length() - 1).append(' ');
-                at++;
-                continue;
-            }
-            command.append(line);
+            int before = code.length();
+            code.append(line).append('\n');
             at++;
-            if (open(command.toString())) {
-                command.append('\n');
-                continue;
+            Reading reading;
+            try {
+                reading = new Reader(code.toString(), pattern).read();
+            } catch (Refused e) {
+                throw refused(script, at, e.getMessage());
             }
-            Matcher here = HERE.matcher(command);
-            if (here.find()) {
-                String end = here.group(2);
-                while (at < lines.size() && !lines.get(at).strip().equals(end)) {
-                    command.append('\n').append(lines.get(at));
+            for (Document document : reading.documents()) {
+                if (document.at() < before) {
+                    continue;
+                }
+                int opened = at;
+                StringBuilder body = new StringBuilder();
+                while (at < lines.size() && !lines.get(at).equals(document.word())) {
+                    body.append(lines.get(at)).append('\n');
                     at++;
                 }
+                if (at == lines.size()) {
+                    throw refused(script, opened, "a here document with no line that ends it: " + document.word());
+                }
                 at++;
+                if (!document.quoted() && (body.indexOf("$(") >= 0 || body.indexOf("`") >= 0)) {
+                    throw refused(script, opened, "an unquoted here document that substitutes a command");
+                }
             }
-            commands.add(new Command(script, from + 1, command.toString(), function, false));
-            command.setLength(0);
+            if (reading.open()) {
+                continue;
+            }
+            commands.add(new Command(script, from + 1, reading.code(), reading.parts(), function, false));
+            pattern = reading.pattern();
+            code.setLength(0);
+        }
+        if (!code.isEmpty()) {
+            throw refused(script, from + 1, "a command the script ends inside");
         }
         return commands;
+    }
+
+    private static IllegalStateException refused(Path script, int line, String why) {
+        return new IllegalStateException(script.getFileName() + ":" + line + ": " + why
+                + ", which the tests that read the scripts do not read as the shell does");
     }
 
     /** Marks the last command read of <function> as its last. */
@@ -153,30 +241,337 @@ final class Scripts {
         for (int at = commands.size() - 1; at >= 0; at--) {
             Command command = commands.get(at);
             if (command.function().equals(function)) {
-                commands.set(at, new Command(command.script(), command.line(), command.text(), function, true));
+                commands.set(at, new Command(command.script(), command.line(), command.code(), command.parts(),
+                        function, true));
                 return;
             }
         }
     }
 
-    /** Whether <text> leaves a single or a double quote open, a backslash escaping in a double one. */
-    static boolean open(String text) {
-        boolean single = false;
-        boolean dbl = false;
-        for (int at = 0; at < text.length(); at++) {
-            char c = text.charAt(at);
-            if (single) {
-                single = c != '\'';
-            } else if (c == '\\') {
-                at++;
-            } else if (c == '\'' && !dbl) {
-                single = true;
-            } else if (c == '"') {
-                dbl = !dbl;
-            } else if (c == '#' && !dbl && (at == 0 || Character.isWhitespace(text.charAt(at - 1)))) {
-                return false;
+    /** A here document opened at <at> of a command's text, with its word, and whether that is quoted. */
+    private record Document(int at, String word, boolean quoted) {
+    }
+
+    /**
+     * What one read of a command's text, so far, tells: its code, its parts, the here documents it
+     * opens, whether it is open, a quote, a group or a continued line not closed, so that the
+     * command goes on with the next line, and whether what comes after it is a case's pattern.
+     */
+    private record Reading(String code, List<Part> parts, List<Document> documents, boolean open, boolean pattern) {
+    }
+
+    private static final class Refused extends RuntimeException {
+
+        Refused(String why) {
+            super(why);
+        }
+    }
+
+    /** One read of a command's text, from outside any quote: one method to each context it opens. */
+    private static final class Reader {
+
+        private final String text;
+        private final StringBuilder code = new StringBuilder();
+        private final List<Document> documents = new ArrayList<>();
+        private boolean open;
+        private int at;
+
+        /** Whether the text starts, and then whether it ends, where a case's pattern is next. */
+        private boolean pattern;
+
+        Reader(String text, boolean pattern) {
+            this.text = text;
+            this.pattern = pattern;
+        }
+
+        Reading read() {
+            List<Part> parts = list(false);
+            return new Reading(code.toString().stripTrailing(), parts, documents, open, pattern);
+        }
+
+        /** A part being read: where its code starts, and its groups with where each one's code is. */
+        private final class Building {
+
+            private final int from;
+            private final List<Group> groups = new ArrayList<>();
+            private final List<int[]> spans = new ArrayList<>();
+
+            Building(int from) {
+                this.from = from;
+            }
+
+            boolean empty() {
+                return code.substring(from).isBlank() && groups.isEmpty();
+            }
+
+            Part done(String operator) {
+                StringBuilder own = new StringBuilder();
+                int after = from;
+                for (int[] span : spans) {
+                    own.append(code, after, span[0]);
+                    after = span[1];
+                }
+                own.append(code, after, code.length());
+                return new Part(code.substring(from).strip(), own.toString().strip(), operator, List.copyOf(groups));
             }
         }
-        return single || dbl;
+
+        /**
+         * The parts of a list up to the end of the text, or, in a group, up to the parenthesis closing
+         * it. A case's pattern, after its {@code in} and after each {@code ;;} up to its {@code esac},
+         * is no part, and an or in it is no pipe.
+         */
+        private List<Part> list(boolean group) {
+            List<Part> parts = new ArrayList<>();
+            Building part = new Building(code.length());
+            String last = ";";
+            boolean pattern = !group && this.pattern;
+            while (at < text.length()) {
+                char c = text.charAt(at);
+                if (group && c == ')' && !pattern) {
+                    if (!part.empty()) {
+                        parts.add(part.done(";"));
+                    }
+                    return parts;
+                }
+                if (!pattern && Character.isWhitespace(c) && CASE.matcher(code.substring(part.from)).matches()) {
+                    pattern = true;
+                }
+                if (pattern && !Character.isWhitespace(c)) {
+                    if (!part.empty()) {
+                        parts.add(part.done(";"));
+                    }
+                    pattern = false;
+                    if (!ESAC.matcher(text).region(at, text.length()).lookingAt()) {
+                        pattern();
+                    }
+                    part = new Building(code.length());
+                    continue;
+                }
+                int from = at;
+                String operator = operator();
+                if (operator != null) {
+                    if (part.empty()) {
+                        if (operator.equals("\n") && JOINING.contains(last)) {
+                            throw new Refused("a line that " + last + " ends, which the next line goes on with");
+                        }
+                    } else {
+                        last = operator.equals("\n") ? ";" : operator;
+                        parts.add(part.done(last));
+                    }
+                    pattern |= operator.equals(";;");
+                    code.append(text, from, at);
+                    part = new Building(code.length());
+                    continue;
+                }
+                read(c, part);
+            }
+            open |= group;
+            if (!part.empty()) {
+                parts.add(part.done(";"));
+            }
+            if (!group) {
+                this.pattern = pattern;
+            }
+            return parts;
+        }
+
+        /** Reads what starts at <c>, outside quotes, into <part>. */
+        private void read(char c, Building part) {
+            if (c == '\\') {
+                escape();
+            } else if (c == '\'') {
+                single();
+            } else if (c == '"') {
+                dbl(part);
+            } else if (c == '`') {
+                throw new Refused("a command substituted between backquotes");
+            } else if (text.startsWith("$'", at)) {
+                escaping();
+            } else if (text.startsWith("$(", at)) {
+                take(2);
+                group(true, part);
+            } else if (text.startsWith("${", at)) {
+                parameter(part);
+            } else if (c == '(') {
+                take(1);
+                group(false, part);
+            } else if (c == '#' && (at == 0 || Character.isWhitespace(text.charAt(at - 1)))) {
+                while (at < text.length() && text.charAt(at) != '\n') {
+                    at++;
+                }
+            } else if (text.startsWith("<<<", at)) {
+                take(3);
+            } else if (text.startsWith("<<", at)) {
+                document();
+            } else {
+                take(1);
+            }
+        }
+
+        /** The operator at the reader, taken, or null: a line's end is one. */
+        private String operator() {
+            for (String operator : List.of("||", "&&", ";;", "|&", "|", ";", "\n")) {
+                if (text.startsWith(operator, at)) {
+                    at += operator.length();
+                    return operator;
+                }
+            }
+            if (text.charAt(at) == '&' && at > 0 && "<>".indexOf(text.charAt(at - 1)) < 0
+                    && !text.startsWith("&>", at)) {
+                at++;
+                return "&";
+            }
+            return null;
+        }
+
+        /** A case's pattern, up to and with the parenthesis that ends it. */
+        private void pattern() {
+            while (at < text.length()) {
+                char c = text.charAt(at);
+                if (c == ')') {
+                    take(1);
+                    return;
+                }
+                if (c == '\\') {
+                    take(Math.min(2, text.length() - at));
+                } else if (c == '\'') {
+                    single();
+                } else if (c == '"') {
+                    dbl(new Building(code.length()));
+                } else {
+                    take(1);
+                }
+            }
+            open = true;
+        }
+
+        private void group(boolean substitution, Building part) {
+            int from = code.length();
+            List<Part> parts = list(true);
+            part.spans.add(new int[] {from, code.length()});
+            part.groups.add(new Group(substitution, parts));
+            if (at < text.length()) {
+                take(1);
+            }
+        }
+
+        /** A backslash: before a line break, it and the break are nothing, as the shell drops them. */
+        private void escape() {
+            if (text.startsWith("\\\n", at)) {
+                at += 2;
+                continued();
+            } else {
+                take(Math.min(2, text.length() - at));
+            }
+        }
+
+        /** A {@code $'...'}, in which a backslash escapes a quote. */
+        private void escaping() {
+            take(2);
+            while (at < text.length()) {
+                char c = text.charAt(at);
+                if (c == '\'') {
+                    take(1);
+                    return;
+                }
+                take(c == '\\' ? Math.min(2, text.length() - at) : 1);
+            }
+            open = true;
+        }
+
+        /** After a line a backslash continues: the end of the text, or a line that is code. */
+        private void continued() {
+            if (at == text.length()) {
+                open = true;
+                return;
+            }
+            int end = text.indexOf('\n', at);
+            String next = text.substring(at, end < 0 ? text.length() : end).strip();
+            if (next.isEmpty() || next.startsWith("#")) {
+                throw new Refused("a comment or a blank line after a line a backslash continues");
+            }
+        }
+
+        private void single() {
+            int end = text.indexOf('\'', at + 1);
+            if (end < 0) {
+                open = true;
+                take(text.length() - at);
+            } else {
+                take(end + 1 - at);
+            }
+        }
+
+        private void dbl(Building part) {
+            take(1);
+            while (at < text.length()) {
+                char c = text.charAt(at);
+                if (c == '"') {
+                    take(1);
+                    return;
+                }
+                inQuotes(c, part);
+            }
+            open = true;
+        }
+
+        private void parameter(Building part) {
+            take(2);
+            while (at < text.length()) {
+                char c = text.charAt(at);
+                if (c == '}') {
+                    take(1);
+                    return;
+                }
+                if (c == '\'') {
+                    single();
+                } else if (c == '"') {
+                    dbl(part);
+                } else {
+                    inQuotes(c, part);
+                }
+            }
+            open = true;
+        }
+
+        /** Reads what starts at <c> in double quotes or in a parameter's braces, into <part>. */
+        private void inQuotes(char c, Building part) {
+            if (c == '\\') {
+                if (text.startsWith("\\\n", at)) {
+                    at += 2;
+                } else {
+                    take(Math.min(2, text.length() - at));
+                }
+            } else if (c == '`') {
+                throw new Refused("a command substituted between backquotes");
+            } else if (text.startsWith("$(", at)) {
+                take(2);
+                group(true, part);
+            } else if (text.startsWith("${", at)) {
+                parameter(part);
+            } else {
+                take(1);
+            }
+        }
+
+        private void document() {
+            int opens = at;
+            take(2);
+            if (text.startsWith("-", at)) {
+                throw new Refused("a here document opened with <<-");
+            }
+            Matcher word = WORD.matcher(text).region(at, text.length());
+            if (!word.lookingAt()) {
+                throw new Refused("a here document whose word is not a name");
+            }
+            documents.add(new Document(opens, word.group(2), !word.group(1).isEmpty()));
+            take(word.end() - at);
+        }
+
+        private void take(int count) {
+            code.append(text, at, at + count);
+            at += count;
+        }
     }
 }
