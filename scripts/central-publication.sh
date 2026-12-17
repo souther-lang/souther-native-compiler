@@ -59,19 +59,21 @@ publication_files() {
 }
 
 # The files of the publication of <version> in <maven repository>, as publication_files lists them,
-# each with its SHA-256, one per line as `<sha256>  <path>`: the record of the publication.
+# each with its SHA-256, one per line as `<sha256>  <path>`: the record of the publication. One
+# shasum is asked of them all, which prints them so, and fails where it cannot read one of them.
 #
 # usage: publication_digest <maven repository> <version>
 publication_digest() {
-    local repository="$1" version="$2" files file sum
+    local repository="$1" version="$2" files file
     files="$(publication_files "$repository" "$version")" || return 1
+    set --
     while IFS= read -r file; do
-        sum="$(shasum -a 256 "$repository/$file")" || {
-            echo "the SHA-256 of $repository/$file could not be read" >&2
-            return 1
-        }
-        printf '%s  %s\n' "${sum%% *}" "$file" || return 1
+        set -- "$@" "$file"
     done <<< "$files"
+    (cd "$repository" && shasum -a 256 -- "$@") || {
+        echo "the SHA-256 of a file of the publication in $repository could not be read" >&2
+        return 1
+    }
 }
 
 # Fetches the publication record of the release v<version>, as the release workflow attached it, to
