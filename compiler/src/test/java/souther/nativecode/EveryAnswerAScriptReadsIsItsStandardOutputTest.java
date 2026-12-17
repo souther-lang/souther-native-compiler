@@ -25,7 +25,7 @@ class EveryAnswerAScriptReadsIsItsStandardOutputTest {
         List<String> merged = Scripts.commands().stream()
                 .filter(it -> !it.script().getFileName().toString().startsWith("verify-"))
                 .filter(it -> !it.function().equals("said_if_it_fails"))
-                .filter(it -> MERGED.matcher(it.text()).find())
+                .filter(it -> MERGED.matcher(it.code()).find())
                 .map(Scripts.Command::where)
                 .toList();
         assertThat(merged).as("answers read with the standard error of the command that gave them").isEmpty();

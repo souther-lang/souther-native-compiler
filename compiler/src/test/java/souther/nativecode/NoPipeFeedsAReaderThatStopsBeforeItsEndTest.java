@@ -43,7 +43,7 @@ class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
     void noScriptPipesIntoAReaderThatStopsBeforeItsEnd() {
         List<String> stopping = new ArrayList<>();
         for (Scripts.Command command : Scripts.commands()) {
-            if (stops(command.text())) {
+            if (stops(command.code())) {
                 stopping.add(command.where());
             }
         }
@@ -84,13 +84,16 @@ class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
         assertThat(stops(command)).isFalse();
     }
 
-    /** A pipe a line ends in goes on with the next line, so a script that writes one there is read so. */
+    /**
+     * A pipe a line ends in goes on with the next line, past a comment between, so a script that
+     * writes one there is read so.
+     */
     @Test
     void aPipeThatEndsALineIsReadWithTheLineItGoesOnWith() {
         List<Scripts.Command> commands = Scripts.commands(Path.of("a.sh"),
-                List.of("find \"$repository\" |", "    command head -n 1 > \"$first\"", "cat \"$first\""));
-        assertThat(commands).hasSize(2);
-        assertThat(stops(commands.get(0).text())).isTrue();
+                List.of("find \"$repository\" |", "    # The first.", "    command head -n 1 > \"$first\""));
+        assertThat(commands).hasSize(1);
+        assertThat(stops(commands.get(0).code())).isTrue();
     }
 
     private static boolean stops(String text) {

@@ -39,7 +39,7 @@ class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
         Map<String, List<String>> bodies = new HashMap<>();
         for (Scripts.Command command : commands) {
             if (!command.function().isEmpty()) {
-                bodies.computeIfAbsent(command.function(), it -> new ArrayList<>()).add(command.text());
+                bodies.computeIfAbsent(command.function(), it -> new ArrayList<>()).add(command.code());
             }
         }
         Set<String> ending = new HashSet<>();
@@ -63,8 +63,10 @@ class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
             Pattern substitution = Pattern.compile(
                     "\\$\\(\\s*\\(?\\s*(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*" + Pattern.quote(name) + "(?:\\s|\\))");
             for (Scripts.Command command : commands) {
-                if (substitution.matcher(command.text()).find()
-                        && !wholeOfAnAssignment(command.text(), name)) {
+                // A substitution in a document runs where the document is unquoted, and is never
+                // the whole of an assignment.
+                if ((substitution.matcher(command.code()).find() && !wholeOfAnAssignment(command.code(), name))
+                        || substitution.matcher(command.document()).find()) {
                     misplaced.add(command.where());
                 }
             }

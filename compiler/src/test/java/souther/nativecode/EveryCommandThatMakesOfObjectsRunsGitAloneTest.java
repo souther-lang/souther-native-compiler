@@ -26,7 +26,7 @@ class EveryCommandThatMakesOfObjectsRunsGitAloneTest {
     void everyCommandThatMakesOfObjectsRunsGitAlone() {
         List<String> told = Scripts.commands().stream()
                 .filter(it -> !it.script().getFileName().toString().equals("git-alone.sh"))
-                .filter(it -> MAKES.matcher(it.text()).find())
+                .filter(it -> MAKES.matcher(it.code()).find())
                 .map(Scripts.Command::where)
                 .toList();
         assertThat(told).as("commands making something of objects with Git as the script was run").isEmpty();

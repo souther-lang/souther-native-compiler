@@ -26,8 +26,8 @@ class EveryCommitAScriptMakesSaysWhoMakesItTest {
     @Test
     void everyCommitAScriptMakesNamesItsAuthorAndItsCommitter() {
         List<String> unsaid = Scripts.commands().stream()
-                .filter(it -> COMMITS.matcher(it.text()).find())
-                .filter(it -> !SAYS.stream().allMatch(it.text()::contains))
+                .filter(it -> COMMITS.matcher(it.code()).find())
+                .filter(it -> !SAYS.stream().allMatch(it.code()::contains))
                 .map(Scripts.Command::where)
                 .toList();
         assertThat(unsaid).as("commits a script makes that leave who makes them to Git").isEmpty();

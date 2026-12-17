@@ -46,7 +46,7 @@ class NoFunctionReliesOnSetETest {
         List<String> unread = Scripts.commands().stream()
                 .filter(it -> HELD.matcher(it.script().getFileName().toString()).matches())
                 .filter(it -> !it.function().isEmpty())
-                .filter(it -> it.last() ? unseenAndRead(it.head().strip()) : !read(it.head().strip()))
+                .filter(it -> it.last() ? unseenAndRead(it.code().strip()) : !read(it.code().strip()))
                 .map(Scripts.Command::where)
                 .toList();
         assertThat(unread).as("steps of a function whose failure set -e would be left to stop").isEmpty();

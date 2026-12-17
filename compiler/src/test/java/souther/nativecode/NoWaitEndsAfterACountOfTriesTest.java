@@ -4,10 +4,8 @@ import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -59,7 +57,7 @@ class NoWaitEndsAfterACountOfTriesTest {
 
     @Test
     void everyStepThatWaitsSaysHowLongItMayTake() {
-        Map<String, Boolean> waiting = stepsThatWait(scriptsThatWait(), Workflow.everyOne());
+        List<Waiting> waiting = stepsThatWait(scriptsThatWait(), Workflow.everyOne());
         assertThat(waiting).as("steps of a job that wait").isNotEmpty();
         assertThat(unbounded(waiting))
                 .as("steps that run a wait, and neither they nor their job say timeout-minutes").isEmpty();
@@ -111,12 +109,25 @@ class NoWaitEndsAfterACountOfTriesTest {
                             sleep 1
                           done
                       - run: echo none
+                  twice:
+                    steps:
+                      - uses: ./.github/actions/verify-cache
+                      - uses: ./.github/actions/verify-cache
+                        timeout-minutes: 3
                 """);
         assertThat(unbounded(stepsThatWait(Set.of("verify.sh"), List.of(byScript, inline, workflow)))).containsExactly(
                 "a.yml neither: ./.github/actions/verify-cache",
                 "a.yml neither: ./.github/actions/maven/listen",
                 "a.yml neither: ./verify.sh",
-                "a.yml neither: Wait for the server");
+                "a.yml neither: Wait for the server",
+                "a.yml twice: ./.github/actions/verify-cache");
+    }
+
+    /**
+     * A step of a job that runs a wait, by what it is said as, and whether it or its job says how
+     * long it may take. Two steps may be said alike, so each is one of a list, and never a key.
+     */
+    private record Waiting(String where, boolean bounded) {
     }
 
     /**
@@ -125,7 +136,7 @@ class NoWaitEndsAfterACountOfTriesTest {
      * <scripts>, the scripts that wait, or where it uses a composite action, of <workflows>, a step
      * of which runs one.
      */
-    private static Map<String, Boolean> stepsThatWait(Set<String> scripts, List<Workflow> workflows) {
+    private static List<Waiting> stepsThatWait(Set<String> scripts, List<Workflow> workflows) {
         Set<String> actions = new LinkedHashSet<>();
         int before;
         do {
@@ -136,13 +147,13 @@ class NoWaitEndsAfterACountOfTriesTest {
                 }
             }
         } while (actions.size() > before);
-        Map<String, Boolean> waiting = new LinkedHashMap<>();
+        List<Waiting> waiting = new ArrayList<>();
         for (Workflow workflow : workflows) {
             for (Workflow.Job job : workflow.jobs().values()) {
                 for (Workflow.Step step : job.steps()) {
                     if (waits(step, scripts, actions)) {
-                        waiting.put(workflow.name() + " " + step.where(), job.yaml().containsKey("timeout-minutes")
-                                || step.yaml().containsKey("timeout-minutes"));
+                        waiting.add(new Waiting(workflow.name() + " " + step.where(),
+                                job.yaml().containsKey("timeout-minutes") || step.yaml().containsKey("timeout-minutes")));
                     }
                 }
             }
@@ -150,8 +161,8 @@ class NoWaitEndsAfterACountOfTriesTest {
         return waiting;
     }
 
-    private static List<String> unbounded(Map<String, Boolean> waiting) {
-        return waiting.entrySet().stream().filter(it -> !it.getValue()).map(Map.Entry::getKey).toList();
+    private static List<String> unbounded(List<Waiting> waiting) {
+        return waiting.stream().filter(it -> !it.bounded()).map(Waiting::where).toList();
     }
 
     private static boolean waits(Workflow.Step step, Set<String> scripts, Set<String> actions) {
@@ -175,7 +186,7 @@ class NoWaitEndsAfterACountOfTriesTest {
         do {
             before = waiting.size();
             for (Scripts.Command command : Scripts.commands()) {
-                if (waiting.stream().anyMatch(command.text()::contains)) {
+                if (waiting.stream().anyMatch(command.code()::contains)) {
                     waiting.add(command.script().getFileName().toString());
                 }
             }

@@ -41,7 +41,7 @@ class EveryToolAScriptRunsIsToldWhatItWouldReadOfTheMachineTest {
     private static List<String> runs(Pattern found, Predicate<String> holds) {
         List<String> failing = new ArrayList<>();
         for (Scripts.Command command : Scripts.commands()) {
-            Matcher run = found.matcher(command.text());
+            Matcher run = found.matcher(command.code());
             while (run.find()) {
                 if (!holds.test(run.group(1) == null ? "" : run.group(1))) {
                     failing.add(command.where());
