@@ -196,9 +196,10 @@ jobs:
       - run: scripts/verify-central-publication.sh
         timeout-minutes: 3
 
-      # What decides whether a job's Maven repository is saved, held on each host to what the Maven
-      # there leaves when a download is refused or killed.
-      - run: scripts/verify-maven-repository-cache.sh
+      # What decides whether a job's Maven repository is saved and what of it, held on each host to
+      # the Maven there: what it leaves when a resolution fails or is killed, and that what is kept of
+      # that hinders no resolution after it.
+      - run: scripts/verify-maven-repository-cache.sh maven
         timeout-minutes: 3
 
       - if: github.ref == 'refs/heads/develop' && steps.go-cache.outputs.cache-hit != 'true'

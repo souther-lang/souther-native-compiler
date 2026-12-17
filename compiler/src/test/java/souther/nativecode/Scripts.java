@@ -58,6 +58,19 @@ final class Scripts {
      */
     private static final Set<String> JOINING = Set.of("|", "|&", "&&", "||");
 
+    /** A reserved word before a command's name, which runs the command after it. */
+    private static final Pattern RESERVED = Pattern.compile("^(?:!|\\{|if|elif|while|until|do|then|else|time)(?:\\s+|$)");
+
+    private static final Set<String> LOOPS = Set.of("while", "until", "for", "select");
+
+    private static final Pattern ASSIGNMENT = Pattern.compile(
+            "^[A-Za-z_][A-Za-z0-9_]*(?:\\[[^\\]]*\\])?\\+?=(?:'[^']*'|\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s'\"])*(?:\\s+|$)");
+
+    /** A command that runs the one after it. */
+    private static final Pattern RUNS_THE_NEXT = Pattern.compile("^(?:command|exec|env)(?:\\s+-\\S+)*(?:\\s+|$)");
+
+    private static final Pattern FIRST_WORD = Pattern.compile("^(?:'([^']*)'|\"([^\"]*)\"|(\\S+))");
+
     /**
      * A command: the script it is in, the line it starts on, the code the shell runs, its lines one
      * after another and no comment, its parts in order, its function, or "", and whether it is the
@@ -98,6 +111,36 @@ final class Scripts {
             return operator.equals("&");
         }
 
+        /** The loop it opens, by the reserved word it starts with, {@code while}, {@code until}, {@code for} or {@code select}, or "". */
+        String loop() {
+            Matcher first = FIRST_WORD.matcher(own);
+            return (first.lookingAt() && LOOPS.contains(first.group())) ? first.group() : "";
+        }
+
+        /**
+         * The name of the command it runs: its first word after the reserved words and assignments
+         * before it, and after {@code command}, {@code exec} or {@code env}, which run what follows;
+         * of a path, its last name; "" where it runs none. A part that is a reserved word with no
+         * command after it, {@code for}, {@code done}, {@code fi}, is named by that word.
+         */
+        String command() {
+            String rest = own;
+            while (true) {
+                String stripped = RUNS_THE_NEXT.matcher(ASSIGNMENT.matcher(RESERVED.matcher(rest).replaceFirst(""))
+                        .replaceFirst("")).replaceFirst("");
+                if (stripped.equals(rest)) {
+                    break;
+                }
+                rest = stripped;
+            }
+            Matcher word = FIRST_WORD.matcher(rest);
+            if (!word.lookingAt()) {
+                return "";
+            }
+            String name = word.group().replace("'", "").replace("\"", "");
+            return name.substring(name.lastIndexOf('/') + 1);
+        }
+
         Stream<Part> andWhatItHolds() {
             return Stream.concat(Stream.of(this),
                     groups.stream().flatMap(it -> it.parts().stream()).flatMap(Part::andWhatItHolds));
@@ -131,18 +174,37 @@ final class Scripts {
         return scripts.stream().sorted().toList();
     }
 
-    /**
-     * What <script> runs: the code of its commands, one after another. A test that asks what a script
-     * does asks it of this and not of the file's text, where a comment, a document, or the pattern of
-     * a test like it, says the words of a command without running them.
-     */
-    static String code(Path script) {
-        return commands(script).stream().map(Command::code).collect(Collectors.joining("\n"));
+    /** A step's run that bash runs: the step, and its commands. */
+    record Run(Workflow.Step step, List<Command> commands) {
+
+        /** Its parts, of its commands one after another. */
+        List<Part> parts() {
+            return commands.stream().flatMap(it -> it.parts().stream()).toList();
+        }
     }
 
-    /** What the shell text <run>, a step's, runs: its lines but the ones that are comments. */
-    static String code(String run) {
-        return run.lines().filter(line -> !line.strip().startsWith("#")).collect(Collectors.joining("\n"));
+    /**
+     * Each step's run of <workflows> that bash runs, read as a script is; a run pwsh runs is not
+     * shell this reads. A step whose shell the text does not tell, on runners of two kinds or named
+     * by an expression a matrix does not answer, is refused, as a form not read is.
+     */
+    static List<Run> runs(List<Workflow> workflows) {
+        List<Run> runs = new ArrayList<>();
+        for (Workflow workflow : workflows) {
+            for (Workflow.Step step : workflow.steps()) {
+                if (step.run().isEmpty()) {
+                    continue;
+                }
+                if (step.shell().isEmpty()) {
+                    throw new IllegalStateException(step.where()
+                            + ": a step whose shell is not told, on runners the text does not name: say shell:");
+                }
+                if (step.runByBash()) {
+                    runs.add(new Run(step, commands(Path.of(workflow.name()), step.run().lines().toList())));
+                }
+            }
+        }
+        return runs;
     }
 
     /** Every command of every shell script. */

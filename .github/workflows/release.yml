@@ -124,13 +124,6 @@ jobs:
           mvn --batch-mode -Ppublication -DskipTests -Dexec.skip=true deploy
           -DaltDeploymentRepository=release::file:./maven-repo
 
-      # After the last step that resolves into this job's local repository: the testkit's
-      # acceptance below resolves into one of its own.
-      - if: success() || failure()
-        uses: ./.github/actions/maven-repository-save
-        with:
-          cache: publication
-
       # This job resolves Souther again, apart from the build it called. The two are the same Souther
       # only where souther.version names a release, which no repository can change, so a publication
       # whose poms name any snapshot is refused here, before anything is published.
@@ -163,6 +156,13 @@ jobs:
         with:
           name: publication-checksums
           path: publication-checksums.sha256
+
+      # The job's last step, so what any step before it downloaded is kept, whether the job passed
+      # or failed.
+      - if: success() || failure()
+        uses: ./.github/actions/maven-repository-save
+        with:
+          cache: publication
 
   # The testkit as an author outside this repository has it, on each platform a bundle is built for: a
   # project depending on the API and the testkit in this publication, and on nothing else of it, builds

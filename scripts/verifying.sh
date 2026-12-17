@@ -83,13 +83,18 @@ commit_of() {
     # The index a commit is made in is one of `work`'s, made again for each commit, so this clone's is
     # not touched; the commits are made one after another, never two at once.
     local with="$1" message="$2" index="$work/index" tree
-    rm -f "$index" "$index.paths" "$index.blobs" || stop_because "could not clear $index"
+    # What git reads is given it as a file: a pipe feeds only a reader known to read to its end, and
+    # what git_alone runs is not one this can tell.
+    rm -f "$index" "$index.paths" "$index.files" "$index.blobs" "$index.info" || stop_because "could not clear $index"
     (cd "$with" && find . -type f | sed 's#^\./##' | LC_ALL=C sort) > "$index.paths" \
         || stop_because "could not list the files of $with"
-    sed "s#^#$with/#" "$index.paths" | git_alone -- hash-object -w --no-filters --stdin-paths > "$index.blobs" \
+    sed "s#^#$with/#" "$index.paths" > "$index.files" || stop_because "could not list the files of $with"
+    git_alone -- hash-object -w --no-filters --stdin-paths < "$index.files" > "$index.blobs" \
         || stop_because "could not make blobs of the files of $with"
-    paste "$index.blobs" "$index.paths" | awk -F '\t' '{ print "100644 blob " $1 "\t" $2 }' \
-        | git_alone GIT_INDEX_FILE="$index" -- update-index --index-info || stop_because "could not index the files of $with"
+    paste "$index.blobs" "$index.paths" | awk -F '\t' '{ print "100644 blob " $1 "\t" $2 }' > "$index.info" \
+        || stop_because "could not list the index of $with"
+    git_alone GIT_INDEX_FILE="$index" -- update-index --index-info < "$index.info" \
+        || stop_because "could not index the files of $with"
     tree="$(git_alone GIT_INDEX_FILE="$index" -- write-tree)" || stop_because "could not make a tree of $with"
     commit_made_here "$tree" "$message"
 }

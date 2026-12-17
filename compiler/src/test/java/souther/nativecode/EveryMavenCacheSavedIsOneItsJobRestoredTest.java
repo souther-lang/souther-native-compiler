@@ -18,8 +18,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * it finds no record it saves nothing and says the job was not restored, which a job that failed
  * before its restore makes true. A save named otherwise than the job's restore would say the same on
  * every run of a job that was restored, and the cache would never be saved again; a restore with no
- * save after it would never be saved either, and a second save of one cache would save it twice. So
- * in each job a cache is restored once and saved once, after.
+ * save after it would never be saved either, and a second save of one cache would save it twice. A
+ * restore on a condition leaves the save of a run where it was skipped with no record, and a step
+ * after the save downloads what is not saved. So in each job a cache is restored once, with no
+ * condition, and saved once, as the job's last step: every step of the job runs between the two.
  *
  * <p>The save is run where the job passed and where it failed, and not where it was cancelled, whose
  * downloads may have been cut anywhere: as its description says, with {@code success() ||
@@ -37,9 +39,55 @@ class EveryMavenCacheSavedIsOneItsJobRestoredTest {
 
     @Test
     void eachCacheAJobRestoresItSavesOnceAfterWhetherItPassedOrFailed() {
+        Asked asked = asked(Workflow.everyOne());
+        assertThat(asked.pairs()).as("caches restored and saved").isPositive();
+        assertThat(asked.wrong()).as("restores and saves of a Maven cache that would not keep what a job downloaded")
+                .isEmpty();
+    }
+
+    @Test
+    void aRestoreOnAConditionAndAStepAfterTheSaveAreRefused() {
+        Workflow cached = Workflow.of("a.yml", """
+                jobs:
+                  whole:
+                    steps:
+                      - uses: %1$s
+                        with: { cache: whole }
+                      - run: mvn verify
+                      - if: success() || failure()
+                        uses: %2$s
+                        with: { cache: whole }
+                  conditioned:
+                    steps:
+                      - if: false
+                        uses: %1$s
+                        with: { cache: conditioned }
+                      - run: mvn verify
+                      - if: success() || failure()
+                        uses: %2$s
+                        with: { cache: conditioned }
+                  early:
+                    steps:
+                      - uses: %1$s
+                        with: { cache: early }
+                      - if: success() || failure()
+                        uses: %2$s
+                        with: { cache: early }
+                      - run: mvn verify
+                """.formatted(RESTORE, SAVE));
+        assertThat(asked(List.of(cached))).isEqualTo(new Asked(List.of(
+                "a.yml conditioned steps[0]: " + RESTORE + ": restores conditioned on a condition: if: false",
+                "a.yml early: a step runs after the save of a cache, and what it downloads is not saved"), 3));
+    }
+
+    /** What is wrong of the restores and saves of <workflows>, and how many caches are kept as they are to be. */
+    private record Asked(List<String> wrong, int pairs) {
+    }
+
+    private static Asked asked(List<Workflow> workflows) {
         List<String> wrong = new ArrayList<>();
         int pairs = 0;
-        for (Workflow workflow : Workflow.everyOne()) {
+        for (Workflow workflow : workflows) {
             for (Workflow.Job job : workflow.jobs().values()) {
                 String in = workflow.name() + " " + job.name();
                 Map<Object, Integer> restored = new LinkedHashMap<>();
@@ -51,6 +99,10 @@ class EveryMavenCacheSavedIsOneItsJobRestoredTest {
                     if (step.uses(RESTORE)) {
                         if (restored.putIfAbsent(cache, at) != null) {
                             wrong.add(workflow.name() + " " + step.where() + ": restores " + cache + " a second time");
+                        }
+                        if (step.yaml().containsKey("if")) {
+                            wrong.add(workflow.name() + " " + step.where() + ": restores " + cache
+                                    + " on a condition: if: " + step.condition());
                         }
                     } else if (step.uses(SAVE)) {
                         if (saved.putIfAbsent(cache, at) != null) {
@@ -67,6 +119,13 @@ class EveryMavenCacheSavedIsOneItsJobRestoredTest {
                         wrong.add(in + ": restores " + cache + ", and saves it nowhere after");
                     }
                 });
+                List<Integer> saves = saved.values().stream().sorted().toList();
+                for (int at = 0; at < saves.size(); at++) {
+                    if (saves.get(at) != steps.size() - saves.size() + at) {
+                        wrong.add(in + ": a step runs after the save of a cache, and what it downloads is not saved");
+                        break;
+                    }
+                }
                 for (Map.Entry<Object, Integer> save : saved.entrySet()) {
                     Integer restore = restored.get(save.getKey());
                     if (restore == null || restore > save.getValue()) {
@@ -77,8 +136,7 @@ class EveryMavenCacheSavedIsOneItsJobRestoredTest {
                 }
             }
         }
-        assertThat(pairs).as("caches restored and saved").isPositive();
-        assertThat(wrong).as("restores and saves of a Maven cache that would not keep what a job downloaded").isEmpty();
+        return new Asked(wrong, pairs);
     }
 
     /**

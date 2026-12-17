@@ -9,7 +9,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,13 +27,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * document substitutes no command: {@link Scripts} refuses one that does.
  */
 class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
-
-    private static final Pattern ENDS = Pattern.compile("(?:^|[\\s;&|(])exit\\b");
-
-    /** A name run as a command: at the start of one, after what may come before a command's name. */
-    private static final Pattern RUN = Pattern.compile(
-            "(?:^|[;&|(]|\\$\\()\\s*(?:(?:if|then|else|elif|do|while|until|!)\\s+)*"
-                    + "(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*([A-Za-z_][A-Za-z0-9_]*)");
 
     /** A simple command that is an assignment of one substitution and nothing else, as its own words say it. */
     private static final Pattern WHOLE_OF_AN_ASSIGNMENT = Pattern.compile(
@@ -59,25 +51,50 @@ class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
                 .containsExactly("a.sh:4: r=\"$(f)\" && echo \"$(f)\"", "a.sh:6: t=\"$(f)\" &");
     }
 
+    /**
+     * A call is a command a part runs, as {@link Scripts} reads it: a case's pattern that says a
+     * function's name, a word in quotes, and a command after {@code if} or {@code while} are each what
+     * the shell takes them for.
+     */
+    @Test
+    void aCallIsACommandThatRunsAndNoWordThatSaysTheName() {
+        assertThat(misplaced(Scripts.commands(Path.of("a.sh"), List.of(
+                "f() {",
+                "    exit 1",
+                "}",
+                "g() {",
+                "    case \"$1\" in",
+                "        f) echo 'f is said' ;;",
+                "    esac",
+                "}",
+                "h() {",
+                "    if f; then :; fi",
+                "}",
+                "echo \"$(g f)\"",
+                "echo \"$(h)\""))))
+                .containsExactly("a.sh:13: echo \"$(h)\"");
+    }
+
     /** Where a part of <commands> substitutes a function that ends the script and is more than its assignment. */
     private static List<String> misplaced(List<Scripts.Command> commands) {
-        Map<String, List<String>> bodies = new HashMap<>();
+        Map<String, List<Scripts.Part>> bodies = new HashMap<>();
         for (Scripts.Command command : commands) {
             if (!command.function().isEmpty()) {
-                bodies.computeIfAbsent(command.function(), it -> new ArrayList<>()).add(command.code());
+                bodies.computeIfAbsent(command.function(), it -> new ArrayList<>()).addAll(command.everyPart());
             }
         }
         Set<String> ending = new HashSet<>();
         bodies.forEach((name, body) -> {
-            if (body.stream().anyMatch(it -> ENDS.matcher(it).find())) {
+            if (body.stream().anyMatch(it -> it.command().equals("exit"))) {
                 ending.add(name);
             }
         });
         boolean grew = true;
         while (grew) {
             grew = false;
-            for (Map.Entry<String, List<String>> function : bodies.entrySet()) {
-                if (!ending.contains(function.getKey()) && function.getValue().stream().anyMatch(it -> calls(it, ending))) {
+            for (Map.Entry<String, List<Scripts.Part>> function : bodies.entrySet()) {
+                if (!ending.contains(function.getKey())
+                        && function.getValue().stream().anyMatch(it -> ending.contains(it.command()))) {
                     grew = ending.add(function.getKey());
                 }
             }
@@ -99,18 +116,8 @@ class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
     /** Whether one of <parts>, or of a subshell one of them runs, runs one of <names>. */
     private static boolean runs(List<Scripts.Part> parts, Set<String> names) {
         for (Scripts.Part part : parts) {
-            if (calls(part.own(), names) || part.groups().stream()
+            if (names.contains(part.command()) || part.groups().stream()
                     .anyMatch(group -> !group.substitution() && runs(group.parts(), names))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private static boolean calls(String text, Set<String> names) {
-        Matcher run = RUN.matcher(text);
-        while (run.find()) {
-            if (names.contains(run.group(1))) {
                 return true;
             }
         }

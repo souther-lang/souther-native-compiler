@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -28,6 +29,9 @@ import java.util.stream.Stream;
  * was written for. Where it misses, what it holds is not asked of what it did not find.
  */
 final class Workflow {
+
+    /** A runner named by a value of the job's matrix, by its name. */
+    private static final Pattern MATRIX = Pattern.compile("\\$\\{\\{\\s*matrix\\.([A-Za-z0-9_-]+)\\s*}}");
 
     private final String name;
     private final Map<String, Object> yaml;
@@ -112,7 +116,13 @@ final class Workflow {
     /** The jobs, in the order they are written. */
     Map<String, Job> jobs() {
         Map<String, Job> jobs = new LinkedHashMap<>();
-        mapping(yaml.get("jobs")).forEach((job, body) -> jobs.put(job, new Job(job, mapping(body))));
+        String shell = shellOf(yaml);
+        mapping(yaml.get("jobs")).forEach((job, body) -> {
+            Map<String, Object> read = mapping(body);
+            String byDefault = shellOf(read);
+            jobs.put(job, new Job(job, read,
+                    !byDefault.isEmpty() ? byDefault : !shell.isEmpty() ? shell : runnersShell(read)));
+        });
         return jobs;
     }
 
@@ -123,25 +133,67 @@ final class Workflow {
     List<Step> steps() {
         List<Step> steps = new ArrayList<>();
         for (Job job : jobs().values()) {
-            steps.addAll(steps(name + " " + job.name(), job.yaml().get("steps")));
+            steps.addAll(steps(name + " " + job.name(), job.yaml().get("steps"), job.shell()));
         }
-        steps.addAll(steps(name, mapping(yaml.get("runs")).get("steps")));
+        steps.addAll(steps(name, mapping(yaml.get("runs")).get("steps"), ""));
         return steps;
     }
 
-    private static List<Step> steps(String in, Object steps) {
+    private static List<Step> steps(String in, Object steps, String shell) {
         List<Step> read = new ArrayList<>();
         for (Object step : list(steps)) {
             Map<String, Object> body = mapping(step);
             String runs = String.valueOf(body.getOrDefault("run", "")).strip();
             Object named = body.getOrDefault("name", body.getOrDefault("uses", runs.lines().findFirst().orElse("")));
-            read.add(new Step(in + " steps[" + read.size() + "]: " + named, body));
+            read.add(new Step(in + " steps[" + read.size() + "]: " + named, body, shell));
         }
         return read;
     }
 
-    /** A job: its name and what it is written with. */
-    record Job(String name, Map<String, Object> yaml) {
+    /** The shell <yaml>, a workflow's or a job's, names for the runs of its steps, or "". */
+    private static String shellOf(Map<String, Object> yaml) {
+        Object shell = mapping(mapping(yaml.get("defaults")).get("run")).get("shell");
+        return shell == null ? "" : String.valueOf(shell);
+    }
+
+    /**
+     * The shell GitHub runs a step's run with on the runners of <job>, where the step and the job
+     * name none: pwsh on Windows and bash elsewhere. A runner named {@code ${{ matrix.<name> }}} is
+     * each value the job's matrix gives that name, in its list or in an entry it includes; where
+     * those are not all of one kind, or a runner is named by any other expression, "", which the
+     * text does not tell.
+     */
+    private static String runnersShell(Map<String, Object> job) {
+        Object runsOn = job.get("runs-on");
+        List<Object> runners = new ArrayList<>();
+        Matcher named = MATRIX.matcher(String.valueOf(runsOn));
+        if (named.matches()) {
+            Map<String, Object> matrix = mapping(mapping(job.get("strategy")).get("matrix"));
+            Object values = matrix.get(named.group(1));
+            if (values instanceof List<?> many) {
+                runners.addAll(many);
+            } else if (values != null) {
+                runners.add(values);
+            }
+            for (Object included : list(matrix.get("include"))) {
+                Object value = mapping(included).get(named.group(1));
+                if (value != null) {
+                    runners.add(value);
+                }
+            }
+        } else {
+            runners.add(runsOn);
+        }
+        List<String> shells = runners.stream().map(String::valueOf)
+                .map(it -> it.contains("${{") ? "" : it.contains("windows") ? "pwsh" : "bash").distinct().toList();
+        return shells.size() == 1 ? shells.getFirst() : "";
+    }
+
+    /**
+     * A job: its name, what it is written with, and the shell its steps' runs are run with where a
+     * step names none, or "" where that is not told.
+     */
+    record Job(String name, Map<String, Object> yaml, String shell) {
 
         /** The jobs it waits for, written as one or as a list. */
         List<String> needs() {
@@ -175,7 +227,7 @@ final class Workflow {
         }
 
         List<Step> steps() {
-            return Workflow.steps(name, yaml.get("steps"));
+            return Workflow.steps(name, yaml.get("steps"), shell);
         }
 
         /** The entries of its matrix's {@code include}, each a mapping of its keys to their values. */
@@ -187,10 +239,23 @@ final class Workflow {
 
     /**
      * A step: where it is, for a test to name it, by its place among its job's steps and what it is
-     * called, and what it is written with. What it is called is no step's own, and two may share it;
-     * where it is says which of them a test means, and it says it to a reader, not to a key.
+     * called, what it is written with, and the shell its job runs a step's run with where the step
+     * names none. What it is called is no step's own, and two may share it; where it is says which of
+     * them a test means, and it says it to a reader, not to a key.
      */
-    record Step(String where, Map<String, Object> yaml) {
+    record Step(String where, Map<String, Object> yaml, String byDefault) {
+
+        /** The shell its run is run with, or "" where that is not told. */
+        String shell() {
+            Object shell = yaml.get("shell");
+            return shell == null ? byDefault : String.valueOf(shell);
+        }
+
+        /** Whether its run is bash's, which reads it as a script of this repository is read. */
+        boolean runByBash() {
+            String shell = shell();
+            return shell.equals("bash") || shell.equals("sh") || shell.startsWith("bash ");
+        }
 
         /** The action it uses, as written, or "". */
         String uses() {
