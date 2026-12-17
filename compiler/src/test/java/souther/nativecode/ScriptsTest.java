@@ -25,6 +25,9 @@ class ScriptsTest {
         "cat <<-A\n\tA",
         "cat <<A\n$(b)\nA",
         "cat <<'A'\nb",
+        "cat <<END.txt\nEND.txt\nEND",
+        "cat <<'END'.txt\nEND.txt\nEND",
+        "cat <<'EN'D\nEND",
         "printf 'a"
     })
     void aFormReadOtherwiseThanTheShellReadsItIsRefused(String lines) {
@@ -54,12 +57,27 @@ class ScriptsTest {
                 .containsExactly("x=\"$(jq '.a\n# b' \"$f\" \n)\"", "d");
     }
 
-    /** An or in a case's pattern, on a line after the case's, is no pipe, and the pattern no part. */
+    /**
+     * An or in a case's pattern, on a line after the case's, is no pipe, and the pattern no part; a
+     * pattern that starts with esac is a pattern.
+     */
     @Test
     void aCasesPatternIsNoPart() {
-        assertThat(Scripts.commands(Path.of("a.sh"), List.of("case \"$x\" in", "    a | b) c | d ;;", "esac")).stream()
+        assertThat(Scripts.commands(Path.of("a.sh"),
+                List.of("case \"$x\" in", "    a | b) c | d ;;", "    esac.x) e ;;", "esac")).stream()
                 .flatMap(it -> it.parts().stream()).map(it -> it.code() + " " + it.operator()))
-                .containsExactly("case \"$x\" in ;", "c |", "d ;;", "esac ;");
+                .containsExactly("case \"$x\" in ;", "c |", "d ;;", "e ;;", "esac ;");
+    }
+
+    /**
+     * A backslash before a line break is dropped with it, as the shell drops it, and one in a
+     * {@code $'...'} escapes a quote.
+     */
+    @Test
+    void aWordIsReadAsTheShellJoinsAndQuotesIt() {
+        assertThat(Scripts.commands(Path.of("a.sh"), List.of("cur\\", "l \"$u\" $'a\\'b' # c")))
+                .extracting(Scripts.Command::code)
+                .containsExactly("curl \"$u\" $'a\\'b'");
     }
 
     /**

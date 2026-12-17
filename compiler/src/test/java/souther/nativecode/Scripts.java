@@ -22,14 +22,16 @@ import java.util.stream.Stream;
  * a part: a simple command, apart from the ones a pipe or a list joins it to and from the ones it
  * substitutes. How a command's ending is read, by a list or by an assignment, it asks of the parts
  * in their order and of the groups they hold. So a script is read for its quotes, its substitutions
- * and subshells, and its operators, the way the shell reads them, and for nothing else.
+ * and subshells, its operators and its case patterns, the way the shell reads them, and for nothing
+ * else: where a backslash continues a line, the two are dropped, as the shell drops them.
  *
  * <p>Nor are these scripts written in every form the shell reads. A form this reading would take
  * otherwise than the shell does is refused, with where it is, and not read the nearest way: a line
  * a pipe, an and or an or ends, which the shell goes on with past comments and blank lines; a
  * comment or a blank line after a line a backslash continues, which ends the command; a command
  * substituted between backquotes; a here document opened with {@code <<-}, whose end a tab may
- * precede; an unquoted one that substitutes a command, which would run code that is not a command's;
+ * precede; one whose word is more than a name, quoted whole or not, up to where the shell's word
+ * ends; an unquoted one that substitutes a command, which would run code that is not a command's;
  * and a script that ends inside a command. A here document is otherwise data, read from the line
  * after the one that opens it up to a line that is its word and nothing else, and is no command's
  * code.
@@ -42,12 +44,12 @@ final class Scripts {
     private static final Pattern OPENS = Pattern.compile("^([A-Za-z_][A-Za-z0-9_]*)\\(\\) \\{\\s*$");
 
     /** A here document's word, after its {@code <<}, quoted or not. */
-    private static final Pattern WORD = Pattern.compile("\\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\\1");
+    private static final Pattern WORD = Pattern.compile("\\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\\1(?=[\\s;|&()<>]|$)");
 
     /** What a part says where the next word is a case's first pattern. */
     private static final Pattern CASE = Pattern.compile("\\s*case\\s.*\\sin", Pattern.DOTALL);
 
-    private static final Pattern ESAC = Pattern.compile("esac\\b");
+    private static final Pattern ESAC = Pattern.compile("esac(?=[\\s;|&()<>]|$)");
 
     /**
      * A command: the script it is in, the line it starts on, the code the shell runs, its lines one
@@ -68,9 +70,9 @@ final class Scripts {
 
     /**
      * A simple command of a command, or of a group: its code; its own, the code with what its groups
-     * run left out, as {@code x="$()"}; the operator after it, {@code |}, {@code ||}, {@code &&},
-     * {@code ;}, {@code ;;} or {@code &}, where the end of a line, or of the group, is a {@code ;};
-     * and the groups it holds, in order.
+     * run left out, as {@code x="$()"}; the operator after it, {@code |}, {@code |&}, which pipes its
+     * standard error with its output, {@code ||}, {@code &&}, {@code ;}, {@code ;;} or {@code &},
+     * where the end of a line, or of the group, is a {@code ;}; and the groups it holds, in order.
      */
     record Part(String code, String own, String operator, List<Group> groups) {
 
@@ -362,6 +364,8 @@ final class Scripts {
                 dbl(part);
             } else if (c == '`') {
                 throw new Refused("a command substituted between backquotes");
+            } else if (text.startsWith("$'", at)) {
+                escaping();
             } else if (text.startsWith("$(", at)) {
                 take(2);
                 group(true, part);
@@ -388,7 +392,7 @@ final class Scripts {
             for (String operator : List.of("||", "&&", ";;", "|&", "|", ";", "\n")) {
                 if (text.startsWith(operator, at)) {
                     at += operator.length();
-                    return operator.equals("|&") ? "|" : operator;
+                    return operator;
                 }
             }
             if (text.charAt(at) == '&' && at > 0 && "<>".indexOf(text.charAt(at - 1)) < 0
@@ -430,14 +434,28 @@ final class Scripts {
             }
         }
 
+        /** A backslash: before a line break, it and the break are nothing, as the shell drops them. */
         private void escape() {
             if (text.startsWith("\\\n", at)) {
                 at += 2;
                 continued();
-                code.append(' ');
             } else {
                 take(Math.min(2, text.length() - at));
             }
+        }
+
+        /** A {@code $'...'}, in which a backslash escapes a quote. */
+        private void escaping() {
+            take(2);
+            while (at < text.length()) {
+                char c = text.charAt(at);
+                if (c == '\'') {
+                    take(1);
+                    return;
+                }
+                take(c == '\\' ? Math.min(2, text.length() - at) : 1);
+            }
+            open = true;
         }
 
         /** After a line a backslash continues: the end of the text, or a line that is code. */
