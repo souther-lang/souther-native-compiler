@@ -244,6 +244,16 @@ jobs:
         with:
           cache: build-${{ matrix.on }}
 
+  # What the shell of the scripts means, read by a reader of the shell; the runner has it. It follows
+  # what a script sources, from the script's own directory, at the severity of a warning: a note is
+  # a suggestion.
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Check the scripts with shellcheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck -x -P SCRIPTDIR --severity=warning
+
   # Every souther issue this repository names is a premise that the pinned souther does not yet
   # answer it, and the code around the reference works around the gap. A premise the pin has
   # overtaken is a workaround for an answer the program now gives, and nothing else would say so.

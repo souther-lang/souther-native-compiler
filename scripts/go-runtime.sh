@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by the scripts that publish the Go runtime and hold how it is published: what is refused
 # of a version and of what the runtime requires, read of strings and files, so it is held without a
 # remote, a tag or Go (scripts/verify-go-runtime-release.sh).

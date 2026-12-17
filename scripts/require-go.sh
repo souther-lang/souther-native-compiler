@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Sourced by a script that runs Go: what Go it needs, said once, and whether the Go it has is that.
 #
 # The version is the `go` line of the runtime module's go.mod, which is where it is stated: the

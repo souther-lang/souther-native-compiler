@@ -166,7 +166,9 @@ listed_runtime_checked() {
     python3 -I -B -u -m http.server 0 --bind 127.0.0.1 --directory "$work/registry" > "$work/server.log" 2>&1 &
     server=$!
     # This trap takes the place of in_background's, and does what it did: says how this ended, after
-    # stopping the registry, which is not left serving however this ends.
+    # stopping the registry, which is not left serving however this ends. `ended` is assigned in the
+    # trap's own text, which shellcheck does not read as an assignment.
+    # shellcheck disable=SC2154
     trap 'ended=$?; [ -z "${server:-}" ] || kill "$server" 2>/dev/null || true; printf "%s" "$ended" > "$work/listed.status"' EXIT
     # As long as the registry takes to start, which a runner's first Python can take seconds to, and
     # no longer than it is running: what ends it is a registry that stopped, never a count of tries.
