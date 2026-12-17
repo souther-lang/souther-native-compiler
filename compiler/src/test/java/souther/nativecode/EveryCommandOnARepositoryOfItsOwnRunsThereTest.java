@@ -2,8 +2,6 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 
-import java.nio.file.Path;
-import java.util.List;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -25,20 +23,11 @@ class EveryCommandOnARepositoryOfItsOwnRunsThereTest {
 
     @Test
     void noPublisherRunsGitElsewhereAsTheEnvironmentWouldSendIt() {
-        assertThat(sent(Scripts.commands().stream()
+        assertThat(Scripts.commands().stream()
                 .filter(it -> HELD.matcher(it.script().getFileName().toString()).matches())
-                .toList()))
+                .filter(it -> ELSEWHERE.matcher(it.code()).find())
+                .map(Scripts.Command::where)
+                .toList())
                 .as("git -C in what publishes, which GIT_DIR would send elsewhere").isEmpty();
-    }
-
-    /** A command is read whole, and not up to its first line, which an and may end. */
-    @Test
-    void aGitOnTheLineAnAndGoesOnWithIsFound() {
-        assertThat(sent(Scripts.commands(Path.of("a.sh"), List.of("prepare &&", "    git -C \"$r\" fetch origin"))))
-                .hasSize(1);
-    }
-
-    private static List<String> sent(List<Scripts.Command> commands) {
-        return commands.stream().filter(it -> ELSEWHERE.matcher(it.code()).find()).map(Scripts.Command::where).toList();
     }
 }

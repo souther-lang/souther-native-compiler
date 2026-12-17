@@ -2,6 +2,7 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -21,8 +22,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code [}, of {@code case}, of another command, what it printed before it ended, nothing, goes on
  * as if it were its answer: {@code [ "$(ended_with x)" != 0 ]} held a run that left no account to
  * have failed, and {@code refused ... "$(runtime_commit ...)"} would have checked HEAD where the
- * commit could not be made. So every command substitution of a function that ends the script, or
- * calls one that does, is the whole of the right of an assignment.
+ * commit could not be made. So every command substitution that runs a function that ends the
+ * script, or calls one that does, is the whole of the right of an assignment that is a simple
+ * command of its own. A here document substitutes no command: {@link Scripts} refuses one that does.
  */
 class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
 
@@ -33,9 +35,30 @@ class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
             "(?:^|[;&|(]|\\$\\()\\s*(?:(?:if|then|else|elif|do|while|until|!)\\s+)*"
                     + "(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*([A-Za-z_][A-Za-z0-9_]*)");
 
+    /** A simple command that is an assignment of one substitution and nothing else, as its own words say it. */
+    private static final Pattern WHOLE_OF_AN_ASSIGNMENT = Pattern.compile(
+            "(?:if\\s+(?:!\\s+)?)?[A-Za-z_][A-Za-z0-9_]*=\"\\$\\(\\)\"");
+
     @Test
     void everyFunctionThatEndsTheScriptIsCalledAsTheWholeOfAnAssignment() {
-        List<Scripts.Command> commands = Scripts.commands();
+        assertThat(misplaced(Scripts.commands()))
+                .as("functions that end the script, substituted where their ending is not read").isEmpty();
+    }
+
+    /** Each substitution is asked of apart from another that the same command makes. */
+    @Test
+    void aSubstitutionIsAskedOfApartFromTheOtherOfItsCommand() {
+        assertThat(misplaced(Scripts.commands(Path.of("a.sh"), List.of(
+                "f() {",
+                "    exit 1",
+                "}",
+                "r=\"$(f)\" && echo \"$(f)\"",
+                "s=\"$(f)\" || echo \"$s\""))))
+                .containsExactly("a.sh:4: r=\"$(f)\" && echo \"$(f)\"");
+    }
+
+    /** Where a part of <commands> substitutes a function that ends the script and is more than its assignment. */
+    private static List<String> misplaced(List<Scripts.Command> commands) {
         Map<String, List<String>> bodies = new HashMap<>();
         for (Scripts.Command command : commands) {
             if (!command.function().isEmpty()) {
@@ -58,21 +81,28 @@ class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
             }
         }
         List<String> misplaced = new ArrayList<>();
-        // Each name's pattern compiled once, and not once for every command it is looked for in.
-        for (String name : ending) {
-            Pattern substitution = Pattern.compile(
-                    "\\$\\(\\s*\\(?\\s*(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*" + Pattern.quote(name) + "(?:\\s|\\))");
-            for (Scripts.Command command : commands) {
-                // A substitution in a document runs where the document is unquoted, and is never
-                // the whole of an assignment.
-                if ((substitution.matcher(command.code()).find() && !wholeOfAnAssignment(command.code(), name))
-                        || substitution.matcher(command.document()).find()) {
+        for (Scripts.Command command : commands) {
+            for (Scripts.Part part : command.everyPart()) {
+                boolean substitutes = part.groups().stream()
+                        .anyMatch(group -> group.substitution() && runs(group.parts(), ending));
+                if (substitutes && !(part.groups().size() == 1
+                        && WHOLE_OF_AN_ASSIGNMENT.matcher(part.own()).matches())) {
                     misplaced.add(command.where());
                 }
             }
         }
-        assertThat(misplaced).as("functions that end the script, substituted where their ending is not read")
-                .isEmpty();
+        return misplaced;
+    }
+
+    /** Whether one of <parts>, or of a subshell one of them runs, runs one of <names>. */
+    private static boolean runs(List<Scripts.Part> parts, Set<String> names) {
+        for (Scripts.Part part : parts) {
+            if (calls(part.own(), names) || part.groups().stream()
+                    .anyMatch(group -> !group.substitution() && runs(group.parts(), names))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean calls(String text, Set<String> names) {
@@ -83,12 +113,5 @@ class EveryFunctionThatEndsAScriptIsCalledWhereItCanTest {
             }
         }
         return false;
-    }
-
-    private static boolean wholeOfAnAssignment(String text, String name) {
-        return Pattern.compile("^\\s*(?:if\\s+(?:!\\s+)?)?[A-Za-z_][A-Za-z0-9_]*=\"\\$\\("
-                        + "(?:[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)*" + Pattern.quote(name) + "\\b.*\\)\"\\s*"
-                        + "(?:;\\s*then\\s*|(?:\\|\\||&&)\\s*.*)?$", Pattern.DOTALL)
-                .matcher(text).matches();
     }
 }

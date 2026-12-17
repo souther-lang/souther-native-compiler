@@ -1,44 +1,77 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.tuple;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** What {@link Scripts} reads a script's lines as: each claim its Javadoc makes, on the fewest lines that show it. */
 class ScriptsTest {
 
-    @Test
-    void aCommandAnOperatorContinuesGoesOnPastACommentAndABlankLine() {
-        assertThat(read("a | # first", "    # second", "", "    b &&", "    c", "d"))
-                .containsExactly("1 a |\n    b &&\n    c", "6 d");
+    /** Each form the shell reads otherwise than a line at a time, one to a case, its lines apart by a line break. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "a |\nb",
+        "a && # c\nb",
+        "a ||\nb",
+        "a \\\n# c\nb",
+        "a \\\n\nb",
+        "echo \"`a`\"",
+        "cat <<-A\n\tA",
+        "cat <<A\n$(b)\nA",
+        "cat <<'A'\nb",
+        "printf 'a"
+    })
+    void aFormReadOtherwiseThanTheShellReadsItIsRefused(String lines) {
+        assertThatThrownBy(() -> Scripts.commands(Path.of("a.sh"), List.of(lines.split("\n", -1))))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageStartingWith("a.sh:");
     }
 
+    /**
+     * A part is a simple command, cut at the operators outside quotes and groups, and not at a
+     * redirection; a group's parts are its own, and its code is no part of its part's own.
+     */
     @Test
-    void aCommentLineEndsACommandABackslashContinues() {
-        assertThat(read("a \\", "# comment", "b")).containsExactly("1 a", "3 b");
+    void aCommandIsCutIntoItsPartsAndItsGroupsIntoTheirs() {
+        Scripts.Command command = one("A=x git commit -m 'a && b' && x=\"$(cd \"$d\" && b)\" 2>&1 | c >&2 &");
+        assertThat(command.parts()).extracting(it -> it.own() + " " + it.operator())
+                .containsExactly("A=x git commit -m 'a && b' &&", "x=\"$()\" 2>&1 |", "c >&2 &");
+        assertThat(command.parts().get(1).groups().get(0).parts()).extracting(Scripts.Part::code)
+                .containsExactly("cd \"$d\"", "b");
     }
 
+    /** A quote or a group a line leaves open goes on with the next line, comments and all inside a quote. */
     @Test
-    void aLineInAnOpenQuoteIsCodeWhateverItStartsWith() {
-        assertThat(read("printf 'a", "# b' # c")).containsExactly("1 printf 'a\n# b'");
+    void aQuoteOrAGroupLeftOpenGoesOnWithTheNextLine() {
+        assertThat(Scripts.commands(Path.of("a.sh"), List.of("x=\"$(jq '.a", "# b' \"$f\" # c", ")\"", "d")))
+                .extracting(Scripts.Command::code)
+                .containsExactly("x=\"$(jq '.a\n# b' \"$f\" \n)\"", "d");
     }
 
-    /** A document is read after the line that opens it, and the command goes on after it. */
+    /** An or in a case's pattern, on a line after the case's, is no pipe, and the pattern no part. */
     @Test
-    void aHereDocumentIsReadApartFromTheCodeItInterrupts() {
-        List<Scripts.Command> commands = Scripts.commands(Path.of("a.sh"),
-                List.of("cat <<'A' - <<-B &&", "a", "A", "b", "\tB", "git -C r fetch", "c"));
-        assertThat(commands).extracting(Scripts.Command::code, Scripts.Command::document)
-                .containsExactly(tuple("cat <<'A' - <<-B &&\ngit -C r fetch", "a\nb"), tuple("c", ""));
+    void aCasesPatternIsNoPart() {
+        assertThat(Scripts.commands(Path.of("a.sh"), List.of("case \"$x\" in", "    a | b) c | d ;;", "esac")).stream()
+                .flatMap(it -> it.parts().stream()).map(it -> it.code() + " " + it.operator()))
+                .containsExactly("case \"$x\" in ;", "c |", "d ;;", "esac ;");
     }
 
+    /**
+     * A here document is the lines after its opener up to its word alone, and no code; a here-string
+     * is none, nor is an opener in quotes or in a comment.
+     */
     @Test
-    void aHereStringOrAQuotedOrCommentedOpenerIsNoDocument() {
-        assertThat(read("shasum <<< 'jar'", "echo \"<<jar\" # <<jar", "jar")).hasSize(3);
+    void aHereDocumentIsNoCode() {
+        assertThat(Scripts.commands(Path.of("a.sh"), List.of(
+                "cat > f <<'A' # <<B", "$(b)", "  A", "A", "cat > g <<C", "${c}", "C", "shasum <<< 'jar' \"<<D\"", "D")))
+                .extracting(Scripts.Command::code)
+                .containsExactly("cat > f <<'A'", "cat > g <<C", "shasum <<< 'jar' \"<<D\"", "D");
     }
 
     @Test
@@ -48,8 +81,9 @@ class ScriptsTest {
                 .containsExactly("f false", "f true", " false");
     }
 
-    /** Each command of <lines> as its line and its code. */
-    private static List<String> read(String... lines) {
-        return Scripts.commands(Path.of("a.sh"), List.of(lines)).stream().map(it -> it.line() + " " + it.code()).toList();
+    private static Scripts.Command one(String line) {
+        List<Scripts.Command> commands = Scripts.commands(Path.of("a.sh"), List.of(line));
+        assertThat(commands).hasSize(1);
+        return commands.get(0);
     }
 }

@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -82,18 +81,6 @@ class NoPipeFeedsAReaderThatStopsBeforeItsEndTest {
     })
     void whatReadsToTheEndIsNotFound(String command) {
         assertThat(stops(command)).isFalse();
-    }
-
-    /**
-     * A pipe a line ends in goes on with the next line, past a comment between, so a script that
-     * writes one there is read so.
-     */
-    @Test
-    void aPipeThatEndsALineIsReadWithTheLineItGoesOnWith() {
-        List<Scripts.Command> commands = Scripts.commands(Path.of("a.sh"),
-                List.of("find \"$repository\" |", "    # The first.", "    command head -n 1 > \"$first\""));
-        assertThat(commands).hasSize(1);
-        assertThat(stops(commands.get(0).code())).isTrue();
     }
 
     private static boolean stops(String text) {
