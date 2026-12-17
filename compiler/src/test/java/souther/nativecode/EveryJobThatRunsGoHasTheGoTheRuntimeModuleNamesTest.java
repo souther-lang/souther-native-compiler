@@ -63,13 +63,13 @@ class EveryJobThatRunsGoHasTheGoTheRuntimeModuleNamesTest {
         int held = 0;
         try (Stream<Path> scripts = Files.list(Repository.file("scripts"))) {
             for (Path script : scripts.filter(it -> it.toString().endsWith(".sh")).toList()) {
-                if (script.getFileName().toString().equals("require-go.sh")) {
+                if (Repository.nameOf(script).equals("scripts/require-go.sh")) {
                     continue;
                 }
                 String text = Files.readString(script);
                 if (goCommand.matcher(text).find()) {
                     held++;
-                    assertThat(text).as("%s runs Go", script.getFileName()).contains("require-go.sh");
+                    assertThat(text).as("%s runs Go", Repository.nameOf(script)).contains("require-go.sh");
                 }
             }
         }

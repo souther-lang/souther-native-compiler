@@ -66,7 +66,7 @@ final class Scripts {
     record Command(Path script, int line, String code, List<Part> parts, String function, boolean last) {
 
         String where() {
-            return script.getFileName() + ":" + line + ": " + code.strip();
+            return said(script) + ":" + line + ": " + code.strip();
         }
 
         /** Every part of this command and of what its parts substitute or run in a subshell. */
@@ -146,6 +146,23 @@ final class Scripts {
     }
 
     /** Every command of every shell script. */
+    /** The scripts of {@code scripts/} whose file names one of {@code names}, each a pattern, takes. */
+    static Pattern ofScripts(List<String> names) {
+        return Pattern.compile("scripts/(?:" + String.join("|", names) + ")");
+    }
+
+    /**
+     * Those of {@code names} that take no script there is: a script renamed or gone, which a check
+     * of what the named scripts run would go on holding to nothing.
+     */
+    static List<String> namingNone(List<String> names) {
+        Set<String> there = commands().stream().map(it -> Repository.nameOf(it.script()))
+                .collect(Collectors.toSet());
+        return names.stream()
+                .filter(name -> there.stream().noneMatch(ofScripts(List.of(name)).asMatchPredicate()))
+                .toList();
+    }
+
     static List<Command> commands() {
         List<Command> all = new ArrayList<>();
         for (Path script : shell()) {
@@ -232,8 +249,16 @@ final class Scripts {
     }
 
     private static IllegalStateException refused(Path script, int line, String why) {
-        return new IllegalStateException(script.getFileName() + ":" + line + ": " + why
+        return new IllegalStateException(said(script) + ":" + line + ": " + why
                 + ", which the tests that read the scripts do not read as the shell does");
+    }
+
+    /**
+     * What a message calls {@code script}: a file of the repository by its path from the root, and
+     * a stand-in a test wrote, which is a relative path and no file, as the test wrote it.
+     */
+    static String said(Path script) {
+        return script.isAbsolute() ? Repository.nameOf(script) : script.toString().replace('\\', '/');
     }
 
     /** Marks the last command read of <function> as its last. */

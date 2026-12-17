@@ -25,7 +25,7 @@ class EveryCommandThatMakesOfObjectsRunsGitAloneTest {
     @Test
     void everyCommandThatMakesOfObjectsRunsGitAlone() {
         List<String> told = Scripts.commands().stream()
-                .filter(it -> !it.script().getFileName().toString().equals("git-alone.sh"))
+                .filter(it -> !Repository.nameOf(it.script()).equals("scripts/git-alone.sh"))
                 .filter(it -> MAKES.matcher(it.code()).find())
                 .map(Scripts.Command::where)
                 .toList();

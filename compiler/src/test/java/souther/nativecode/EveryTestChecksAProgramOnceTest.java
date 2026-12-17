@@ -25,9 +25,10 @@ class EveryTestChecksAProgramOnceTest {
             try (Stream<Path> sources = Files.walk(tests)) {
                 sources
                         .filter(it -> it.toString().endsWith(".java"))
-                        .filter(it -> !it.getFileName().toString().equals("Checked.java"))
-                        .filter(it -> !it.getFileName().toString()
-                                .equals("EveryTestChecksAProgramOnceTest.java"))
+                        .filter(it -> !List.of(
+                                        "compiler/src/test/java/souther/nativecode/Checked.java",
+                                        "compiler/src/test/java/souther/nativecode/EveryTestChecksAProgramOnceTest.java")
+                                .contains(Repository.nameOf(it)))
                         .filter(it -> read(it).contains("CheckedProgram" + ".of("))
                         .forEach(direct::add);
             }

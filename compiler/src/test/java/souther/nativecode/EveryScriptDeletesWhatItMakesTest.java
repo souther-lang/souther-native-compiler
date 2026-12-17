@@ -45,7 +45,7 @@ class EveryScriptDeletesWhatItMakesTest {
                     if (deleted) {
                         trapped.add(name);
                     } else if (!inside) {
-                        left.add(script.getFileName() + ":" + (at + 1) + ": " + lines.get(at).strip());
+                        left.add(Repository.nameOf(script) + ":" + (at + 1) + ": " + lines.get(at).strip());
                     }
                 }
             }

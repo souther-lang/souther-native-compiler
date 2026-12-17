@@ -2,6 +2,7 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,18 +17,25 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class EveryCommandOnARepositoryOfItsOwnRunsThereTest {
 
-    private static final Pattern HELD = Pattern.compile(
-            "asking\\.sh|[a-z]+-runtime\\.sh|verifying\\.sh|publish-[a-z]+-runtime\\.sh|[a-z]+-cart-example\\.sh");
+    private static final List<String> PUBLISHERS = List.of("asking\\.sh", "[a-z]+-runtime\\.sh",
+            "verifying\\.sh", "publish-[a-z]+-runtime\\.sh", "[a-z]+-cart-example\\.sh");
+
+    private static final Pattern HELD = Scripts.ofScripts(PUBLISHERS);
 
     private static final Pattern ELSEWHERE = Pattern.compile("(?:^|[\\s;&|(\"])git(?:\\s+-c\\s+\\S+)*\\s+-C\\s");
 
     @Test
     void noPublisherRunsGitElsewhereAsTheEnvironmentWouldSendIt() {
         assertThat(Scripts.commands().stream()
-                .filter(it -> HELD.matcher(it.script().getFileName().toString()).matches())
+                .filter(it -> HELD.matcher(Repository.nameOf(it.script())).matches())
                 .filter(it -> ELSEWHERE.matcher(it.code()).find())
                 .map(Scripts.Command::where)
                 .toList())
                 .as("git -C in what publishes, which GIT_DIR would send elsewhere").isEmpty();
+    }
+
+    @Test
+    void everyPublisherHeldIsAScriptThereIs() {
+        assertThat(Scripts.namingNone(PUBLISHERS)).as("names held that take no script").isEmpty();
     }
 }
