@@ -4,12 +4,11 @@ import org.junit.jupiter.api.Test;
 import souther.compiler.program.CheckedModule;
 import souther.compiler.program.CheckedProgram;
 import souther.nativecode.Checked;
+import souther.nativecode.Fixture;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -30,12 +29,14 @@ class AnExposedConstantIsPublishedByAnEntryTest {
             let doubled = limit * 2
             """;
 
+    private static final Fixture<CheckedProgram> MODULE_BUILT = Checked.fixture(MODULE);
+
     private static final Path FIXTURE =
             Repository.file("native", "crates", "compiler", "tests", "constants.transport.json");
 
     @Test
-    void aConstantHasAnEntryAndNoValue() {
-        CheckedProgram program = Checked.of(List.of(MODULE));
+    void aConstantHasAnEntryAndNoValue() throws Exception {
+        CheckedProgram program = MODULE_BUILT.get();
         CheckedModule module = program.modules().getFirst();
 
         assertThat(module.values()).isEmpty();
@@ -46,8 +47,8 @@ class AnExposedConstantIsPublishedByAnEntryTest {
     /** What the driver is tested against is this, written to a file rather than described there
      *  again — the same split every other transport fixture keeps. */
     @Test
-    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws IOException {
+    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws Exception {
         assertThat(Files.readString(FIXTURE, StandardCharsets.UTF_8).strip())
-                .isEqualTo(ProgramWriter.written(Checked.of(List.of(MODULE))));
+                .isEqualTo(ProgramWriter.written(MODULE_BUILT.get()));
     }
 }

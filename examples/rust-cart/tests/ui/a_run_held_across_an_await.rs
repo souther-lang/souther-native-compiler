@@ -1,6 +1,6 @@
 // A run is made asynchronous, so that it could wait on something. What the closure answers is a
 // future holding the run, which would outlive it, and be resumed on whichever thread polled it.
-use model::com::example::cart::domain::UserId;
+use model::com::example::cart::domain::data::declared::UserId;
 use model::Library;
 
 fn main() {

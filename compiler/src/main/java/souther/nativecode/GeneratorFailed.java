@@ -1,6 +1,7 @@
 package souther.nativecode;
 
 import souther.bindings.NotBindable;
+import souther.compiler.command.Why;
 
 import java.io.IOException;
 import java.util.ServiceConfigurationError;
@@ -17,18 +18,29 @@ import java.util.ServiceConfigurationError;
 final class GeneratorFailed extends Exception {
 
     GeneratorFailed(String generator, Throwable cause) {
-        super(generator + " failed, and wrote nothing: " + said(cause), cause);
+        super(generator + " failed, and wrote nothing: " + Why.whole(itsOwn(cause)), cause);
     }
 
     /**
-     * What {@code cause} was, as one line: a generator that could not be made is said by what its
-     * constructor threw, which {@link java.util.ServiceLoader} wraps.
+     * What the generator's code threw: a generator that could not be made is said by what its
+     * constructor threw, which {@link java.util.ServiceLoader} wraps in a failure of its own that
+     * says nothing more.
      */
-    private static String said(Throwable cause) {
-        Throwable thrown = cause instanceof ServiceConfigurationError && cause.getCause() != null
+    private static Throwable itsOwn(Throwable cause) {
+        return cause instanceof ServiceConfigurationError && cause.getCause() != null
                 ? cause.getCause() : cause;
-        return thrown.getClass().getName()
-                + (thrown.getMessage() == null ? "" : ": " + thrown.getMessage());
+    }
+
+    /**
+     * Throws what {@code thrown} is where it ends the process and not the generator: the JVM out
+     * of memory or stack, as it was thrown or as {@link java.util.ServiceLoader} wrapped it. Asked
+     * wherever something a generator's jar threw is about to be said as the jar's, so that none
+     * of those places says the JVM's own end as a jar's fault and carries on.
+     */
+    static void unlessItEndsTheProcess(Throwable thrown) {
+        if (itsOwn(thrown) instanceof VirtualMachineError fatal) {
+            throw fatal;
+        }
     }
 
     /** Work that calls into a generator's code. */
@@ -45,12 +57,13 @@ final class GeneratorFailed extends Exception {
     static <T> T asking(String generator, Work<T> work) throws GeneratorFailed {
         try {
             return work.run();
-        } catch (NotBindable refused) {
-            throw refused;
-        } catch (VirtualMachineError fatal) {
-            // What ends the process and not the generator: the JVM out of memory or stack.
-            throw fatal;
         } catch (Throwable thrown) {
+            // What its constructor threw arrives wrapped, and is the same thing as when its other
+            // code throws it: a refusal is that refusal, and the JVM's end is the JVM's.
+            if (itsOwn(thrown) instanceof NotBindable refused) {
+                throw refused;
+            }
+            unlessItEndsTheProcess(thrown);
             // Everything else is the generator's, an Error among it: the command says so in one line,
             // and lets go of what it held, rather than end with a trace of someone else's code.
             throw new GeneratorFailed(generator, thrown);

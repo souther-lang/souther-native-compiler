@@ -7,6 +7,7 @@ import souther.compiler.program.CheckedModule;
 import souther.compiler.program.CheckedProgram;
 import souther.compiler.types.ValueName;
 
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -512,9 +513,11 @@ class ASetIsHeldByItsMembersTest {
 
             """;
 
+    private static final Fixture<Running> ANSWERED_BUILT = Running.fixture(ANSWERED);
+
     @Test
     void everySetAndMapAnsweredHolds() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(ANSWERED);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(ANSWERED_BUILT);
     }
 
     /**
@@ -526,8 +529,8 @@ class ASetIsHeldByItsMembersTest {
      */
     @Test
     void aSetAndAMapAreWrittenInTheOrderOfWhatTheyHold() throws Exception {
-        CheckedProgram program = Checked.of(List.of(ANSWERED));
-        Running running = Running.of(program);
+        Running running = ANSWERED_BUILT.get();
+        CheckedProgram program = running.program();
         String late = "\uFF61";
         String past = new String(Character.toChars(0x10000));
         ObservedValue none = new ObservedValue.Integer(0);
@@ -556,20 +559,7 @@ class ASetIsHeldByItsMembersTest {
      */
     @Test
     void aSetAndAMapAreReadAsTheLanguageWritesThem() throws Exception {
-        String harness = new Decoding()
-                .type("read", "Holding").type("read", "Shelf").type("read", "Moments")
-                .row("holding", "Holding", "{\"tags\":[\"b\",\"a\",\"b\"],\"counts\":{\"b\":2,\"a\":1}}")
-                .row("holding not a map", "Holding", "{\"tags\":[],\"counts\":[1]}")
-                .row("holding wrong value", "Holding", "{\"tags\":[1],\"counts\":{\"a\":\"x\"}}")
-                .row("shelf", "Shelf", "{\"bySku\":{\"b\":[5,1,5],\"a\":[]}}")
-                .row("shelf key", "Shelf", "{\"bySku\":{\"\":[1],\"a\":[2]}}")
-                .row("shelf value first", "Shelf", "{\"bySku\":{\"\":[1],\"a\":[\"x\"]}}")
-                .row("moments", "Moments", "{\"at\":{\"2026-01-01T00:00:00Z\":1}}")
-                .row("moments twice", "Moments",
-                        "{\"at\":{\"2026-01-01T00:00:00Z\":1,\"2026-01-01T09:00:00+09:00\":2}}")
-                .harness();
-
-        assertThat(AValueIsReadFromTheFormItIsWrittenInTest.run(Checked.of(List.of(READ)), harness))
+        assertThat(AValueIsReadFromTheFormItIsWrittenInTest.ran(READ_BUILT.get()))
                 .isEqualTo("""
                         holding: value {"tags":["a","b"],"counts":{"a":1,"b":2}}
                         holding not a map: issues [@/counts type_mismatch {"actual":{"string":"array"},"expected":{"string":"object"}}]
@@ -582,6 +572,21 @@ class ASetIsHeldByItsMembersTest {
                         """);
     }
 
+    private static String readHarness() {
+        return new Decoding()
+                .type("read", "Holding").type("read", "Shelf").type("read", "Moments")
+                .row("holding", "Holding", "{\"tags\":[\"b\",\"a\",\"b\"],\"counts\":{\"b\":2,\"a\":1}}")
+                .row("holding not a map", "Holding", "{\"tags\":[],\"counts\":[1]}")
+                .row("holding wrong value", "Holding", "{\"tags\":[1],\"counts\":{\"a\":\"x\"}}")
+                .row("shelf", "Shelf", "{\"bySku\":{\"b\":[5,1,5],\"a\":[]}}")
+                .row("shelf key", "Shelf", "{\"bySku\":{\"\":[1],\"a\":[2]}}")
+                .row("shelf value first", "Shelf", "{\"bySku\":{\"\":[1],\"a\":[\"x\"]}}")
+                .row("moments", "Moments", "{\"at\":{\"2026-01-01T00:00:00Z\":1}}")
+                .row("moments twice", "Moments",
+                        "{\"at\":{\"2026-01-01T00:00:00Z\":1,\"2026-01-01T09:00:00+09:00\":2}}")
+                .harness();
+    }
+
     private static final String READ = """
             module read exposing ( Holding, Shelf, Moments, Sku )
 
@@ -592,6 +597,9 @@ class ASetIsHeldByItsMembersTest {
             data Moments = { at: Map<Instant, Int> }
             """;
 
+    private static final Fixture<Path> READ_BUILT = Checked.fixture(READ)
+            .map(program -> NativeArtifacts.executable(program, List.of(), readHarness()));
+
     private static String written(Running running, CheckedProgram program, String name,
                                   ObservedValue... inputs) throws Exception {
         CheckedModule module = program.modules().getFirst();
@@ -600,13 +608,17 @@ class ASetIsHeldByItsMembersTest {
     }
 
 
+    private static final Fixture<Running> SETS_BUILT = Running.fixture(SETS);
+
     @Test
     void everySetRowHolds() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(SETS);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(SETS_BUILT);
     }
+
+    private static final Fixture<Running> MAPS_BUILT = Running.fixture(MAPS);
 
     @Test
     void everyMapRowHolds() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(MAPS);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(MAPS_BUILT);
     }
 }

@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace App\Database;
 
-use Model\Com\Example\Cart\Domain\PriceCart;
+use Model\Com\Example\Cart\Domain\Behavior\PriceCart;
+use Model\Com\Example\Cart\Domain\Data\Declared;
 use Model\Com\Example\Cart\Domain\PricedCart;
 use Model\Com\Example\Cart\Domain\ProductNotFound;
 use Model\Com\Example\Cart\Domain\SaleEnded;
@@ -23,7 +24,7 @@ use PDO;
  * products are joined to the lines rather than asked for one by one, so a cart is one query however
  * many lines it has.
  */
-final class PdoPriceCart extends PriceCart
+final class PdoPriceCart extends PriceCart\Behavior
 {
     public function __construct(private readonly PDO $pdo)
     {
@@ -44,10 +45,10 @@ final class PdoPriceCart extends PriceCart
         $lines = [];
         foreach ($select->fetchAll(PDO::FETCH_ASSOC) as $row) {
             if ($row['on_sale'] === null) {
-                return ProductNotFound::of()->getOrThrow();
+                return Declared\ProductNotFound::new()->getOrThrow();
             }
             if (!$row['on_sale']) {
-                return SaleEnded::of()->getOrThrow();
+                return Declared\SaleEnded::new()->getOrThrow();
             }
             $lines[] = [
                 'productId' => $row['product_id'],
@@ -55,6 +56,6 @@ final class PdoPriceCart extends PriceCart
                 'unitPrice' => (int) $row['price'],
             ];
         }
-        return PricedCart::decoder()->decode(['lines' => $lines])->getOrThrow();
+        return Declared\PricedCart::decoder()->decode(['lines' => $lines])->getOrThrow();
     }
 }

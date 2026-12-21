@@ -56,6 +56,8 @@ class AnIntThatLeavesItsRangeEndsTheRunTest {
             let flip (a) = -a
             """;
 
+    private static final Fixture<Running> SOURCE_BUILT = Running.fixture(SOURCE);
+
     @Test
     void asumPastTheEndEndsTheRunAndTheOneBesideItAnswers() throws Exception {
         assertEndsButItsNeighbourAnswers("add", List.of(MOST, 1L), List.of(MOST, 0L), MOST);
@@ -88,8 +90,8 @@ class AnIntThatLeavesItsRangeEndsTheRunTest {
     private static void assertEndsButItsNeighbourAnswers(String behavior, List<Long> ends,
                                                          List<Long> answers, long with)
             throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE));
-        Running running = Running.of(program);
+        Running running = SOURCE_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior reached = module.behaviors().stream()
                 .filter(it -> it.name().name().equals(behavior))

@@ -46,7 +46,8 @@ function generated for a host, a constructor, a decoder or a list's reader, with
 answers whatever the model it is over (`HOST_ENTRIES`), which every such function is made from;
 every word
 and what it is on the machine; the storage a host lays out; the scope contract; the input contract;
-the statuses and the range reserved for a host; how a value is hashed; and the constants generated
+the statuses and the range reserved for a host; how a value is hashed, and what the hasher and the
+equality generated code writes for the runtime to call back take and answer; and the constants generated
 code and the runtime agree on. The record only grows: a host or an object can be built on any day of a
 generation's life, so what is added under a generation is recorded under it, and taking it away
 later is a change of generation. A test fails when a recorded line is gone or changed without a new
@@ -65,6 +66,19 @@ every library exports the same ones. For the linker, the runtime defines a symbo
 generation defines, `souther_runtime_abi_<n>`, and every object refers to the one of its own, so an
 object linked with a runtime of another generation has an undefined symbol. That symbol is not
 exported, and a host asks the generation with `souther_abi_generation` instead.
+
+The generation says how a call is made and what a status means, and nothing of which model a library
+was built from. Two libraries of one generation whose models name the same things, a sum whose cases
+are in another order or a type with a field more, export the same names, and a binding generated
+from one reads values of the other by the wrong tokens and the wrong layout. So a library also says
+which manifest and declarations it was linked beside, with `void souther_surface_fingerprint(uint8_t
+*out)`, from generation 15 on: it writes the 32 bytes of the digest `SURFACE_CONTRACT` states, SHA-256
+of `souther-host-surface-v1` and a nought byte, then each file's length as eight bytes, most
+significant first, and the file, the manifest and then the declarations. The digest is of the bytes
+as the build wrote them, so a field the manifest gains is in it without anyone saying it should be.
+It is worked out at the link, since `--with` hands over objects whose modules are part of what the
+library offers, and the link is handed one more object that defines the query and nothing else.
+Building the same program again, anywhere, gives the same digest.
 
 ## Words
 
@@ -87,8 +101,35 @@ ends without a value answers the reason it ended, one of the numbers the declara
 of the range, `0x7ffffff0` to `0x7fffffff`, is reserved for what is not a reason a Souther
 computation ends: a host's implementation that threw (`HOST_EXCEPTION`), a capability with nothing
 bound (`INJECTION_UNBOUND`), an implementation that answered what it may not
-(`INJECTION_PROTOCOL_VIOLATION`), and a row's stand-in with nothing stated (`FAKE_NO_OUTPUT`). No
+(`INJECTION_PROTOCOL_VIOLATION`), a run with no room for the working width an exact answer is
+worked out at (`RUN_NO_ROOM`), a map handed over under two keys the model holds equal
+(`HOST_ADMISSION_DUPLICATE_KEY`), and a row's stand-in with nothing stated (`FAKE_NO_OUTPUT`). No
 language abort is numbered there.
+
+A map crosses as the list of its pairs. Where a host hands one over, as an argument or as what its
+implementation of a behavior answers, and two of its keys are equal by the key type's equality, the
+call answers `HOST_ADMISSION_DUPLICATE_KEY` before anything runs over the value: no body, no
+constructor's clauses, no invariant. The two values under those keys are two things the host said,
+and no map of the model holds both. A refusal of what an implementation answered is this status too,
+and not `HOST_EXCEPTION` or `INJECTION_PROTOCOL_VIOLATION`. As for `RUN_NO_ROOM`, only that call is
+over. Two keys the host's own map had already made one before handing it over are not seen: the
+library is handed one pair. A set has no such case, since its members carry nothing else, and two
+equal members are one.
+
+`RUN_NO_ROOM` is the run's own limit and not a reason the language gives: the answer exists, and
+the library had no room to work it out. Ordering two `Rational`s that close, at exponents that far
+apart, is one, and so is an operation the language owes an answer for, a sum of two `Decimal`s say,
+at a scale or an exponent past what the runtime keeps one in. From generation 16 on a library
+answers it where it ended the process before. The call that answered it is over, and nothing else
+is: the scopes open around it stay open, what was made in them is good until they close, and the
+next call is made as any other. What a host's implementation did before it is not undone. A host's
+implementation may not answer it, and one that does has answered what it may not. An arena that
+runs out of memory is not this, and still ends the process.
+
+The manifest names every status a library answers and every outcome a reading comes to, so a host
+reads each as the one it is and nothing by elimination. A number it does not name is the library
+breaking its contract, which the three bindings refuse as that: a status is never taken for a
+language abort for not being one of the others, and an outcome never for text that was not JSON.
 
 ## What a host hands over
 
@@ -101,8 +142,12 @@ by ending the process. So `souther_string_of_utf8` answers false for a count bel
 that are not UTF-8; making a `Decimal`, a `Date`, a `Time`, a `DateTime` or an `Instant` from its
 parts answers whether the parts name one, so a month of 13 or integer text that is no integer is
 answered as that; reading a carried case out of a value of another case answers false; and building
-a list of a count no list has answers false with nothing written. Bytes are read for as many as the
-count says, where the count is above nought. A test hands every function a host calls data it has
+a list of a count no list has answers false with nothing written: one below nought, one past what a
+list holds (`COLLECTION_HOLDS`, the JVM's largest `int`), one no room can be taken for, or one above
+nought with a column that is null. Bytes are read for as many as the count says, where the count is
+above nought; a count above nought with a null address is a datum refused like a count below nought.
+A run that has no room for the working width an exact answer is worked out at answers `RUN_NO_ROOM`;
+one whose arena runs out of memory, as opposed to what a host's count says, ends the process. A test hands every function a host calls data it has
 wrong and fails where one ends the process
 ([`native/crates/runtime/src/contract.rs`](../native/crates/runtime/src/contract.rs)).
 
@@ -125,8 +170,14 @@ was made in closes, and only on the thread that made it.
 Scopes nest, and close in the order they were opened. `souther_scope_close` closes only the
 innermost scope open on the calling thread. A token that is not that one, whether it was never
 answered, was closed already, is out of order or was opened on another thread, is answered false and
-nothing changes. No token is answered twice, on any thread. The scope contract is the record's
-`scope` lines.
+nothing changes. No token is answered twice, on any thread.
+
+While the library is calling code a host wrote, an implementation of a behavior or a function value
+of the host's, the run that called it is still using what it made, so every scope that was open on
+the thread when that call began is answered false until the call returns. A scope the host's code
+opens inside the call is its own, and closes as any other. Generated code brackets each such call
+with `souther_host_call_begin` and `souther_host_call_end`, which a host never calls. The scope
+contract is the record's `scope` lines.
 
 ## Storage a host lays out
 
@@ -137,6 +188,13 @@ them has fields a host reads or writes. A host takes room of that size, hands it
 function that fills it, and keeps it for as long as what it stands for may be called; nothing is
 copied out of it and nothing is registered anywhere.
 
+Only those functions fill it. A capability is what `_bind` or `_implement` wrote, and what a host
+hands where a behavior requires one is the address of such a capability and nothing a host put
+together itself. What the library holds an implementation's answer to, the statuses it may answer
+and what the behavior declares of its answer, is held by the code those functions put in the
+capability and by the code that calls through it, each trusting the other to be there; room a host
+wrote into by hand has neither, and the library does not look for it.
+
 ## What a host calls for a module
 
 A host calls a function by a C identifier. The symbols one object built here calls in another carry
@@ -145,8 +203,8 @@ spelt apart: `souther<n>`, `<n>` being the ABI generation, then the module as `_
 segment of its dotted name, then `_b_<behavior>`, `_v_<value>`, `_t_<type>`, or `_l_` and the shape
 a list's element crosses in, or `_fn_` and the shape of a function value, and then what is done with
 it. A name is written as it is where it is ASCII letters and digits, with `_` doubled and any other
-character as `_u<hex>_`, its code point. So `shop.quote` is `souther13_m_shop_b_quote` at generation
-13, and a behavior named `数量` is `..._b__u6570__u91cf_`. Inside a name `_` is only ever followed by
+character as `_u<hex>_`, its code point. So `shop.quote` is `souther16_m_shop_b_quote` at generation
+16, and a behavior named `数量` is `..._b__u6570__u91cf_`. Inside a name `_` is only ever followed by
 `_` or `u`, which keeps every spelling readable back to the names it was made from. The functions
 that spell each name are in [`native/crates/abi/src/lib.rs`](../native/crates/abi/src/lib.rs), each
 with what the function it names takes and answers.
@@ -165,12 +223,20 @@ type, whichever way it built the value. A type with no clause answers a reading 
 added later does not change how a host calls it. `_f_<field>` writes a field through room and
 answers nothing. A sum has `_case`, answering which of the cases the sum descends to the value is,
 as its place among them counted from nought. `_decode` reads a value out of its external form as
-bytes, and `_decode_host` out of a value a host built of ordered maps and wrote with every container
-as an object. Each answers a status, which is not `ANSWERED` only where a clause the reading runs
+bytes, and `_decode_host` out of a value of a host's own, as the host's Raoh observed it and wrote
+it in the host value form the generation records (`HOST_VALUE_FORM`): each place the kind Raoh
+observed, a member that is not there as one, a number as its lexeme or as the float64 it is, `[]`
+as the empty array or object a PHP value does not tell apart, and a value of no kind of the input
+model as what Raoh names it. What is wrong with it is the reading's to say, as it is of text, and
+bytes that are not the form come to `DECODED_UNREADABLE`. Each answers a status, which is not `ANSWERED` only where a clause the reading runs
 ended without a value, and otherwise writes through room a reading the host asks what it came to
 through the runtime's `souther_decoded_*` functions: a value, bytes that are not JSON and where they
 stopped, or every issue found. A clause that does not hold is one of the issues. An issue says its
-code, its message key, its path and its metadata (`souther_issue_meta`), a JSON object with a
+code, its message key, its path and its metadata. The path is answered step by step
+(`souther_issue_steps`, and `souther_issue_step_key` or `souther_issue_step_index` for each step),
+so a member keyed `"0"` is a key and the first element an index, and as a JSON Pointer for a host
+that prints it (`souther_issue_path`), which writes both as `/0`. The metadata
+(`souther_issue_meta`) is a JSON object with a
 member for each name Raoh gives the issue. Each value in it is written as the type it is in Raoh's
 value model, an object of one member named for the type: `{"int":5}`, `{"decimal":"1.50"}` (the
 decimal at its scale, as Java's `BigDecimal.toString` writes it), `{"string":"…"}`,
@@ -313,6 +379,46 @@ export list are written from what the objects carry. A module two of them carry 
 is an object that carries none, and a program missing a build it reaches is refused when it is
 linked rather than when a host loads it.
 
+The class path says what another build declares, and the object handed over with `--with` is what
+answers for it, so the two can be of different forms of the same modules: a build rebuilt alone
+after a change links, at the same ABI generation, with an object compiled against what it said
+before. So each object also says, declaration by declaration, what it offers another build and what
+it was built against of the builds it reaches, and the driver holds every object of a link to every
+other before anything is linked: the program's own object, and each one handed over, which is as
+much built against a third build as the program is. A declaration offered otherwise than an object
+assumed is refused with what moved:
+
+```
+this build's object was built against another form of the behavior lib.lookup.lookup than lib.o offers:
+    answer held by: built against nothing, offered who calls
+```
+
+What is recorded of a declaration is what another object's code is generated from. For a behavior:
+who supplies its answer and in what form (a body, a composition, a host), since a host makes a
+capability of a body and of no composition, the types it takes and answers, which side of a call
+holds its answer to its `ensures`, and what constructing it requires, in order. For a type: whether
+it is a product, a newtype, a unit or a sum, its fields' names and types in the order they are laid
+out, the names of its clauses in the order they run, and a sum's cases and the form it is written
+in. For a published value: what it answers. A body, a clause's condition and a parameter's name are
+not recorded, since nothing generated elsewhere reads them, and changing one does not ask the builds
+reaching it to be rebuilt. The JVM backend draws the same line (`LinkageAgreement`).
+
+What a body copied of another build's declarations is held too: a constant folded in, a helper
+inlined, the clauses of a type spread into one of this build's. The checker makes those copies
+before anything is written for a backend, so the code no longer says where one came from, and the
+compile hands over what it copied and what each declaration offers to be copied (`CopyContract`,
+the contract the JVM classes are stamped with). An object records both beside the rest, and a copy
+made of another form of a declaration than the one linked is refused as any other disagreement is:
+
+```
+this build's object was built against another form of the copy of the value lib.rules.threshold than lib.o offers:
+    content: built against 100, offered 50
+```
+
+A copy one module of an object made of another module of the same object is not held: the two are
+built together. An object written before objects recorded any of this is refused, and is to be
+built again.
+
 ## Loading a library
 
 Every Souther library exports the same runtime functions, so a runtime cannot link one in: a link
@@ -321,8 +427,13 @@ path and look each function up through that handle, so two libraries in one proc
 own arena. A runtime tells two libraries apart by the address of their `souther_scope_open`, which
 whatever works on one arena shares, so two loads of one file are one runtime.
 
-A library is loaded, asked `souther_abi_generation`, and only then looked up further. Everything
-else a runtime does with it follows the words, the input contract and the scope contract above.
+A library is loaded, asked `souther_abi_generation`, then asked `souther_surface_fingerprint`, and
+only then looked up further. A binding carries the digest it was generated with, and its runtime
+refuses a library that answers another, before anything of the library is held or called: Go answers
+`*souther.SurfaceMismatch`, Rust `LoadError::Surface` and PHP `Souther\Runtime\SurfaceMismatch`,
+each with both digests. A runtime that holds one load of a library for several bindings holds each
+binding to it, the second as the first. Everything else a runtime does with a library follows the
+words, the input contract and the scope contract above.
 
 A library keeps one thing beyond any scope: a pattern it read from the image the object carries,
 so that the image is read once however often the pattern is matched. That is kept on the runtime's

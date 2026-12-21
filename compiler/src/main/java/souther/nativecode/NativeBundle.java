@@ -1,9 +1,12 @@
 package souther.nativecode;
 
+import souther.compiler.command.Why;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.channels.FileChannel;
@@ -50,6 +53,12 @@ final class NativeBundle {
     static final String LOCK = ".in-use";
 
     /**
+     * What the name of each directory a use unpacks into starts with: the one mark of what this
+     * made in {@code run}, and so of what it may delete there.
+     */
+    private static final String UNPACKED = "native-";
+
+    /**
      * How old a directory has to be before another process asks whether its user is gone: long enough
      * that a directory is locked before anyone asks, between its making and its lock.
      */
@@ -65,7 +74,16 @@ final class NativeBundle {
     private NativeBundle() {
     }
 
-    /** The name of the platform this runs on, as a bundle is named for it. */
+    /**
+     * The name of the platform this runs on, as a bundle is named for it.
+     *
+     * <p>Asked of the JVM and not of the environment a command is run in. An environment says what
+     * a run was asked with: its directory, its variables, the properties it was given. Which
+     * machine starts the driver is not among what a run is asked with, since the driver is a
+     * program this JVM starts and runs on whatever this JVM runs on, and an environment naming
+     * another system would have the driver of a machine that is not here fetched and started. It is
+     * the one thing the backend reads of its process past its environment.
+     */
     static String platform() throws NotFetched {
         return platform(System.getProperty("os.name"), System.getProperty("os.arch"));
     }
@@ -103,18 +121,18 @@ final class NativeBundle {
         try {
             Path run = Files.createDirectories(fetching.cache().resolve("run"));
             abandonedIn(run);
-            Path directory = Files.createTempDirectory(run, "native-");
+            Path directory = Files.createTempDirectory(run, UNPACKED);
             held.hold(directory, () -> delete(directory));
             FileChannel channel = FileChannel.open(directory.resolve(LOCK),
                     StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
             held.hold(channel, channel::close);
             FileLock lock = channel.lock();
             // Deleted while it is still locked, so that no other process takes it between the two.
+            // The lock is released whether or not that goes, and a release that fails is
+            // suppressed beside the delete's failure rather than taking its place.
             held.hold(lock, () -> {
-                try {
+                try (lock) {
                     delete(directory);
-                } finally {
-                    lock.release();
                 }
             });
             unpack(bundle.bytes(), directory);
@@ -122,7 +140,7 @@ final class NativeBundle {
         } catch (NotFetched e) {
             throw e;
         } catch (IOException e) {
-            throw new NotFetched("could not unpack the driver: " + e.getMessage(), e);
+            throw new NotFetched("could not unpack the driver: " + Why.of(e), e);
         }
     }
 
@@ -170,7 +188,7 @@ final class NativeBundle {
             Files.delete(kept);
             return null;
         } catch (IOException e) {
-            throw new NotFetched("could not read the kept " + kept + ": " + e.getMessage(), e);
+            throw new NotFetched("could not read the kept " + kept + ": " + Why.of(e), e);
         }
     }
 
@@ -181,7 +199,7 @@ final class NativeBundle {
         try {
             bytes = fetching.downloads().get(bundle);
         } catch (IOException e) {
-            throw new NotFetched("could not fetch " + bundle + ": " + e.getMessage(), e);
+            throw new NotFetched("could not fetch " + bundle + ": " + Why.of(e), e);
         }
         if (!Fetching.sha256(bytes).equals(expected)) {
             throw new NotFetched(bundle + " does not match the checksum this compiler was released"
@@ -193,7 +211,7 @@ final class NativeBundle {
         } catch (NotFetched e) {
             throw e;
         } catch (IOException e) {
-            throw new NotFetched("could not read " + bundle + ": " + e.getMessage(), e);
+            throw new NotFetched("could not read " + bundle + ": " + Why.of(e), e);
         }
         try {
             Files.createDirectories(kept.getParent());
@@ -204,9 +222,11 @@ final class NativeBundle {
                 Files.write(partial, bytes);
                 Files.move(partial, kept, StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
+                // Moved into place, so there is nothing left to let go of.
+                held.handOver();
             }
         } catch (IOException e) {
-            throw new NotFetched("could not keep " + bundle + ": " + e.getMessage(), e);
+            throw new NotFetched("could not keep " + bundle + ": " + Why.of(e), e);
         }
         return bytes;
     }
@@ -216,12 +236,15 @@ final class NativeBundle {
      * its lock for as long as it uses it, whatever its age, so a directory is deleted only where its
      * lock can be taken, which is where no process holds it, and only once it is old enough to have
      * been locked. Its age alone says nothing of whether a process that runs for days still runs it.
+     * What is no directory this would have made ({@link #UNPACKED}, and not a link) is never asked
+     * of, wherever {@code run} is.
      */
     private static void abandonedIn(Path run) {
         Instant settled = Instant.now().minus(SETTLED);
         List<Path> directories;
         try (Stream<Path> listed = Files.list(run)) {
-            directories = listed.toList();
+            directories = listed.filter(it -> it.getFileName().toString().startsWith(UNPACKED)
+                    && Files.isDirectory(it, LinkOption.NOFOLLOW_LINKS)).toList();
         } catch (IOException e) {
             return;
         }
@@ -286,7 +309,7 @@ final class NativeBundle {
         }
     }
 
-    private static void delete(Path directory) throws IOException {
+    static void delete(Path directory) throws IOException {
         if (!Files.exists(directory)) {
             return;
         }

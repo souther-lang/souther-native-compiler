@@ -29,7 +29,9 @@
 
 use crate::kernels::{answered, list_of};
 use crate::{Bool, Count, List, souther_alloc};
-use souther_native_abi::{LIST_LENGTH, NOTHING, list_at, member_at, room_for_members};
+use souther_native_abi::{
+    COLLECTION_HOLDS, LIST_LENGTH, NOTHING, list_at, member_at, room_for_members,
+};
 
 /// A set, as the functions here take and answer one: an address only this file reads behind.
 #[repr(C)]
@@ -55,18 +57,20 @@ pub struct HeldAt {
 pub struct Hash(pub i64);
 
 /// What a value hashes to, as generated code works it out for the type at the site that asks: a
-/// value as it stands in a slot.
+/// value as it stands in a slot. What `souther_native_abi::CALLBACKS` says of `Word::Hasher`, which
+/// the contract's tests hold this to.
 pub type Hasher = unsafe extern "C" fn(i64) -> Hash;
 
 /// Whether two values are equal, as generated code works it out for the type at the site that
-/// asks: nought or one.
+/// asks: nought or one. What `souther_native_abi::CALLBACKS` says of `Word::Equality`, held as
+/// [`Hasher`] is.
 pub type Equality = unsafe extern "C" fn(i64, i64) -> Bool;
 
-/// How many members a set holds, and how many keys a map: the JVM's number, what a
-/// `java.util.Set` or `Map` counts its size in, as a list's bound is (`lists::LIST_HOLDS` in the
-/// driver). An insertion or a union past it has no place and ends the run (upstream
-/// `KernelContracts`); one from a list never does, since no list holds more.
-const HOLDS: i64 = i32::MAX as i64;
+/// How many members a set holds, and how many keys a map: the bound every collection has
+/// (`souther_native_abi::COLLECTION_HOLDS`). An insertion or a union past it has no place and ends
+/// the run (upstream `KernelContracts`); one from a list never does, since no list holds more,
+/// whoever made the list.
+const HOLDS: i64 = COLLECTION_HOLDS;
 
 /// How many bits of the hash a level of the trie takes.
 const BITS: u32 = 5;
@@ -192,6 +196,25 @@ impl Trie {
                 size: self.size + 1,
                 root,
             },
+        }
+    }
+
+    /// This collection with `entry` put in, or none where it holds an entry under an equal key:
+    /// what a host hands over is refused there rather than made one entry ([`souther_map_admitted`]).
+    /// The same walk as [`Trie::with`], whose policy of keeping what is there leaves the node as it
+    /// was exactly where an equal key is.
+    ///
+    /// # Safety
+    ///
+    /// As [`Trie::find`].
+    unsafe fn admitted(&self, entry: Entry, equal: Equality) -> Option<Trie> {
+        match unsafe { put(self.root, 0, entry, equal, OnEqual::Keep) } {
+            Put::Kept => None,
+            Put::Replaced(_) => unreachable!("keeping what is there replaces nothing"),
+            Put::Added(root) => Some(Trie {
+                size: self.size + 1,
+                root,
+            }),
         }
     }
 
@@ -904,7 +927,45 @@ pub unsafe extern "C" fn souther_map_from_list(
     equal: Equality,
 ) -> *mut Map {
     let mut map = Trie::EMPTY;
-    for pair in unsafe { elements(list) } {
+    for entry in unsafe { pairs(list, hash) } {
+        map = unsafe { map.with(entry, equal, OnEqual::TakeValue) };
+    }
+    map.kept()
+}
+
+/// The map of a list of pairs a host handed over, written through `out`, answering whether it
+/// was: where two keys are equal, nothing is written and it answers false. A host's map keeps
+/// apart what its own equality does, which may hold two keys the model's equality holds one, and
+/// neither value is the one a map of the model would hold.
+///
+/// # Safety
+///
+/// As [`souther_map_from_list`], and `out` is room for a map.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn souther_map_admitted(
+    list: *const List,
+    hash: Hasher,
+    equal: Equality,
+    out: *mut *const Map,
+) -> Bool {
+    let mut map = Trie::EMPTY;
+    for entry in unsafe { pairs(list, hash) } {
+        match unsafe { map.admitted(entry, equal) } {
+            Some(with) => map = with,
+            None => return Bool::FALSE,
+        }
+    }
+    unsafe { out.write(map.kept::<Map>()) };
+    Bool::TRUE
+}
+
+/// The entries of a list of pairs, each key hashed by `hash`.
+///
+/// # Safety
+///
+/// As [`souther_map_from_list`].
+unsafe fn pairs(list: *const List, hash: Hasher) -> impl Iterator<Item = Entry> {
+    unsafe { elements(list) }.into_iter().map(move |pair| {
         let pair = pair as *const u8;
         let (key, value) = unsafe {
             (
@@ -912,14 +973,12 @@ pub unsafe extern "C" fn souther_map_from_list(
                 pair.offset(member_at(1) as isize).cast::<i64>().read(),
             )
         };
-        let entry = Entry {
+        Entry {
             hash: unsafe { hash(key) }.0 as u64,
             key,
             value,
-        };
-        map = unsafe { map.with(entry, equal, OnEqual::TakeValue) };
-    }
-    map.kept()
+        }
+    })
 }
 
 /// Whether two maps hold equal values under equal keys: as many keys, and under each of `a`'s a
@@ -1217,7 +1276,7 @@ mod tests {
                 souther_rational_from_int(bottom),
                 &mut out,
             );
-            assert_eq!(wrote, Bool::TRUE);
+            assert_eq!(wrote, crate::Settled::WROTE);
             crate::rational::souther_rational_hash(out)
         };
         assert_eq!(ratio(1, 2), ratio(2, 4));
@@ -1363,6 +1422,54 @@ mod tests {
             assert_eq!(unsafe { souther_map_hash(map, spread) }, unsafe {
                 souther_map_hash(back, spread)
             });
+        }
+        souther_scope_close(scope);
+    }
+
+    /// A list of pairs a host handed over is a map where no two of its keys are equal, and is
+    /// refused where two are, with nothing written: whether the two meet where the trie splits or
+    /// side by side at its bottom, and whether they are the same number or only equal.
+    #[test]
+    fn a_host_map_under_two_equal_keys_is_refused() {
+        let scope = souther_scope_open();
+        let listed = |pairs: &[(i64, i64)]| {
+            let pairs: Vec<i64> = pairs
+                .iter()
+                .map(|(key, value)| {
+                    let pair = souther_alloc(Count(room_for_members(2)));
+                    unsafe {
+                        pair.cast::<i64>().write(*key);
+                        pair.cast::<i64>().add(1).write(*value);
+                    }
+                    pair as i64
+                })
+                .collect();
+            list_of(&pairs, |it| *it)
+        };
+        for (hash, clashing) in [
+            (last_digit as Hasher, false),
+            (last_digit_clashing as Hasher, true),
+        ] {
+            let mut out = std::ptr::null();
+            let admitted = unsafe {
+                souther_map_admitted(listed(&[(1, 10), (3, 30)]), hash, by_last_digit, &mut out)
+            };
+            assert_eq!(admitted, Bool::TRUE);
+            if clashing {
+                assert!(keeps_side_by_side(out), "1 and 3 hash to one place");
+            }
+            assert_eq!(sorted_pairs(out), vec![(1, 10), (3, 30)]);
+
+            for twice in [
+                &[(1, 10), (3, 30), (1, 11)][..],
+                &[(1, 10), (3, 30), (13, 130)][..],
+            ] {
+                let mut out = std::ptr::null();
+                let admitted =
+                    unsafe { souther_map_admitted(listed(twice), hash, by_last_digit, &mut out) };
+                assert_eq!(admitted, Bool::FALSE, "{twice:?}");
+                assert!(out.is_null(), "nothing is written where it is refused");
+            }
         }
         souther_scope_close(scope);
     }

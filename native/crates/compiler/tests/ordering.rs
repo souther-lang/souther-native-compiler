@@ -33,7 +33,7 @@ fn ordering(ty: &str, by: &str) -> String {
         )
     };
     format!(
-        r#"{{"transport":{TRANSPORT_VERSION},"declarations":[{},{},{},{}],"behaviors":[],"modules":[{{"name":"m","publishes":[],"helpers":[{helper}],"values":[],"entries":[],"definitions":[],"examples":[],"unreproducible":[]}}]}}"#,
+        r#"{{"transport":{TRANSPORT_VERSION},"declarations":[{},{},{},{}],"behaviors":[],"modules":[{{"name":"m","publishes":[],"helpers":[{helper}],"values":[],"entries":[],"definitions":[],"examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#,
         unit("A"),
         unit("B"),
         sum("S", &["A", "B"]),

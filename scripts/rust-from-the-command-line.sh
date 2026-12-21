@@ -53,8 +53,9 @@ souther-binding-runtime = { path = "$root/bindings/rust/runtime" }
 EOF
 
 cat > "$app/host/src/main.rs" <<'EOF'
-use shop::cart::lines::{Line, total};
-use shop::cart::money::Money;
+use shop::cart::lines::behavior::total;
+use shop::cart::lines::data::declared::Line;
+use shop::cart::money::data::declared::Money;
 use shop::{Construction, Library};
 
 fn main() {
@@ -69,7 +70,7 @@ fn main() {
                 Construction::Value(_) => "built".to_owned(),
                 Construction::Rejected(issue) => issue.code().to_owned(),
             };
-            format!("total {}, none {none}", total(run, line).unwrap())
+            format!("total {}, none {none}", total::call(run, line).unwrap())
         })
         .unwrap();
     println!("{said}");

@@ -1,6 +1,6 @@
 [package]
 name = "souther-binding-runtime"
-version = "0.2.0"
+version = "0.3.0"
 description = "What every Rust binding of a Souther library built by souther-native-compiler runs on: a run's arena, handles, and calls into the library and back"
 edition = "2024"
 # Raoh's, which every generated crate depends on beside this one: a host is held to the older of
@@ -30,6 +30,11 @@ trybuild = "1"
 # functions it calls, the rooms it lays out, and the generation it calls a library as. A test's
 # only: nothing this crate builds reads them.
 souther-native-abi = { path = "../../../native/crates/abi" }
+# The crate's own source, read as Rust, which is how the test of its protocol lists what a
+# generated crate can call: no toolchain this repository pins writes rustdoc's JSON.
+syn = { version = "3", features = ["full"] }
+quote = "1"
+proc-macro2 = "1"
 
 # A function that cannot fail and says it can hands every caller a failure to answer for that never
 # comes, and a `?` at the call hides which calls can actually end the work.

@@ -2,8 +2,8 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.SurfaceFingerprint;
 import souther.compiler.Compiler;
-import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.program.CheckedProgram;
 
@@ -11,7 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -24,7 +23,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>What the library offers a host is what each object in it carries, so the other build's types
  * are declared in the header beside this program's, and a host builds a value of one of them to
  * hand to this program's behavior. Nothing here says what the other build offers: its object
- * does.
+ * does. And the surface the library says is of everything it offers, the other build's types
+ * among them, since it is worked out at the link (souther-native-compiler#174).
  */
 class ALibraryHoldsTheBuildsItReachesTest {
 
@@ -106,46 +106,76 @@ class ALibraryHoldsTheBuildsItReachesTest {
                 text(souther_issue_code(issue));
                 printf("\\n");
 
+                uint8_t surface[32];
+                souther_surface_fingerprint(surface);
+                printf("surface: ");
+                for (int at = 0; at < 32; at++) {
+                    printf("%02x", surface[at]);
+                }
+                printf("\\n");
+
                 souther_scope_close(scope);
                 return 0;
             }
             """;
 
-    @Test
-    void aHostReachesBothBuildsThroughOneLibrary(@TempDir Path into) throws Exception {
-        byte[] before = NativeArtifacts.object(Checked.of(List.of(BUILT_BEFORE)));
-        NativeCompiler.Library library = NativeCompiler.library(program(), List.of(before), into);
+    /** The program, checked once for the class against the other build: no test changes it. */
+    private static final Fixture<CheckedProgram> BUILDING_BUILT =
+            Fixture.of(() -> ModulePath.of(Compiler.compile(BUILT_BEFORE)))
+                    .map(path -> Checked.of(List.of(BUILDING), path));
 
-        String declarations = Files.readString(library.declarations(), StandardCharsets.UTF_8);
-        assertThat(declarations)
-                .contains("souther" + Running.ABI + "_m_lib_m_money_t_Money_construct(")
-                .contains("souther" + Running.ABI + "_m_app_m_order_b_total(");
+    /** The program built for a host with the other build's object in it. */
+    private static final Fixture<NativeCompiler.Library> LIBRARY = Fixture.combine(
+            BUILDING_BUILT, Checked.fixture(BUILT_BEFORE).map(NativeArtifacts::object),
+            (program, before) -> NativeCompiler.library(program, List.of(before),
+                    Fixture.directory("money")));
 
+    /** {@code HARNESS} compiled against the library's header and linked with the library. */
+    private static final Fixture<Path> HOST = LIBRARY.map(library -> {
+        Path into = library.header().getParent();
         Path source = into.resolve("host.c");
         Files.writeString(source, Running.spelt(HARNESS), StandardCharsets.UTF_8);
         Path executable = into.resolve("host");
         said(List.of("cc", "-Wall", "-Werror", "-o", executable.toString(), source.toString(),
                 "-I", into.toString(), library.library().toString(),
                 "-Wl,-rpath," + library.library().getParent()));
+        return executable;
+    });
 
+    @Test
+    void aHostReachesBothBuildsThroughOneLibrary() throws Exception {
+        NativeCompiler.Library library = LIBRARY.get();
+        Path executable = HOST.get();
+
+        String declarations = Files.readString(library.declarations(), StandardCharsets.UTF_8);
+        assertThat(declarations)
+                .contains("souther" + Running.ABI + "_m_lib_m_money_t_Money_construct(")
+                .contains("souther" + Running.ABI + "_m_app_m_order_b_total(");
+
+        // The surface the library says is the digest of the manifest and declarations written
+        // beside it, which describe lib.money as well: worked out at the link, over every object in
+        // it, and not of this program's object alone.
+        SurfaceFingerprint written = SurfaceFingerprint.of(Files.readAllBytes(library.manifest()),
+                Files.readAllBytes(library.declarations()));
         assertThat(said(List.of(executable.toString()))).isEqualTo("""
                 order: status 0, total 0 6, door 1
                 written: {"price":{"amount":3},"door":{"type":"Closed"},"settled":{"type":"Closed"},"count":2}
                 read: /price/amount out_of_range
-                """);
+                surface: %s
+                """.formatted(written.hex()));
     }
 
-    /** Without the other build's object, the program is not all there, and the link says so. */
+    /**
+     * Without the other build's object, the program is not all there, and the link says which
+     * module is missing before the linker is asked.
+     */
     @Test
-    void aLibraryWithoutTheBuildItReachesIsRefused(@TempDir Path into) {
+    @BuildsInTheTest("a library the driver refuses to link")
+    void aLibraryWithoutTheBuildItReachesIsRefused(@TempDir Path into) throws Exception {
+        CheckedProgram program = BUILDING_BUILT.get();
         assertThatThrownBy(
-                        () -> NativeCompiler.library(program(), List.of(), into))
-                .hasMessageContaining("the linker did not make");
-    }
-
-    private static CheckedProgram program() {
-        Map<String, ClassFileImage> published = Compiler.compile(BUILT_BEFORE);
-        return Checked.of(List.of(BUILDING), ModulePath.of(published));
+                        () -> NativeCompiler.library(program, List.of(), into))
+                .hasMessageContaining("no object linked holds the module lib.money");
     }
 
     private static String said(List<String> command) throws Exception {

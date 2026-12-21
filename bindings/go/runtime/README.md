@@ -17,10 +17,13 @@ import path of the binding:
         --binding-option package=example.com/acme model
 
 A module of the model is a package of its own under that path (`cart.lines` is
-`example.com/acme/cart/lines`), which the module graph allows, since modules do not depend on one
-another in a cycle. The directory is one Go module, with a `go.mod` requiring this runtime and Raoh,
-and what is written is what `gofmt` writes. The import path has a `.` in its first part, as Go asks
-of a module that another module requires.
+`example.com/acme/cart/lines`), holding the model's types by the model's names. What the binding
+generates for the module is in packages under it, each of the one thing it is generated for, as
+[Where a binding puts what](#where-a-binding-puts-what) says. The directory is one Go module, with a
+`go.mod` requiring this runtime and Raoh, and what is written is what `gofmt` writes. The import
+path is refused where Go would refuse it as the path of a module another module requires (its
+first part has a `.` and no capital, and a major version is said only from `/v2` on), and the
+package is named by its last part before the major version (`example.com/acme/v2` is `acme`).
 
 A host requires the binding by path, with a `replace` to where it was written, and runs `go mod
 tidy` once, since the binding carries no `go.sum`:
@@ -48,19 +51,19 @@ if err != nil {
 	return err
 }
 err = library.Run(func(r *acme.Run) error {
-	price, err := money.NewMoney(r, 3)
+	price, err := Money.New(r, 3) // example.com/acme/cart/money/data/declared/Money
 	if err != nil {
 		return err
 	}
-	line, err := lines.NewLine(r, price, 4)
+	line, err := Line.New(r, price, 4) // example.com/acme/cart/lines/data/declared/Line
 	if err != nil {
 		return err
 	}
-	total, err := lines.Total(r, line)
+	sum, err := total.Call(r, line) // example.com/acme/cart/lines/behavior/total
 	if err != nil {
 		return err
 	}
-	fmt.Println(total)
+	fmt.Println(sum)
 	return nil
 })
 ```
@@ -77,13 +80,14 @@ souther_abi_generation(void)`, which stands outside the generations and is the s
 from 9 on, and refuses a library of
 another generation than the one this runtime calls (`souther.ABIGeneration`) with a
 `*souther.UnsupportedGeneration`. A library of generation 8 or earlier has no such function, and is
-refused the same way, with `Found` nought. `Load` then looks up every function it will call: the runtime functions this
-module calls, which it lists and looks up itself, and every function the binding calls, which the
-binding lists. One that is missing is a `*souther.MissingSymbols`, so a file of another library is
-refused at load and not where a call reaches it. That the file is the library the binding was
-generated from is still the caller's to hold, as it is for `Library::load` in Rust: `Load` cannot
-tell a library from another of the same generation that has the same functions under the same
-names with other signatures. A library that loaded stays loaded for as long as the program runs,
+refused the same way, with `Found` nought. `Load` then asks the file which manifest and
+declarations it was linked beside, by `souther_surface_fingerprint`, and refuses one that answers
+another digest than the binding was generated with (`souther.Spec.Surface`) with a
+`*souther.SurfaceMismatch`: a library of the same generation built from another form of the model,
+a sum's cases in another order or a type with another field, has the same functions under the same
+names and is refused here. `Load` then looks up every function it will call: the runtime functions
+this module calls, which it lists and looks up itself, and every function the binding calls, which
+the binding lists. One that is missing is a `*souther.MissingSymbols`. A library that loaded stays loaded for as long as the program runs,
 since nothing says when the last value or function pointer taken from it is gone; one that failed
 to load is unloaded.
 
@@ -132,7 +136,9 @@ own tag type, so a run of another generated binding is another type and does not
   something made through a run that has a run inside it are what Rust refuses to compile. They
   panic with a `*souther.Misuse` (`ErrExpired`, `ErrRunOnAnotherGoroutine`,
   `ErrNotTheInnermostRun`), as does the zero value of a handle, which holds no value
-  (`ErrNoValue`). Being on the run's thread is being in its goroutine, since no other goroutine
+  (`ErrNoValue`), and a zero `Date`, or a `DateTime` on one, handed to the library: neither is a
+  day. A zero `Time` is midnight and a zero `Instant` the epoch, and both are handed over as the
+  values they are. Being on the run's thread is being in its goroutine, since no other goroutine
   runs on a locked thread.
 - A value another runtime made, or a behavior bound to one at any depth, and a second root run of
   one runtime on one thread, are what Rust also reports at run time. They are errors
@@ -146,27 +152,60 @@ own tag type, so a run of another generated binding is another type and does not
   outside is read and handed to a computation inside `r.Scope`, and one made inside cannot be used
   once it has ended.
 
+## Where a binding puts what
+
+The model's names and the names the binding makes up are never in one package, so a model calls
+its types, behaviors and fields what it likes, and what a host is offered for one declaration does
+not change with what else is declared. For module `shop` under `example.com/acme`:
+
+| Package | Holds |
+|---|---|
+| `shop` | each declared type, by the model's name: `shop.Order` |
+| `shop/behavior/<behavior>` | what is written for one behavior: `Call`, `Bind` and `Bound`, `Result`; for one a host implements, `Behavior`, `Implementation`, `Implement`, `Examples` |
+| `shop/data/declared/<Type>` | what is written for one declared type: `New`, `Decode`, `Decoder`, `Encode`; for a sum, `Case`, `Which`, `Case<Variant>`, `From<Other>` |
+| `shop/data/shape` | the types no declaration names, each spelled from its structure |
+| `shop/data/values` | the values the module publishes, by the model's names |
+
+`behavior` and `data` are words of the language, which no module, type or behavior is called. A
+package is named as the model names what it is of (`shop/data/declared/Order` is package `Order`,
+`shop/behavior/lineOf` is package `lineOf`), so a host that has a variable of a behavior's name
+imports the behavior's package by another. Where Go takes the name for no package's, or reads a
+directory of that name as more than a package (a word of Go, `main`, `init`, `internal`, `vendor`,
+`testdata`), or takes in no import path (a device's name to Windows in any case, as `CON`, `nul`,
+`com1`, which Go refuses wherever it runs), the directory is the name and a hyphen and the package the name and an underscore
+(`behavior/select-`, package `select_`), and a part of a module's name is written the same way
+(`example.com/acme/internal-` for the module `internal`). Two names under one directory that differ only in case
+are refused, wherever the binding is generated, since some file systems would write them as one.
+
+Every type a host names is an alias of a type defined in a package under `internal/`, which a host
+cannot import, and which is also where cgo is: no package a host imports uses it. So a value has
+one type whichever package names it, and what reflection says a type is called (`%T`,
+`reflect.Type.Name`, `PkgPath`) is the defining package's name for it, which is no part of what a
+binding promises.
+
 ## How the model's types are held
 
 A product, a newtype and a unit are each a struct holding the value and the run it was made in, with
-a method for each field. `New<Type>` answers the value, or the Raoh issue as an error
+a method for each field and no other, so a field called anything is read by its own name. `New`
+of the type's package answers the value, or the Raoh issue as an error
 (`*raoh.Issues`) where what is handed over does not hold what the type states: the one
-`Decode<Type>` answers for the same value, `invalid_format` with its `pattern` for a clause that is
+`Decode` answers for the same value, `invalid_format` with its `pattern` for a clause that is
 a pattern and `invariant_violation` naming the `module`, the `type` and the `clause` for one no
-constraint states. `Decode<Type>` answers the value read out of its external form, or Raoh's issues
-(`*raoh.Issues`), or `invalid_format` where the text is not JSON. `Encode` answers the value's
-external form. `<Type>Decoder(r)` is `Decode<Type>` as a raoh-go decoder of what a host decoded,
+constraint states. `Decode` answers the value read out of its external form, or Raoh's issues
+(`*raoh.Issues`), or `invalid_format` where the text is not JSON. `Encode(v)` answers the value's
+external form. `Decoder(r)` is the type's reading as a raoh-go decoder of what a host decoded,
 reading in `r`, which a host composes with its own decoders the way a JVM host composes a type's
-`decoder()`: the value it is handed is written back as the JSON it is, in the order of an object's
-members, and what the library finds wrong is an issue at the path it is reached at. A member that is
-not there is raoh's to report, as for any field. A decoder holds `r`, so it is made for one decode
-inside the run and not kept past it.
+`decoder()`: the value it is handed reaches the library as raoh-go observes it, a member that is not
+there as one, a `json.Number` as its text, an integer as its decimal and a float as the float64 it
+is, and what the library finds wrong, a member that is required included, is an issue at the path it
+is reached at. A decoder holds `r`, so it is made for one decode inside the run and not kept past
+it.
 
-A sum has `Case`, answering the value as the type of its case (`Owed`), which is marked as one of
-the sum's cases; a case the model keeps is `<Sum>Kept`, and there is a `<Sum>From<Type>` for each
-case and each narrower sum. Every case of a sum is a type the model declares; one declared in
-another package is held by a type of the sum's own (`<Sum><Case>`), since Go lets a package write a
-method only on its own types.
+A sum's package has `Which`, answering the value as the type of its case (`shop.Owed`), which is
+marked as one of the sum's cases (`Case`); a case the model does not publish is a `Kept`, holding
+the value as the sum, and there is a `From<Type>` for each case and each narrower sum. Every case
+of a sum is a type the model declares; one declared in another module is held by a type of the
+sum's package (`Case<Type>`), since Go lets a package write a method only on its own types.
 
 An `Int`, a `Bool` and a `String` are Go's own. A `String` handed to the library has to be UTF-8,
 and one that is not is `souther.ErrNotUTF8` before anything is called; the library puts text in NFC,
@@ -196,18 +235,22 @@ An optional is a `souther.Option`, at every depth, since a pointer cannot tell a
 nothing from nothing. A tuple is a `souther.Tuple2` and its like up to eight members. A list is a
 slice. A set is the slice of its members and a map the slice of its entries, each a `souther.Tuple2`
 of the key and the value, not a Go map: a `Map<String, Int>` is a `[]souther.Tuple2[string, int64]`.
-The library makes a set of what it is handed, two members that are one being one, and a map of the
-entries, the later of two under one key winning. What it hands back is in the order it holds them,
+The library makes a set of what it is handed, two members that are one being one, and refuses a map
+with two entries under keys that are one with `souther.ErrDuplicateKey`. What it hands back is in the order it holds them,
 which the language says nothing of; written in the external form (`Encode`), a set's members and a
 map's keys are in ascending order, as [the coverage document](../../../docs/language-coverage.md)
 says.
 
-A union no declaration names is an interface named after its members in the manifest's order
-(`FreeOrInt`), handed over as one of them and handed back where the library says which case it is.
-A member declared in the union's own package is a value of it as it is (`Free`); any other, a
-primitive or a type of another package, is held by a type of the union's (`FreeOrIntInt{Value:
-n}`). A union, like a function type, belongs to the module that says it: two modules that say one
-alike each have their own type, so that a package imports only what its module depends on.
+A union no declaration names is an interface, handed over as one of its members and handed back
+where the library says which case it is. A behavior that answers one names it `Result` in its own
+package, which is what a host writes; in `data/shape` it is spelled from its members in the
+manifest's order, each declared name after its length (`OneOf2_4Free_Int`). A member declared in
+the union's own module is a value of it as it is (`shop.Free`); any other, a primitive or a type of
+another module, is held by a type of the union's, as its `Value` (`quantityOf.ResultInt{Value: n}`,
+which is `shape.OneOf2_4Free_Int_Int`). A union, like a function type, belongs to the module that
+says it: two modules that say one alike each have their own type. Each is written where something
+the binding writes holds a value of it. `Which` of a sum's package answers the case a value of the
+sum is, the same way: a case of the sum's module as itself, any other in a `Case<Variant>`.
 
 Every interface a union or a sum's cases is ends its doc comment with `//sumtype:decl`, so
 [go-check-sumtype](https://github.com/alecthomas/go-check-sumtype), or golangci-lint's
@@ -215,17 +258,17 @@ Every interface a union or a sum's cases is ends its doc comment with `//sumtype
 cases are closed, so a host that runs the check learns of a case added to the model at every switch
 that does not answer it.
 
-A function value is a type of its own (`FnIntToInt`), made by the library or by `HostFnIntToInt` of
-a Go function, and called with `Call(r, ...)`, since a call makes values in the innermost run. A
+A function value is a type of its own in `data/shape` (`Fn1_Int_Int` for `(Int) -> Int`), made by
+the library or by `Fn1_Int_Int_Of` of a Go function, and called with `Call(r, ...)`, since a call makes values in the innermost run. A
 function of the host's handed over again and again in one run is one function value.
 
 ## Behaviors and a host's implementations
 
-A behavior that requires nothing is a function of its package. A behavior that requires something,
-or is required, is also a type with `Bind<Name>`, taking what stands for each behavior it requires,
-in order, and `Call`. A behavior a host implements is an interface with an `Apply` typed as the
-model says, and `Implement<Name>(r, implementation)` makes an implementation into what stands for
-it. What stands for a behavior is laid out in C memory and held until the run it was made in ends.
+A behavior is a package of its own. One that requires nothing is the `Call` of its package. One
+that requires something, or is required, is also the type `Bound`, with `Bind`, taking what stands
+for each behavior it requires, in order, and the method `Call`. A behavior a host implements is the
+interface `Behavior`, with an `Apply` typed as the model says, and `Implement(r, implementation)`
+makes an implementation into what stands for it, an `Implementation`. What stands for a behavior is laid out in C memory and held until the run it was made in ends.
 
 The library calls `Apply` in the run of the call that reached it. An error `Apply` returns comes
 back out of that call as a `*souther.HostError`, which unwraps to the error, except where the
@@ -234,12 +277,25 @@ another runtime made), which comes back as itself; a panic is caught
 before it reaches the library and raised again where the call returns. A behavior reached through a
 requirement it was handed nothing for is `souther.ErrUnbound`, and a computation the library ended
 without an answer for a reason of its own is a `*souther.Abort` carrying the status and the name
-the manifest gives it.
+the manifest gives it. A call the library had no room to work out the answer of, at the working
+width an exact answer needs (`RUN_NO_ROOM`), is `souther.ErrRunNoRoom`: the language gives no reason
+for it, so it is no `*souther.Abort`. The call is over and nothing else is: the runs open around it
+stay open, what was made in them is good until they end, and the next call is made as any other.
+
+A map handed to the library under two keys the model's equality holds one, as an argument, a field
+a value is built with or what an implementation answers, is `souther.ErrDuplicateKey`
+(`HOST_ADMISSION_DUPLICATE_KEY`). Nothing was run over it, and as with `ErrRunNoRoom` only the call
+is over. It is no `*souther.HostError` where an implementation answered it. An implementation that
+returns `ErrDuplicateKey` itself, from a call it made, comes back as a `*souther.HostError` wrapping
+it, which `errors.Is` sees through: compare the error with `ErrDuplicateKey` itself, or ask
+`errors.As` for a `*souther.HostError` first, to tell the call's own refusal from the
+implementation's. Two keys a Go map had already made one before the map was turned into a slice are
+not seen.
 
 ## Holding an implementation to the rows of its behavior
 
 The rows of a behavior a host implements are what its implementation is held to, and
-`<Name>Examples()` lists them in the order they are written, each a `souther.Row`. A row says where
+`Examples()` of the behavior's package lists them in the order they are written, each a `souther.Row`. A row says where
 it stands (`At`), what it names itself (`Identity`, and `Shown` for a report: its name, or `row n`
 where it has none), and what can be done with it (`Kind`): `Asserted`, a row stating an answer;
 `Owed`, a row whose answer is owed (`<?>`); and two with nothing to run, `NotComparable`, a row
@@ -247,13 +303,14 @@ stating an answer the library cannot compare one with, and `Unreproducible`, a r
 not read, each with `Why`.
 
 `row.Evaluate(r, implementation)` makes the implementation into the behavior's capability in `r`,
-as `Implement<Name>` does, and runs that one row with it. Whether the answer keeps the row is the
+as `Implement` does, and runs that one row with it. Whether the answer keeps the row is the
 library's to say, by the language's equality: a decimal at another scale than the row writes, or a
 set in another order, keeps it, which the external form does not. The `souther.RowOutcome` says
 which of `Kept`, `NotKept`, `Answered` (an owed row's answer, with no verdict), `Ended` and `NotRun`
 it came to. `Answer` is the answer in external form, for a report and nothing else; `Err` is what an
 ended row came to, as a call of the behavior would (a `*souther.HostError` where the implementation
-returned an error, a `*souther.Abort` where the library ended it); a panic in the implementation is
+returned an error, a `*souther.Abort` where the library ended it, `souther.ErrRunNoRoom` where it
+had no room to work the answer out); a panic in the implementation is
 raised again. `Failed` is whether the answer did not keep the row or the row ended, and `String`
 says the outcome in one line. A row that was `NotRun` has not failed and was not held to anything
 either, so the test below skips it rather than letting it pass: `Kept` is what says the
@@ -263,7 +320,7 @@ Nothing runs every row at once. What an implementation answers from, a database 
 test's, and each subtest runs on a goroutine of its own, so a test opens a run in each:
 
     func TestTheQuotesKeepTheRows(t *testing.T) {
-        for _, row := range shop.QuotedExamples() {
+        for _, row := range quoted.Examples() {
             t.Run(row.Shown(), func(t *testing.T) {
                 err := library.Run(func(r *quotes.Run) error {
                     outcome := row.Evaluate(r, priceList{db: openFixture(t)})
@@ -289,16 +346,22 @@ behavior is another type.
 
 ## Names
 
-Every name is the model's with its first letter a capital, which is what Go exports. A name whose
-first letter has no capital (a digit, an underscore, a letter of a script without case) is refused,
-and two names that come to one are refused with both named. A parameter or a field is named as the
+A type, a field's method and a published value are the model's name with its first letter a
+capital, which is what Go exports. A field's method that Go's own packages would call on any value,
+`String() string`, `Error() string` or `GoString() string`, is written with an underscore after
+it, as protoc-gen-go writes one: a field `string` of type `String` is read by `String_()`, `error`
+by `Error_()` and `goString` by `GoString_()`, so that no value is a `fmt.Stringer`, an `error` or
+a `fmt.GoStringer` because of what its fields are called. A field of one of those names and another
+type keeps its name, since `String() int64` implements nothing. Where the name with one underscore
+is another field's, it gets as many more as it takes, and the field keeping its own name has it
+first, whichever is declared first: beside a field `string_`, a `String` field `string` is read by
+`String__()`. A parameter named what Go declares is named the same way. A name
+whose first letter has no capital (a letter of a script without case) is refused, and two of the
+model's names that come to one in a package are refused with both named. A parameter or a field is named as the
 model names it, with an underscore after it where the name means something in Go already (a word
 of the language, an identifier Go declares, what a signature calls the run and a receiver, what a
 file calls an import); a caller reads a function by its types and not by these names. What a
 generated function writes of its own yields to the model's names and is never refused against them.
-
-Names ending in `__` (`Ref__`, `Word__`) are the binding's own, which one package hands another. Go
-has no way to keep them from a caller, as Rust does, and a host does not use them.
 
 ## What a binding leaves out
 
@@ -306,12 +369,11 @@ What a host has no way to reach is not written, as in the PHP and the Rust bindi
 says so where it is missing: a behavior, a value or a field the manifest says nothing reaches; a
 type Go has no way to hold here (a tuple of more than eight members, a list, a set or a map the
 library gives no way to build where it is handed over or to read where it is handed back, a union
-with a member the language gives, such as `NotADate`); and a type or a function a name of the
-binding's own would have to be, where that name is another's in the package.
+with a member the language gives, such as `NotADate`). A name is never a reason.
 
 ## The protocol and the ABI generation
 
-What a generated package may call of this module is its protocol (`souther.Protocol`, now 7). The
+What a generated package may call of this module is its protocol (`souther.Protocol`, now 10). The
 surface of each protocol is recorded under [`protocol`](protocol), a test fails where the surface
 is not what the record says, and a generated package does not compile against another protocol
 than the one it was written for. A change to what a generated package may call is a new protocol,
@@ -320,7 +382,7 @@ not an edit of one.
 That is separate from the library's ABI generation. This module calls a library of one generation
 (`souther.ABIGeneration`) and asks each library for its generation before anything else, as above.
 A function generated for a behavior or a type also carries the generation in its name
-(`souther13_m_shop_b_quote`), so a binding generated against another generation finds none of its
+(`souther16_m_shop_b_quote`), so a binding generated against another generation finds none of its
 functions.
 
 ## Platforms and versions

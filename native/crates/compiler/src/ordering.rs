@@ -47,11 +47,14 @@ impl<'t> Placing<'t> {
 }
 
 /// Whether `a` and `b`, two values `placing` says how to order, stand as `op` asks: a truth, as `<`
-/// answers one.
+/// answers one. The run ends at `abort` where it had no room to order the two, which only two
+/// `Rational`s ask of it.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn ordered(
     builder: &mut FunctionBuilder,
     lowering: &Lowerings,
     module: &mut ObjectModule,
+    abort: ir::Block,
     op: Op,
     placing: Placing,
     a: ir::Value,
@@ -93,26 +96,27 @@ pub(crate) fn ordered(
             Prim::Bool => Err(unordered(op, ty)),
             // By amount, whatever the scales, which the runtime compares.
             Prim::Decimal => {
-                let compared =
-                    crate::runtime_call(builder, lowering, module, DECIMAL_COMPARE, &[a, b]);
+                let compared = crate::runtime_call(builder, module, DECIMAL_COMPARE, &[a, b]);
                 Ok(builder.ins().icmp_imm_s(condition, compared, 0))
             }
             // Chronological, which the runtime compares: to the second for the three a clock reads,
             // and to the nanosecond for an `Instant`.
             Prim::Date | Prim::Time | Prim::DateTime | Prim::Instant => {
-                let compared = crate::runtime_call(
-                    builder,
-                    lowering,
-                    module,
-                    crate::temporal_compare(*prim),
-                    &[a, b],
-                );
+                let compared =
+                    crate::runtime_call(builder, module, crate::temporal_compare(*prim), &[a, b]);
                 Ok(builder.ins().icmp_imm_s(condition, compared, 0))
             }
-            // By exact value, which the runtime compares.
+            // By exact value, which the runtime compares where the run has room to.
             Prim::Rational => {
-                let compared =
-                    crate::runtime_call(builder, lowering, module, RATIONAL_COMPARE, &[a, b]);
+                let compared = crate::written_or_ended(
+                    builder,
+                    module,
+                    abort,
+                    RATIONAL_COMPARE,
+                    &[a, b],
+                    types::I64,
+                    &[],
+                );
                 Ok(builder.ins().icmp_imm_s(condition, compared, 0))
             }
         },

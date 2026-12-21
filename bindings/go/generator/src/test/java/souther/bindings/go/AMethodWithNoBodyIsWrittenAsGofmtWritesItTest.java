@@ -27,16 +27,16 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class AMethodWithNoBodyIsWrittenAsGofmtWritesItTest {
 
-    // The union is BoolOrIntOrSettledAfterVeryManyAttemptsNow, 42 bytes, and a primitive member's
+    // The union is U_OneOf3_Bool_Int_22SettledAfterManyTrying, 42 bytes, and a primitive member's
     // header is `func (` + union + member + `) is` + union + `()`: 15 + 84 = 99 for Int, 100 for Bool.
     private static final String LEDGER = """
-            module ledger exposing ( SettledAfterVeryManyAttemptsNow, attempt )
+            module ledger exposing ( SettledAfterManyTrying, attempt )
 
-            data SettledAfterVeryManyAttemptsNow
+            data SettledAfterManyTrying
 
-            behavior attempt : (tries: Int) -> Bool | Int | SettledAfterVeryManyAttemptsNow
+            behavior attempt : (tries: Int) -> Bool | Int | SettledAfterManyTrying
             let attempt (tries) =
-                if tries > 9 then SettledAfterVeryManyAttemptsNow
+                if tries > 9 then SettledAfterManyTrying
                 else if tries > 5 then true
                 else tries
             """;
@@ -48,12 +48,12 @@ class AMethodWithNoBodyIsWrittenAsGofmtWritesItTest {
         Generated binding = GoHost.generated(library, into.resolve("binding"), "example.com/books");
 
         GoHost.formatted(binding);
-        String module = Files.readString(into.resolve("binding/ledger/module.go"), StandardCharsets.UTF_8);
+        String module = Files.readString(into.resolve("binding/internal/model/ledger/module.go"), StandardCharsets.UTF_8);
         assertThat(module)
-                .contains("func (BoolOrIntOrSettledAfterVeryManyAttemptsNowInt)"
-                        + " isBoolOrIntOrSettledAfterVeryManyAttemptsNow() {}\n")
-                .contains("func (BoolOrIntOrSettledAfterVeryManyAttemptsNowBool)"
-                        + " isBoolOrIntOrSettledAfterVeryManyAttemptsNow() {\n}\n")
-                .contains("func (SettledAfterVeryManyAttemptsNow) isBoolOrIntOrSettledAfterVeryManyAttemptsNow() {}\n");
+                .contains("func (U_OneOf3_Bool_Int_22SettledAfterManyTryingInt)"
+                        + " isU_OneOf3_Bool_Int_22SettledAfterManyTrying() {}\n")
+                .contains("func (U_OneOf3_Bool_Int_22SettledAfterManyTryingBool)"
+                        + " isU_OneOf3_Bool_Int_22SettledAfterManyTrying() {\n}\n")
+                .contains("func (T22_SettledAfterManyTrying) isU_OneOf3_Bool_Int_22SettledAfterManyTrying() {}\n");
     }
 }

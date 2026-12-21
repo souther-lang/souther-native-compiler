@@ -3,7 +3,7 @@
 
 use souther_binding_runtime::{
     AlreadyRunning, Bound, Capability, Failure, Held, HostError, HostFailure, Hosted, Implemented,
-    RawScope, Requirement, Run, Runtime, Status, Statuses,
+    RawScope, Requirement, Run, Runtime, Status, Statuses, implemented,
 };
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -13,6 +13,8 @@ use std::ptr;
 const ANSWERED: Status = 0;
 const DIVISION_BY_ZERO: Status = 4;
 const HOST_EXCEPTION: Status = 0x7fff_ffff;
+const RUN_NO_ROOM: Status = 0x7fff_fffb;
+const DUPLICATE_KEY: Status = 0x7fff_fffa;
 
 /// What the stand-in numbers its statuses, as a manifest says them.
 const STATUSES: &[(&str, Status)] = &[
@@ -21,6 +23,9 @@ const STATUSES: &[(&str, Status)] = &[
     ("INJECTION_UNBOUND", 0x7fff_fffd),
     ("INJECTION_PROTOCOL_VIOLATION", 0x7fff_fffe),
     ("HOST_EXCEPTION", HOST_EXCEPTION),
+    ("RUN_NO_ROOM", RUN_NO_ROOM),
+    ("HOST_ADMISSION_DUPLICATE_KEY", DUPLICATE_KEY),
+    ("REQUIRED_FORM_HAS_NO_PLACE", 7),
 ];
 
 /// A library's runtime: its own arena, and `souther_scope_open` and `souther_scope_close` over it,
@@ -207,13 +212,7 @@ fn a_status_is_answered_as_what_the_library_names_it() {
             assert!(run.call(|| ANSWERED).is_ok());
             match run.call(|| DIVISION_BY_ZERO) {
                 Err(Failure::Abort(abort)) => {
-                    assert_eq!(abort.name(), Some("DIVISION_BY_ZERO"));
-                }
-                other => panic!("answered {other:?}"),
-            }
-            match run.call(|| 77) {
-                Err(Failure::Abort(abort)) => {
-                    assert_eq!((abort.status(), abort.name()), (77, None));
+                    assert_eq!(abort.name(), "DIVISION_BY_ZERO");
                 }
                 other => panic!("answered {other:?}"),
             }
@@ -222,6 +221,40 @@ fn a_status_is_answered_as_what_the_library_names_it() {
                 run.call(|| HOST_EXCEPTION),
                 Err(Failure::ProtocolViolation)
             ));
+        })
+        .unwrap();
+}
+
+/// A call the run had no room to work out is over and nothing else is: what was made before it
+/// stays held in the run, and the next call is made as any other.
+#[test]
+fn a_call_with_no_room_ends_that_call_and_leaves_the_run_open() {
+    let runtime = orders::runtime();
+    runtime
+        .run(|run| {
+            let made = orders::make(run);
+            assert!(matches!(run.call(|| RUN_NO_ROOM), Err(Failure::RunNoRoom)));
+            assert_eq!(orders::taken(), 1);
+            assert!(made.word_in(run).is_ok());
+            assert!(run.call(|| ANSWERED).is_ok());
+        })
+        .unwrap();
+}
+
+/// A map refused for two keys the model holds equal ends that call and nothing else: no `Abort`,
+/// what was made before it stays held, and the next call is made as any other.
+#[test]
+fn a_duplicate_key_ends_that_call_and_leaves_the_run_open() {
+    let runtime = orders::runtime();
+    runtime
+        .run(|run| {
+            let made = orders::make(run);
+            assert!(matches!(
+                run.call(|| DUPLICATE_KEY),
+                Err(Failure::DuplicateKey)
+            ));
+            assert!(made.word_in(run).is_ok());
+            assert!(run.call(|| ANSWERED).is_ok());
         })
         .unwrap();
 }
@@ -315,6 +348,26 @@ fn a_host_implementation_outside_any_call_is_lent_no_run() {
                 ANSWERED
             })
             .unwrap();
+        })
+        .unwrap();
+}
+
+/// An implementation reached with no call of its own library to run in says so to the call that
+/// reached it, and is not answered as one that failed and kept nothing.
+#[test]
+fn an_implementation_outside_its_call_says_so_to_the_call_that_reached_it() {
+    let orders = orders::runtime();
+    let prices = prices::runtime();
+    orders
+        .run(|run| {
+            let came_to = call_back(run, || implemented(&prices, |_| Ok(())));
+            let Err(Failure::Host(said)) = came_to else {
+                panic!("came to {came_to:?}");
+            };
+            assert_eq!(
+                said.downcast_ref::<HostFailure>(),
+                Some(&HostFailure::OutsideCall)
+            );
         })
         .unwrap();
 }

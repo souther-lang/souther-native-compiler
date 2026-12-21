@@ -1,5 +1,6 @@
 target/
 native/target/
+__pycache__/
 *.iml
 .idea/
 compiler/src/main/resources/souther/nativecode/release-checksums.properties

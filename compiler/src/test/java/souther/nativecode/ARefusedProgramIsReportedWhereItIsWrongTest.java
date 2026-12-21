@@ -2,6 +2,8 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
@@ -9,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,6 +24,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * says it for the JVM: the source named, the line quoted and a caret under the place, and not the
  * exception's message on a line of its own.
  */
+@BuildsInTheTest("what the command reports of a program it refuses")
 class ARefusedProgramIsReportedWhereItIsWrongTest {
 
     @Test
@@ -200,14 +205,69 @@ class ARefusedProgramIsReportedWhereItIsWrongTest {
         assertThat(into).doesNotExist();
     }
 
+    private static final String LIMITS = """
+            module limits
+
+            data N = Int
+            data Out = Int
+
+            partial let spin (n: Int): Int = if n == 0 then 0 else spin(n - 1)
+
+            behavior run : (n: N) -> Out constructs Out
+
+            let run (n) = Out(spin(n.value))
+
+            example run
+              | "counts down": (N(200)) -> Out(0)
+            """;
+
+    /**
+     * What the control below is built by for each output: the check is the question, and what the
+     * driver makes of a program that passed it is not, so the driver stands in.
+     */
+    private static final Fixture<Path> AN_OBJECT = StandInDriver.forAnObject();
+    private static final Fixture<Path> A_LIBRARY = StandInDriver.forLibraryOf("limits.sou", LIMITS);
+
+    /**
+     * A row is held to the step limit among the properties of the run, and not to the JVM's, for an
+     * object file and for a library alike. The JVM running this names none, so a check that read it
+     * in place of the run's would let the row come back in both runs below.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"-o", "--library"})
+    void aRowIsHeldToTheStepLimitItsRunNames(String writing, @TempDir Path room) throws Exception {
+        Path source = Files.writeString(room.resolve("limits.sou"), LIMITS);
+        String driver = (writing.equals("-o") ? AN_OBJECT : A_LIBRARY).get().toString();
+
+        Path spareInto = room.resolve("spare");
+        Ran spare = run(Map.of(NativeCompiler.DRIVER_PROPERTY, driver), writing,
+                spareInto.toString(), source.toString());
+        assertThat(spare.ended()).as("the control: with steps to spare\n" + spare.said()).isZero();
+        assertThat(spareInto).exists();
+
+        Path heldInto = room.resolve("held");
+        Ran held = run(Map.of("souther.example.step.limit", "100",
+                NativeCompiler.DRIVER_PROPERTY, driver), writing, heldInto.toString(),
+                source.toString());
+        assertThat(held.ended()).isEqualTo(1);
+        assertThat(held.said()).contains("E1910");
+        assertThat(heldInto).doesNotExist();
+    }
+
     private record Ran(int ended, String printed, String said) {
     }
 
     private static Ran run(String... args) {
+        return run(Map.of(), args);
+    }
+
+    /** As above, in a run whose properties also hold {@code properties}. */
+    private static Ran run(Map<String, String> properties, String... args) {
         ByteArrayOutputStream printed = new ByteArrayOutputStream();
         ByteArrayOutputStream said = new ByteArrayOutputStream();
-        int ended = Main.run(args, new PrintStream(printed, true, StandardCharsets.UTF_8),
-                new PrintStream(said, true, StandardCharsets.UTF_8));
+        int ended = new Main().run(List.of(args), ThisProcess.writing(
+                new PrintStream(printed, true, StandardCharsets.UTF_8),
+                new PrintStream(said, true, StandardCharsets.UTF_8), properties));
         return new Ran(ended, printed.toString(StandardCharsets.UTF_8),
                 said.toString(StandardCharsets.UTF_8));
     }

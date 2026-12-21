@@ -22,23 +22,23 @@ arguments, calls the behavior as it would call any PHP function, and picks the r
         ->decode($request->body)
         ->orElseThrow(BadRequest::of(...));
 
-    $answer = ($this->placeOrder)(OrderId::of(Uuid::v4())->getOrThrow(), $userId, $orderer);
+    $answer = ($this->placeOrder)(Declared\OrderId::new(Uuid::v4())->getOrThrow(), $userId, $orderer);
 
     return match ($answer::class) {
-        OrderPlaced::class => Response::created($answer->order()->encode()),
+        OrderPlaced::class => Response::created(Declared\Order::encode($answer->order())),
         EmptyCart::class => Response::unprocessable('empty_cart'),
         SaleEnded::class => Response::unprocessable('sale_ended'),
         ProductNotFound::class => Response::unprocessable('product_not_found'),
     };
 
 `src/Database` holds the five behaviors the model leaves to a host (`loadProduct`, `loadCart`,
-`saveItem`, `priceCart`, `saveOrder`), each a class extending the one the binding generates for it.
+`saveItem`, `priceCart`, `saveOrder`), each a class extending the one the binding generates for it (`Behavior\LoadCart\Behavior`).
 `src/CartApplication.php` binds the three composed behaviors (`addItemToCart`, `placeOrder`,
 `issueQuote`) to those once, routes the requests, and answers a request that does not decode with a
 400.
 
 A request is decoded by the decoders the binding generates for the model's types,
-`UserId::decoder()` where the Java example calls `UserId.decoder()`, and those decoders are the
+`Declared\UserId::decoder()` where the Java example calls `UserId.decoder()`, and those decoders are the
 model's: they know which fields a type has, every rule the type states, a positive quantity, a name
 that is not blank and a corporate number of thirteen digits among them, and which case an orderer
 is. None of that is written again in PHP. raoh-php does the boundary's part in front of them: the
@@ -61,7 +61,7 @@ succeeds with commits.
 
 There is no entity, no DTO, no repository and no view model. The classes of the model's types are
 the binding's, and what a request is decoded into is a value of one of them. What an order or a
-quotation is written back as is the model's own encoding of it, `encode()`, so there is no second
+quotation is written back as is the model's own encoding of it, `Declared\Order::encode($order)`, so there is no second
 description of an order to keep in step with the first. A `match` over an answer lists the cases
 the model says it can answer, and the binding types the answer as a union of exactly those classes.
 
@@ -87,7 +87,10 @@ Cargo, and runs it in place of an installed one.
 
 It writes the library into `build/native` and its binding into `build/php`, under the namespace
 `Model`, which `composer.json` maps as it maps the application's own classes. The module is
-`com.example.cart.domain`, so its classes are `Model\Com\Example\Cart\Domain\*`. The runtime the
+`com.example.cart.domain`, so the classes of its types are `Model\Com\Example\Cart\Domain\*`, what
+makes, reads and writes a value of one is `Model\Com\Example\Cart\Domain\Data\Declared\*`, which
+the PHP here imports as `Declared`, and its behaviors are
+`Model\Com\Example\Cart\Domain\Behavior\*`. The runtime the
 binding calls is the package `souther-lang/php-runtime`, which `composer.json` requires and Composer
 installs from Packagist.
 
@@ -145,14 +148,14 @@ boundary. `examples/cart-model/README.md` says both.
 
 The answers keep the unnamed unions the model writes, such as `Product | ProductNotFound`. The PHP
 binding types them as a union of case classes, so there is no `LoadProductResult` as there is in Java,
-and an implementation answers `ProductNotFound::of()` rather than calling a factory on its
+and an implementation answers `Declared\ProductNotFound::new()` rather than calling a factory on its
 base class. A `match` over an answer's class is not checked for the cases it leaves out until it runs,
 where it throws `UnhandledMatchError`; the Java `switch` over a sealed type is checked when it is
 compiled.
 
 On the way in, the Java example tells an orderer's case apart with raoh's `discriminate` and a
 decoder for each case. Here raoh-php writes the members whose canonical form is the boundary's (the
-email and the names), and the orderer as a whole goes to `OrdererCodec::decoder()`, which reads its
+email and the names), and the orderer as a whole goes to `Declared\Orderer::decoder()`, which reads its
 `type`, the fields that case has and what each of them states, as the model's encoding of an orderer
 says. An id's generated decoder is chained with raoh-php's `pipe`, where the Java one is reached with
 `flatMap`. The database implementations

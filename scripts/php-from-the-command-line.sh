@@ -11,6 +11,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
+. "$root/scripts/asking.sh"
+
 app="$(mktemp -d)"
 trap 'rm -rf "$app"' EXIT
 mkdir -p "$app/model"
@@ -60,7 +62,7 @@ cat > "$app/composer.json" <<EOF
     }
 }
 EOF
-composer install --working-dir="$app" --no-interaction --no-progress --quiet
+said_if_it_fails composer install --working-dir="$app" --no-interaction --no-progress
 
 cat > "$app/host.php" <<'EOF'
 <?php
@@ -70,17 +72,17 @@ require __DIR__ . '/vendor/autoload.php';
 
 use Raoh\Issue;
 use Shop\Binding;
-use Shop\Cart\Lines\Behaviors;
-use Shop\Cart\Lines\Line;
-use Shop\Cart\Money\Money;
+use Shop\Cart\Lines\Behavior\Total;
+use Shop\Cart\Lines\Data\Declared\Line;
+use Shop\Cart\Money\Data\Declared\Money;
 
 $library = glob(__DIR__ . '/native/libsouther.*')[0];
 echo Binding::load($library)->run(function (): string {
-    $line = Line::of(Money::of(3)->getOrThrow(), 4)->getOrThrow();
-    $none = Line::of(Money::of(3)->getOrThrow(), 0)->fold(
+    $line = Line::new(Money::new(3)->getOrThrow(), 4)->getOrThrow();
+    $none = Line::new(Money::new(3)->getOrThrow(), 0)->fold(
         fn ($line) => 'built',
         fn ($issues) => implode(' ', array_map(fn (Issue $it) => $it->code, $issues->toArray())));
-    return 'total ' . Behaviors::total($line) . ', none ' . $none;
+    return 'total ' . Total::call($line) . ', none ' . $none;
 }), "\n";
 EOF
 

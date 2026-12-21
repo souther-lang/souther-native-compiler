@@ -16,11 +16,17 @@
 set -euo pipefail
 
 . "$(dirname "$0")/require-go.sh"
+. "$(dirname "$0")/asking.sh"
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 example="$root/examples/go-cart"
 runtime="$root/bindings/go/runtime"
 export SOUTHER="${SOUTHER:-$root/scripts/souther}"
+# A CLI named by a path is named in full, since what runs it runs elsewhere; one named by its name
+# is the one on the PATH.
+case "$SOUTHER" in
+    */*) SOUTHER="$(cd "$(dirname "$SOUTHER")" && pwd)/$(basename "$SOUTHER")" || { echo "no $SOUTHER" >&2; exit 1; } ;;
+esac
 
 # A go.mod has to say a Go, and the example's is the runtime module's, where the version is stated.
 said="$(sed -nE 's/^go[[:space:]]+([0-9][0-9.]*)[[:space:]]*$/\1/p' "$example/go.mod")"
@@ -34,7 +40,26 @@ version="$(tr -d '[:space:]' < "$runtime/VERSION")"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-if (cd "$work" && go list -m "$module@v$version" > /dev/null 2>&1); then
+# The module proxy answers 404 or 410 for a version it does not have, and the version's .info for one
+# it has. Asked of the proxy the Go here fetches from, the first GOPROXY names.
+proxy="$(go env GOPROXY)"
+proxy="${proxy%%[,|]*}"
+case "$proxy" in
+    http://* | https://*) ;;
+    *)
+        echo "GOPROXY begins with '$proxy', which is no module proxy to ask whether it has $module v$version" >&2
+        exit 1
+        ;;
+esac
+# A class and not a range: a range is taken in the order the locale sorts letters, and in one that
+# sorts a beside A it holds the small letters too.
+case "$module" in
+    *[[:upper:]]*)
+        echo "$module has capitals, which a module proxy's path escapes and this does not" >&2
+        exit 1
+        ;;
+esac
+if registry_lists "$proxy/$module/@v/v$version.info" "$work/info"; then
     "$example/bin/build"
     cd "$example"
     go mod tidy -diff

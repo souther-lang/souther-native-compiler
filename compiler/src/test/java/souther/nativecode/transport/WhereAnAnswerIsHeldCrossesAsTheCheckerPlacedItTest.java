@@ -1,13 +1,13 @@
 package souther.nativecode.transport;
 
+import souther.compiler.program.CheckedProgram;
+import souther.nativecode.Fixture;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +53,8 @@ class WhereAnAnswerIsHeldCrossesAsTheCheckerPlacedItTest {
                 | "found under itself" : (3) -> Found { id = 3 }
             """;
 
+    private static final Fixture<CheckedProgram> DECLARING_BUILT = Checked.fixture(DECLARING);
+
     /**
      * The document the Rust driver is tested against: rules held at the callee, reached from a row,
      * and rules held where an answer crosses in, from a body and from a stage.
@@ -60,8 +62,8 @@ class WhereAnAnswerIsHeldCrossesAsTheCheckerPlacedItTest {
     private static final Path FIXTURE =
             Repository.file("native", "crates", "compiler", "tests", "ensures.transport.json");
 
-    private static String written() {
-        return ProgramWriter.written(Checked.of(List.of(DECLARING)));
+    private static String written() throws Exception {
+        return ProgramWriter.written(DECLARING_BUILT.get());
     }
 
     /**
@@ -70,7 +72,7 @@ class WhereAnAnswerIsHeldCrossesAsTheCheckerPlacedItTest {
      * the first does not, and neither is chosen over the other.
      */
     @Test
-    void aBodysRulesCrossAsHeldAtTheCallee() {
+    void aBodysRulesCrossAsHeldAtTheCallee() throws Exception {
         assertThat(written()).contains("""
                 "ensures":{"at":"callee","contract":{"parameters":["id"],"rules":[\
                 {"guard":{"is":"case","selects":{"tests":"which","atoms":[\
@@ -89,7 +91,7 @@ class WhereAnAnswerIsHeldCrossesAsTheCheckerPlacedItTest {
 
     /** A rule over every answer tests for nothing and reads the answer as what the behavior answers. */
     @Test
-    void anAnswerFromOutsideCrossesAsHeldWhereItCrossesIn() {
+    void anAnswerFromOutsideCrossesAsHeldWhereItCrossesIn() throws Exception {
         assertThat(written()).contains("""
                 "name":"lookUp","is":"injected",\
                 "parameters":{"named":[{"name":"a","input":{"is":"scalar","scalar":"INT"}}]},\
@@ -100,13 +102,13 @@ class WhereAnAnswerIsHeldCrossesAsTheCheckerPlacedItTest {
 
     /** What the driver compiles is what this writer wrote, and not a second thing like it. */
     @Test
-    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws IOException {
+    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws Exception {
         assertThat(Files.readString(FIXTURE, StandardCharsets.UTF_8).strip()).isEqualTo(written());
     }
 
     /** A behavior read and found to declare nothing says so, which is not saying nothing. */
     @Test
-    void aBehaviorThatDeclaresNothingCrossesAsHeldNowhere() {
+    void aBehaviorThatDeclaresNothingCrossesAsHeldNowhere() throws Exception {
         assertThat(written()).contains("""
                 "name":"twice","is":"body",\
                 "parameters":{"named":[{"name":"a","input":{"is":"scalar","scalar":"INT"}}]},\

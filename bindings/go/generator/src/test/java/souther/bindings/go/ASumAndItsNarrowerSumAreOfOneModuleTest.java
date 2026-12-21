@@ -1,10 +1,9 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.testkit.HostSuite;
 import souther.nativecode.Checked;
 
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -55,6 +54,9 @@ class ASumAndItsNarrowerSumAreOfOneModuleTest {
 
             	"example.com/narrower"
             	"example.com/narrower/a"
+            	"example.com/narrower/a/behavior/narrowOf"
+            	"example.com/narrower/a/behavior/wideOf"
+            	"example.com/narrower/a/data/declared/Wide"
             )
 
             func made[T any](value T, err error) T {
@@ -65,7 +67,7 @@ class ASumAndItsNarrowerSumAreOfOneModuleTest {
             }
 
             func said(wide a.Wide) string {
-            	switch wide.Case().(type) {
+            	switch Wide.Which(wide).(type) {
             	case a.X:
             		return "X"
             	case a.Y:
@@ -80,10 +82,10 @@ class ASumAndItsNarrowerSumAreOfOneModuleTest {
             	library := made(narrower.Load(os.Args[1]))
             	made(0, library.Run(func(r *narrower.Run) error {
             		for _, n := range []int64{0, 1, 2} {
-            			fmt.Printf("wide %d: %s\\n", n, said(made(a.WideOf(r, n))))
+            			fmt.Printf("wide %d: %s\\n", n, said(made(wideOf.Call(r, n))))
             		}
             		for _, n := range []int64{0, 1} {
-            			fmt.Printf("narrow %d as wide: %s\\n", n, said(a.WideFromNarrow(made(a.NarrowOf(r, n)))))
+            			fmt.Printf("narrow %d as wide: %s\\n", n, said(Wide.FromNarrow(made(narrowOf.Call(r, n)))))
             		}
             		return nil
             	}))
@@ -95,9 +97,12 @@ class ASumAndItsNarrowerSumAreOfOneModuleTest {
         assertThatThrownBy(() -> Checked.of(List.of(A, OTHER))).hasMessageContaining("E1606");
     }
 
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/narrower", A);
+
     @Test
-    void aNarrowerSumIsTakenForTheWiderOneWhereTheyAreWritten(@TempDir Path into) throws Exception {
-        String said = GoHost.ran(into, List.of(A), "example.com/narrower", HOST);
+    void aNarrowerSumIsTakenForTheWiderOneWhereTheyAreWritten() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 wide 0: X

@@ -987,9 +987,9 @@ public final class Manifest {
         @Nullable Function decode();
 
         /**
-         * Reads a value of it out of a value a host built of ordered maps, written with every
-         * container as an object: where the reader takes an array, a map keyed by its indices is
-         * one.
+         * Reads a value of it out of a value of a host's own, as the host's Raoh observed it and
+         * wrote it in the host value form the ABI generation records ({@code HOST_VALUE_FORM}):
+         * each place the kind Raoh observed, and nothing the host decided from it.
          */
         @Nullable Function decodeHost();
 

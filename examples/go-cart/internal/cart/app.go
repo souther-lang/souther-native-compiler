@@ -12,7 +12,14 @@ import (
 
 	"example.com/go-cart/internal/store"
 	"example.com/go-cart/model"
-	"example.com/go-cart/model/com/example/cart/domain"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/addItemToCart"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/issueQuote"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/loadCart"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/loadProduct"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/placeOrder"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/priceCart"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/saveItem"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/saveOrder"
 )
 
 // App is the library and the database, shared by every request.
@@ -23,9 +30,9 @@ type App struct {
 
 // Behaviors are the three behaviors the routes call, bound for one request.
 type Behaviors struct {
-	AddItemToCart domain.AddItemToCartBound
-	PlaceOrder    domain.PlaceOrderBound
-	IssueQuote    domain.IssueQuoteBound
+	AddItemToCart addItemToCart.Bound
+	PlaceOrder    placeOrder.Bound
+	IssueQuote    issueQuote.Bound
 }
 
 // Work is what a route does in its request's run: it reads the request, calls a behavior, and says
@@ -75,15 +82,15 @@ func (a *App) Handle(ctx context.Context, work Work) (response Response) {
 	err = a.library.Run(func(r *model.Run) error {
 		// An implementation holds the transaction, and what stands for it is held until the run
 		// ends, so none of them is called once the transaction is committed or rolled back.
-		priceCart := domain.ImplementPriceCart(r, store.PriceCart{Tx: tx})
+		pricing := priceCart.Implement(r, store.PriceCart{Tx: tx})
 		b := Behaviors{
-			AddItemToCart: domain.BindAddItemToCart(r,
-				domain.ImplementLoadProduct(r, store.LoadProduct{Tx: tx}),
-				domain.ImplementLoadCart(r, store.LoadCart{Tx: tx}),
-				domain.ImplementSaveItem(r, store.SaveItem{Tx: tx})),
-			PlaceOrder: domain.BindPlaceOrder(r, priceCart,
-				domain.ImplementSaveOrder(r, store.SaveOrder{Tx: tx})),
-			IssueQuote: domain.BindIssueQuote(r, priceCart),
+			AddItemToCart: addItemToCart.Bind(r,
+				loadProduct.Implement(r, store.LoadProduct{Tx: tx}),
+				loadCart.Implement(r, store.LoadCart{Tx: tx}),
+				saveItem.Implement(r, store.SaveItem{Tx: tx})),
+			PlaceOrder: placeOrder.Bind(r, pricing,
+				saveOrder.Implement(r, store.SaveOrder{Tx: tx})),
+			IssueQuote: issueQuote.Bind(r, pricing),
 		}
 		var err error
 		outcome, err = work(b, r, tx)

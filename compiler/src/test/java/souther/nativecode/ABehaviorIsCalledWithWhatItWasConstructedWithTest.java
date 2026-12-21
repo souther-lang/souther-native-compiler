@@ -2,7 +2,6 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 import souther.compiler.Compiler;
-import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.observe.Verdict;
@@ -12,7 +11,6 @@ import souther.compiler.program.CheckedProgram;
 import souther.compiler.program.CheckedRow;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -98,9 +96,11 @@ class ABehaviorIsCalledWithWhatItWasConstructedWithTest {
                 | "a behavior with a body stood in for, beside what it requires itself" : (1) -> 28
             """;
 
+    private static final Fixture<Running> CONSTRUCTED_BUILT = Running.fixture(CONSTRUCTED);
+
     @Test
     void whatARowStandsInWithIsReachedWhereverTheBodyCallsIt() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(CONSTRUCTED);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(CONSTRUCTED_BUILT);
     }
 
     private static final String STANDING = """
@@ -127,13 +127,15 @@ class ABehaviorIsCalledWithWhatItWasConstructedWithTest {
                 | "another, for the rest" : (2) -> 0
             """;
 
+    private static final Fixture<Running> STANDING_BUILT = Running.fixture(STANDING);
+
     /**
      * What a row's stand-in states is computed by the definitions the checker names for it, so a
      * case stated where the dependency answers a union stands there as the checker says it does.
      */
     @Test
     void aStandInStatingACaseOfWhatItAnswersStandsAsTheCheckerSays() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(STANDING);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(STANDING_BUILT);
     }
 
     private static final String PORT = """
@@ -165,6 +167,16 @@ class ABehaviorIsCalledWithWhatItWasConstructedWithTest {
             """;
 
     /**
+     * {@code PIPED} checked against the build of {@code PORT}, and linked with the object that
+     * build emitted beside it.
+     */
+    private static final Fixture<Running> PIPED_BUILT = Fixture.combine(
+            Fixture.of(() -> ModulePath.of(Compiler.compile(PORT)))
+                    .map(path -> Checked.of(List.of(PIPED), path)),
+            Checked.fixture(PORT).map(NativeArtifacts::object),
+            (piped, port) -> Running.built(piped, List.of(port)));
+
+    /**
      * A stage another build implements is handed what it requires in the order that build
      * published it, picked out of what the composition was handed, as a stage of its own module is.
      * The row stands in for what the stage requires, and the stage, which that other build's object
@@ -172,16 +184,14 @@ class ABehaviorIsCalledWithWhatItWasConstructedWithTest {
      */
     @Test
     void aStageAnotherBuildImplementsIsHandedWhatItRequires() throws Exception {
-        Map<String, ClassFileImage> published = Compiler.compile(PORT);
-        byte[] port = NativeArtifacts.object(Checked.of(List.of(PORT)));
-        CheckedProgram piped = Checked.of(List.of(PIPED), ModulePath.of(published));
+        Running running = PIPED_BUILT.get();
+        CheckedProgram piped = running.program();
         CheckedModule module = piped.modules().getFirst();
         CheckedBehavior behavior = module.behaviors().stream()
                 .filter(it -> it.name().name().equals("piped")).findFirst().orElseThrow();
         CheckedRow.WithStandIns row = (CheckedRow.WithStandIns) behavior.rows().getFirst().statement();
 
-        ObservedValue answered = Running.of(piped, List.of(port))
-                .rowAnswering(module, behavior, 0, List.of());
+        ObservedValue answered = running.rowAnswering(module, behavior, 0, List.of());
 
         assertThat(row.holds(answered)).as("answered %s", answered).isInstanceOf(Verdict.Held.class);
     }

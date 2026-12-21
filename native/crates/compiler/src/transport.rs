@@ -14,7 +14,7 @@
 //! has no idea it was told, and reading past it would be reading a program that means more than
 //! what was understood of it.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// What this side reads. A document written to say anything else is refused rather than read as
 /// much of as happens to parse.
@@ -128,6 +128,17 @@ pub const MOVES: &[(u32, &str)] = &[
          checker resolved it (`expects`: a call computing the stated value, the case stated, or \
          that the answer is owed), and a row the compile could not read is carried with why \
          (`unreproducible`) rather than left out",
+    ),
+    (
+        35,
+        "where another build's behavior is held to what it declares is what the build that \
+         declares it decided, at its callee (`callee-elsewhere`) or at each crossing by the rules \
+         that build's object offers (`crossing-elsewhere`), in place of undecided",
+    ),
+    (
+        36,
+        "each module says what its code copied of other modules' declarations and what its own \
+         offer to be copied, as the checker recorded them (`copies`: `provides`, `requires`)",
     ),
 ];
 
@@ -256,6 +267,8 @@ impl Program {
                 examples,
                 // A row the compile could not read hands over nothing, so it has no body.
                 unreproducible: _,
+                // What was copied is said of the code, and is no code itself.
+                copies: _,
             } = written;
             let module = name.as_str();
             let helpers = helpers
@@ -639,6 +652,53 @@ pub struct Module {
     /// and so have nothing to run: carried so that a reader counting a behavior's rows counts the
     /// ones that were written.
     pub unreproducible: Vec<Unreproducible>,
+    /// What its code copied of other modules' declarations, and what its own offer to be copied.
+    pub copies: Copies,
+}
+
+/// What a module's code copied of other modules' declarations, and what each of its own
+/// declarations offers another module to copy, as the checker recorded them (`CopyContract`).
+///
+/// Carried and not worked out here: the copies were made before the document was written, so the
+/// bodies it carries no longer say where one came from.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Copies {
+    pub provides: Vec<Copied>,
+    pub requires: Vec<Copied>,
+}
+
+/// One declaration as a copy of it is made: what it is, and the form and content of the copy, which
+/// are compared as written and read for nothing else.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Copied {
+    pub kind: CopiedKind,
+    pub module: String,
+    pub name: String,
+    pub form: String,
+    pub content: String,
+}
+
+/// What a copy is of: a helper's closed body, a value's, or a declaration's clauses.
+#[derive(
+    Debug, Deserialize, serde::Serialize, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord,
+)]
+#[serde(rename_all = "lowercase")]
+pub enum CopiedKind {
+    Helper,
+    Value,
+    Invariant,
+}
+
+impl CopiedKind {
+    pub fn spelt(self) -> &'static str {
+        match self {
+            CopiedKind::Helper => "helper",
+            CopiedKind::Value => "value",
+            CopiedKind::Invariant => "clauses of",
+        }
+    }
 }
 
 /// A value this module declares: the one place it runs.
@@ -1076,7 +1136,37 @@ impl TryFrom<WrittenTarget> for Target {
     }
 }
 
+/// Who supplies a behavior's answer, and in what form: what another build relies on of it besides
+/// how a call is made, since a host makes a capability of a body and of no composition.
+///
+/// One answer read off two things the document writes: how the behavior answers ([`Answers`]),
+/// and, for one another build implements, whether its declaration names its parameters, which a
+/// composition does not ([`Target::try_from`] holds the two together). Read here and nowhere else,
+/// so a reader asking it of the build that owns the behavior and one asking it of a build reaching
+/// it get one answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Supply {
+    /// A body of Souther code: called, and what a capability is made of.
+    Body,
+    /// A composition of other behaviors: called, and no capability is made of it.
+    Composition,
+    /// What a host implements it as.
+    Host,
+    /// Nobody: the language admits it unwritten, and nothing can run it.
+    Nobody,
+}
+
 impl Target {
+    /// Who supplies its answer, and in what form.
+    pub fn supplied(&self) -> Supply {
+        match (self.is, self.names.is_some()) {
+            (Answers::Body, _) | (Answers::Elsewhere, true) => Supply::Body,
+            (Answers::Composed, _) | (Answers::Elsewhere, false) => Supply::Composition,
+            (Answers::Injected, _) => Supply::Host,
+            (Answers::Unwritten, _) => Supply::Nobody,
+        }
+    }
+
     /// The names its declaration gives what it takes, one for each of `inputs`, or none where it
     /// is a composition.
     pub fn names(&self) -> Option<&[String]> {
@@ -1104,32 +1194,69 @@ impl Target {
 /// Where a behavior's answer is held to what the behavior declares of it, as the checker placed
 /// the check (`EnsuresEnforcement`).
 ///
-/// Four answers and not a pair of flags. Whether the callee checks and whether a crossing does are
+/// One answer and not a pair of flags. Whether the callee checks and whether a crossing does are
 /// one decision with three meaningful outcomes, and two flags could also say that nothing checks a
-/// clause or that two places do. `None` and `Undecided` are apart for the same reason: one is a
-/// behavior read and found to declare nothing, the other one whose clause nobody here decided where
-/// to run.
+/// clause or that two places do.
+///
+/// The module declaring a behavior decides it, and that is the answer whoever calls. What differs
+/// by who builds the module is where the rules are: a rule is lowered where it stands, in the
+/// module that declares the behavior, and may call what that module keeps to itself, so the rules
+/// cross with a behavior of a module this document builds and with no other. Whether the rules
+/// are here is therefore said by the answer too, and not by a contract that is there or not beside
+/// it, which could say a behavior this document builds is held by rules nobody wrote down.
 #[derive(Debug, Deserialize)]
-#[serde(tag = "at", rename_all = "lowercase", deny_unknown_fields)]
+#[serde(tag = "at", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Ensures {
     /// Held where the behavior answers: its body is here, and every way in goes through it.
     Callee { contract: Contract },
-    /// Held at every call into this object's code, because the answer arrives from outside.
+    /// Held at every call into this object's code, because the answer arrives from outside. The
+    /// rules are this object's, and it offers them to every other build's object that calls the
+    /// behavior too.
     Crossing { contract: Contract },
     /// The behavior declares nothing of its answer.
     None,
-    /// The behavior is another build's, and this compile did not decide what is done about it.
-    Undecided,
+    /// Another build's behavior, held where that build's object answers it. Nothing here runs
+    /// anything: every way in reaches that object's symbol, which holds the answer.
+    CalleeElsewhere,
+    /// Another build's behavior a host implements, held at every call into this object's code as
+    /// it is at every call into that build's, by the rules that build's object offers.
+    CrossingElsewhere,
 }
 
 impl Ensures {
-    /// The rules, where something here runs them.
+    /// The rules, where this document carries them: of a behavior of a module it builds.
     pub fn contract(&self) -> Option<&Contract> {
         match self {
             Ensures::Callee { contract } | Ensures::Crossing { contract } => Some(contract),
-            Ensures::None | Ensures::Undecided => None,
+            Ensures::None | Ensures::CalleeElsewhere | Ensures::CrossingElsewhere => None,
         }
     }
+
+    /// Who holds the behavior's answer, where anything does.
+    ///
+    /// Asked by everything that gives an answer or takes one, so that each answer is held once
+    /// whichever way it came about: a body, what a row stands in with in the body's place, and a
+    /// call through a capability all read this, and none decides it from where it stands.
+    pub fn held_by(&self) -> Option<Holds> {
+        match self {
+            Ensures::Callee { .. } | Ensures::CalleeElsewhere => Some(Holds::WhatAnswers),
+            Ensures::Crossing { .. } | Ensures::CrossingElsewhere => Some(Holds::WhoCalls),
+            Ensures::None => None,
+        }
+    }
+}
+
+/// Which side of a call holds an answer to what its behavior declares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holds {
+    /// What gives the answer, before it hands it on: the behavior's body under the behavior's own
+    /// symbol, and whatever answers in that body's place. A caller holds nothing, so anything
+    /// taking the body's place that did not hold its answer would leave it held by nobody.
+    WhatAnswers,
+    /// The code the answer crosses into, because what gives it is outside every object. Whatever
+    /// answers in a host's place is called by the same code and holds nothing, or the answer
+    /// would be held twice.
+    WhoCalls,
 }
 
 /// What a behavior declares of the relation between what it is given and what it answers, as the
@@ -1408,18 +1535,31 @@ impl MapKey {
 /// Read through [`FormOnTheWire`], so a form with one key for both the tag and a wrapped case's
 /// contents is not a value here: the two stand in one object, and the checker refuses to build
 /// one (`CheckedAlternativesForm.Discriminated`).
-#[derive(Debug, Deserialize, PartialEq, Eq, Clone)]
-#[serde(try_from = "FormOnTheWire")]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Clone)]
+#[serde(try_from = "FormOnTheWire", into = "FormOnTheWire")]
 pub enum AlternativesForm {
     Enumeration,
     Discriminated { tag: String, contents: String },
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(tag = "is", rename_all = "lowercase", deny_unknown_fields)]
 enum FormOnTheWire {
     Enumeration,
     Discriminated { tag: String, contents: String },
+}
+
+/// The form as it is written, which is what its identity in a record is: read back, it is the form
+/// again.
+impl From<AlternativesForm> for FormOnTheWire {
+    fn from(form: AlternativesForm) -> Self {
+        match form {
+            AlternativesForm::Enumeration => FormOnTheWire::Enumeration,
+            AlternativesForm::Discriminated { tag, contents } => {
+                FormOnTheWire::Discriminated { tag, contents }
+            }
+        }
+    }
 }
 
 impl TryFrom<FormOnTheWire> for AlternativesForm {
@@ -1791,14 +1931,20 @@ pub struct Header {
 /// reading one tells a value apart by its token and takes the last case for what a value tagged by
 /// none of the others is, which holds only of a set with a case in it; so the fact is held here,
 /// once, rather than by each reader remembering to ask.
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone)]
-#[serde(try_from = "Vec<Case>")]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone)]
+#[serde(try_from = "Vec<Case>", into = "Vec<Case>")]
 pub struct Cases(Vec<Case>);
 
 impl Cases {
     /// `cases`, where there is one.
     pub fn one_or_more(cases: Vec<Case>) -> Option<Cases> {
         (!cases.is_empty()).then_some(Cases(cases))
+    }
+}
+
+impl From<Cases> for Vec<Case> {
+    fn from(cases: Cases) -> Self {
+        cases.0
     }
 }
 
@@ -1836,7 +1982,7 @@ impl<'c> IntoIterator for &'c Cases {
 /// it has a representation there is the lowering's to answer.
 ///
 /// The identity only — how a case is written is read off what it reaches.
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone)]
 #[serde(tag = "is", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Case {
     Declared { declared: String },
@@ -1863,7 +2009,7 @@ impl Case {
 }
 
 /// The cases the language itself gives, a closed set.
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone, Copy)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone, Copy)]
 pub enum LanguageCase {
     #[serde(rename = "SOME")]
     Some,
@@ -2042,7 +2188,7 @@ pub struct HeldParameter {
     pub ty: Ty,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone, Copy)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone, Copy)]
 pub enum Prim {
     #[serde(rename = "INT")]
     Int,
@@ -2085,7 +2231,7 @@ impl Prim {
 ///
 /// Told apart by which key is written rather than by a word beside it, since each of these is a
 /// different shape and no two of them are ever both readable.
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Ty {
     Prim {
@@ -2151,11 +2297,11 @@ pub enum Ty {
 
 /// What [`Ty::Nothing`] is written with, which is nothing: an object with no field, read strictly
 /// so that one naming a field is not read as the bottom.
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Bottom {}
 
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct MapTy {
     pub key: Box<Ty>,
@@ -2166,7 +2312,7 @@ pub struct MapTy {
 /// `takes`/`answers` siblings of it — the same reason [`Reaches`]'s own shape is nested: a reader
 /// telling a function type apart from every other [`Ty`] shape by which key is present must not
 /// also have to notice a document naming `fn` beside `option` or `tuple` on the same object.
-#[derive(Debug, Deserialize, PartialEq, Eq, Hash, Clone)]
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Hash, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct FnSignature {
     pub takes: Vec<Ty>,

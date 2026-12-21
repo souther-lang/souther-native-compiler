@@ -4,6 +4,7 @@ package souther
 
 import (
 	"errors"
+	"runtime/cgo"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,7 +14,8 @@ import (
 const (
 	answered       Status = 0
 	divisionByZero Status = 4
-	hostException  Status = 0x7fffffff
+	runNoRoom      Status = 0x7ffffffb
+	duplicateKey   Status = 0x7ffffffa
 )
 
 func statuses(t *testing.T) statusTable {
@@ -24,6 +26,9 @@ func statuses(t *testing.T) statusTable {
 		"INJECTION_UNBOUND":            0x7ffffffd,
 		"INJECTION_PROTOCOL_VIOLATION": 0x7ffffffe,
 		"HOST_EXCEPTION":               hostException,
+		"RUN_NO_ROOM":                  runNoRoom,
+		"HOST_ADMISSION_DUPLICATE_KEY": duplicateKey,
+		"REQUIRED_FORM_HAS_NO_PLACE":   5,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -238,6 +243,18 @@ func TestAZeroValueHoldsNothing(t *testing.T) {
 	misused(t, ErrNoValue, func() { v.Read() })
 }
 
+// A zero Date is no date and a DateTime on one no DateTime, refused before the library is asked
+// anything, as a zero handle is.
+func TestAZeroDateHoldsNothing(t *testing.T) {
+	lib, _ := libraryOf[tagA](t, 1)
+	_ = lib.Run(func(r *Run[tagA]) error {
+		misused(t, ErrNoValue, func() { _, _ = DateWord(r, Date{}) })
+		misused(t, ErrNoValue, func() { _, _ = DateTimeWord(r, DateTime{}) })
+		misused(t, ErrNoValue, func() { _, _ = DateTimeWord(r, NewDateTime(Date{}, Time{})) })
+		return nil
+	})
+}
+
 func TestASecondRootRunOfOneRuntimeOnOneThreadIsRefused(t *testing.T) {
 	lib, _ := libraryOf[tagA](t, 1)
 	// Another handle on the same arena is the same runtime.
@@ -360,16 +377,58 @@ func TestACallAnswersWhatItsStatusSays(t *testing.T) {
 	})
 }
 
-func TestAStatusAManifestDoesNotNameIsAnAbortWithoutAName(t *testing.T) {
-	lib, _ := libraryOf[tagA](t, 1)
+// A call with no room for its answer is over, and the run it was made in is not: what was made in
+// it before stays, and the next call answers.
+func TestACallWithNoRoomIsNoAbortAndTheNextCallAnswers(t *testing.T) {
+	lib, a := libraryOf[tagA](t, 1)
 	_ = lib.Run(func(r *Run[tagA]) error {
+		made := NewRef(r, a.make())
 		var abort *Abort
-		err := Call(r, func() Status { return 99 })
-		if !errors.As(err, &abort) || abort.Name != "" || abort.Status != 99 {
-			t.Errorf("got %v", err)
+		if err := Call(r, func() Status { return runNoRoom }); !errors.Is(err, ErrRunNoRoom) || errors.As(err, &abort) {
+			t.Errorf("no room: %v", err)
+		}
+		if err := Call(r, func() Status { return answered }); err != nil {
+			t.Errorf("the next call: %v", err)
+		}
+		if _, err := made.In(r); err != nil {
+			t.Errorf("a value made before: %v", err)
 		}
 		return nil
 	})
+}
+
+// A map refused for two keys the model holds equal is the call refusing what it was handed: no
+// Abort, no failure of a host's, and the run goes on.
+func TestADuplicateKeyIsNoAbortAndTheNextCallAnswers(t *testing.T) {
+	lib, a := libraryOf[tagA](t, 1)
+	_ = lib.Run(func(r *Run[tagA]) error {
+		made := NewRef(r, a.make())
+		var abort *Abort
+		var host *HostError
+		err := Call(r, func() Status { return duplicateKey })
+		if !errors.Is(err, ErrDuplicateKey) || errors.As(err, &abort) || errors.As(err, &host) ||
+			errors.Is(err, ErrProtocolViolation) {
+			t.Errorf("a duplicate key: %v", err)
+		}
+		if err := Call(r, func() Status { return answered }); err != nil {
+			t.Errorf("the next call: %v", err)
+		}
+		if _, err := made.In(r); err != nil {
+			t.Errorf("a value made before: %v", err)
+		}
+		return nil
+	})
+}
+
+// A status the manifest does not name is the library breaking its contract, and no Abort.
+func TestAStatusAManifestDoesNotNamePanics(t *testing.T) {
+	s := statuses(t)
+	defer func() {
+		if recover() == nil {
+			t.Fatal("a status the manifest does not name was read as an answer")
+		}
+	}()
+	_ = s.outcome(99, nil)
 }
 
 func TestStatusesNeedTheOnesAHostTellsApart(t *testing.T) {
@@ -522,6 +581,65 @@ func TestACallbackOutsideACallFails(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// A callback that cannot reach the call it came from keeps what went wrong for the call the thread
+// is in, which raises it once the library has returned: an implementation whose run ended, and
+// userdata that holds nothing. Where the thread is in no call, nothing is kept.
+func TestACallbackWithNoCallOfItsOwnIsRaisedWhereTheCallReturns(t *testing.T) {
+	lib, _ := libraryOf[tagA](t, 1)
+	var ended *Run[tagA]
+	_ = lib.Run(func(r *Run[tagA]) error { ended = r; return nil })
+	_ = lib.Run(func(r *Run[tagA]) error {
+		misused(t, ErrExpired, func() {
+			_ = Call(r, func() Status { return callback(ended, func(*Run[tagA]) error { return nil }) })
+		})
+		var nothing cgo.Handle
+		origin := func(r *Run[tagA]) *Run[tagA] { return r }
+		got := func() (payload any) {
+			defer func() { payload = recover() }()
+			_ = Call(r, func() Status {
+				return Hosted(unsafe.Pointer(&nothing), origin, func(*Run[tagA], *Run[tagA]) error { return nil })
+			})
+			return nil
+		}()
+		if got == nil {
+			t.Error("reading userdata that holds nothing was not raised where the call returned")
+		}
+		// With no call going on on the thread, there is no call for it to be raised by.
+		if got := callback(ended, func(*Run[tagA]) error { return nil }); got != hostException {
+			t.Errorf("no call is going on, and the library was told %d", got)
+		}
+		calling.Lock()
+		defer calling.Unlock()
+		for _, it := range calling.calls {
+			if it.thread.isCurrent() {
+				t.Error("what a callback met with no call going on is kept")
+			}
+		}
+		return nil
+	})
+}
+
+// Closing a run's scope never takes the place of what the run came to: a refusal is joined to the
+// error its function returned, and a panic goes on as it was raised.
+func TestAScopeTheLibraryRefusesToCloseLeavesWhatTheRunCameTo(t *testing.T) {
+	a := &arena{}
+	refusing := func(int64) bool { return false }
+	lib := newLibrary[tagA](newRuntime(1, a.scopeOpen, refusing, statuses(t)))
+	failed := errors.New("what the run came to")
+	err := lib.Run(func(*Run[tagA]) error { return failed })
+	if !errors.Is(err, failed) || !errors.Is(err, ErrScopeRefused) {
+		t.Errorf("came to %v", err)
+	}
+	raised := func() (payload any) {
+		defer func() { payload = recover() }()
+		_ = lib.Run(func(*Run[tagA]) error { panic(failed) })
+		return nil
+	}()
+	if raised != failed {
+		t.Errorf("panicked with %v", raised)
+	}
 }
 
 func TestWhatARunKeptIsReleasedAfterTheArenaIsDroppedBack(t *testing.T) {

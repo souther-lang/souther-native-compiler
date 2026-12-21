@@ -1,11 +1,9 @@
 package souther.nativecode;
 
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.program.CheckedBehavior;
 import souther.compiler.program.CheckedModule;
-import souther.compiler.program.CheckedProgram;
 import souther.nativecode.transport.ProgramWriter;
 
 import java.util.List;
@@ -33,25 +31,18 @@ class ANameAnArmIntroducesStandsForWhatTheCheckerSaysTest {
                 }
             """;
 
-    private static CheckedProgram program;
-    private static Running running;
-    private static CheckedModule module;
-
-    @BeforeAll
-    static void build() throws Exception {
-        program = Checked.of(List.of(SOURCE));
-        running = Running.of(program);
-        module = program.modules().getFirst();
-    }
+    private static final Fixture<Running> SOURCE_BUILT = Running.fixture(SOURCE);
 
     private static RunOutcome counted(long n) throws Exception {
+        Running running = SOURCE_BUILT.get();
+        CheckedModule module = running.program().modules().getFirst();
         CheckedBehavior behavior = module.behaviors().getFirst();
         return running.answeredOrEnded(module, behavior, List.of(new ObservedValue.Integer(n)));
     }
 
     @Test
-    void theArmsCrossAsTheNamesTheCheckerSaysTheyAre() {
-        String written = ProgramWriter.written(program);
+    void theArmsCrossAsTheNamesTheCheckerSaysTheyAre() throws Exception {
+        String written = ProgramWriter.written(SOURCE_BUILT.get().program());
 
         assertThat(written)
                 .contains("\"selects\":[{\"tests\":\"held\"}],\"binding\":{\"stands\":\"payload\"")

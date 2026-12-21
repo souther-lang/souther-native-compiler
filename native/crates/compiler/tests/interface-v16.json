@@ -1,22 +1,25 @@
 {
   "format": "souther-native-interface",
   "version": 16,
-  "abi": 13,
+  "abi": 17,
   "statuses": {
     "ANSWERED": 0,
     "DIVISION_BY_ZERO": 4,
     "ENSURES_NOT_HELD": 2,
+    "HOST_ADMISSION_DUPLICATE_KEY": 2147483642,
     "HOST_EXCEPTION": 2147483647,
     "INJECTION_PROTOCOL_VIOLATION": 2147483646,
     "INJECTION_UNBOUND": 2147483645,
     "INVALID_BOUNDS": 6,
     "INVARIANT_NOT_HELD": 1,
     "REQUIRED_FORM_HAS_NO_PLACE": 5,
+    "RUN_NO_ROOM": 2147483643,
     "UNREACHABLE_REACHED": 3
   },
   "outcomes": {
     "ISSUES": 1,
     "MALFORMED": 2,
+    "UNREADABLE": 3,
     "VALUE": 0
   },
   "cases": [
@@ -369,7 +372,7 @@
           "call": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_b_settle",
+                "name": "souther17_m_shop_b_settle",
                 "takes": [
                   {
                     "given": "requirements"
@@ -426,7 +429,7 @@
           "call": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_b_owing",
+                "name": "souther17_m_shop_b_owing",
                 "takes": [
                   {
                     "given": "requirements"
@@ -478,7 +481,7 @@
           "call": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_b_stillOwing",
+                "name": "souther17_m_shop_b_stillOwing",
                 "takes": [
                   {
                     "given": "requirements"
@@ -541,7 +544,7 @@
           "call": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_b_agree",
+                "name": "souther17_m_shop_b_agree",
                 "takes": [
                   {
                     "given": "requirements"
@@ -627,7 +630,7 @@
                 }
               ],
               "case": {
-                "name": "souther13_m_shop_b_charge_answer_case",
+                "name": "souther17_m_shop_b_charge_answer_case",
                 "takes": [
                   {
                     "given": "value"
@@ -640,7 +643,7 @@
           "call": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_b_charge",
+                "name": "souther17_m_shop_b_charge",
                 "takes": [
                   {
                     "given": "requirements"
@@ -708,7 +711,7 @@
                 }
               ],
               "case": {
-                "name": "souther13_m_shop_b_quantityOf_answer_case",
+                "name": "souther17_m_shop_b_quantityOf_answer_case",
                 "takes": [
                   {
                     "given": "value"
@@ -721,7 +724,7 @@
           "call": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_b_quantityOf",
+                "name": "souther17_m_shop_b_quantityOf",
                 "takes": [
                   {
                     "given": "requirements"
@@ -775,7 +778,7 @@
           "call": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_b_counted",
+                "name": "souther17_m_shop_b_counted",
                 "takes": [
                   {
                     "given": "requirements"
@@ -832,7 +835,7 @@
           "call": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_b_doubled",
+                "name": "souther17_m_shop_b_doubled",
                 "takes": [
                   {
                     "given": "requirements"
@@ -885,7 +888,7 @@
           "call": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_b_discounted",
+                "name": "souther17_m_shop_b_discounted",
                 "takes": [
                   {
                     "given": "requirements"
@@ -960,7 +963,7 @@
                 }
               ],
               "case": {
-                "name": "souther13_m_shop_b_rated_answer_case",
+                "name": "souther17_m_shop_b_rated_answer_case",
                 "takes": [
                   {
                     "given": "value"
@@ -973,7 +976,7 @@
           "call": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_b_rated",
+                "name": "souther17_m_shop_b_rated",
                 "takes": [
                   {
                     "given": "requirements"
@@ -1017,7 +1020,7 @@
             }
           ],
           "bind": {
-            "name": "souther13_m_shop_b_discounted_bind",
+            "name": "souther17_m_shop_b_discounted_bind",
             "takes": [
               {
                 "room": "capability"
@@ -1058,7 +1061,7 @@
             }
           },
           "implementation": {
-            "type": "souther13_m_shop_b_discountFor_implementation",
+            "type": "souther17_m_shop_b_discountFor_implementation",
             "takes": [
               {
                 "given": "userdata"
@@ -1072,7 +1075,7 @@
             ],
             "answers": "status"
           },
-          "implement": "souther13_m_shop_b_discountFor_implement",
+          "implement": "souther17_m_shop_b_discountFor_implement",
           "examples": [
             {
               "at": 0,
@@ -1082,7 +1085,7 @@
               "row": {
                 "asserted": {
                   "available": {
-                    "name": "souther13_m_shop_b_discountFor_example_0",
+                    "name": "souther17_m_shop_b_discountFor_example_0",
                     "takes": [
                       {
                         "given": "requirements"
@@ -1106,7 +1109,7 @@
               },
               "row": {
                 "owed": {
-                  "name": "souther13_m_shop_b_discountFor_owed_1",
+                  "name": "souther17_m_shop_b_discountFor_owed_1",
                   "takes": [
                     {
                       "given": "requirements"
@@ -1141,7 +1144,7 @@
           "read": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_v_pair",
+                "name": "souther17_m_shop_v_pair",
                 "takes": [
                   {
                     "room": "int"
@@ -1183,7 +1186,7 @@
           "read": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_v_deep",
+                "name": "souther17_m_shop_v_deep",
                 "takes": [
                   {
                     "room": "bool"
@@ -1231,7 +1234,7 @@
           "read": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_v_pairs",
+                "name": "souther17_m_shop_v_pairs",
                 "takes": [
                   {
                     "room": "list"
@@ -1296,7 +1299,7 @@
             "read": {
               "available": {
                 "function": {
-                  "name": "souther13_m_shop_t_Money_f_value",
+                  "name": "souther17_m_shop_t_Money_f_value",
                   "takes": [
                     {
                       "given": "value"
@@ -1316,7 +1319,7 @@
           "construct": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_t_Money_construct",
+                "name": "souther17_m_shop_t_Money_construct",
                 "takes": [
                   {
                     "given": "int"
@@ -1335,7 +1338,7 @@
             }
           },
           "decode": {
-            "name": "souther13_m_shop_t_Money_decode",
+            "name": "souther17_m_shop_t_Money_decode",
             "takes": [
               {
                 "given": "bytes"
@@ -1350,7 +1353,7 @@
             "answers": "status"
           },
           "decodehost": {
-            "name": "souther13_m_shop_t_Money_decode_host",
+            "name": "souther17_m_shop_t_Money_decode_host",
             "takes": [
               {
                 "given": "bytes"
@@ -1365,7 +1368,7 @@
             "answers": "status"
           },
           "encode": {
-            "name": "souther13_m_shop_t_Money_encode",
+            "name": "souther17_m_shop_t_Money_encode",
             "takes": [
               {
                 "given": "value"
@@ -1388,7 +1391,7 @@
               "read": {
                 "available": {
                   "function": {
-                    "name": "souther13_m_shop_t_Line_f_price",
+                    "name": "souther17_m_shop_t_Line_f_price",
                     "takes": [
                       {
                         "given": "value"
@@ -1414,7 +1417,7 @@
               "read": {
                 "available": {
                   "function": {
-                    "name": "souther13_m_shop_t_Line_f_quantity",
+                    "name": "souther17_m_shop_t_Line_f_quantity",
                     "takes": [
                       {
                         "given": "value"
@@ -1443,7 +1446,7 @@
               "read": {
                 "available": {
                   "function": {
-                    "name": "souther13_m_shop_t_Line_f_note",
+                    "name": "souther17_m_shop_t_Line_f_note",
                     "takes": [
                       {
                         "given": "value"
@@ -1469,7 +1472,7 @@
           "construct": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_t_Line_construct",
+                "name": "souther17_m_shop_t_Line_construct",
                 "takes": [
                   {
                     "given": "value"
@@ -1505,7 +1508,7 @@
             }
           },
           "decode": {
-            "name": "souther13_m_shop_t_Line_decode",
+            "name": "souther17_m_shop_t_Line_decode",
             "takes": [
               {
                 "given": "bytes"
@@ -1520,7 +1523,7 @@
             "answers": "status"
           },
           "decodehost": {
-            "name": "souther13_m_shop_t_Line_decode_host",
+            "name": "souther17_m_shop_t_Line_decode_host",
             "takes": [
               {
                 "given": "bytes"
@@ -1535,7 +1538,7 @@
             "answers": "status"
           },
           "encode": {
-            "name": "souther13_m_shop_t_Line_encode",
+            "name": "souther17_m_shop_t_Line_encode",
             "takes": [
               {
                 "given": "value"
@@ -1550,7 +1553,7 @@
           "construct": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_t_Free_construct",
+                "name": "souther17_m_shop_t_Free_construct",
                 "takes": [
                   {
                     "room": "decoded"
@@ -1562,7 +1565,7 @@
             }
           },
           "decode": {
-            "name": "souther13_m_shop_t_Free_decode",
+            "name": "souther17_m_shop_t_Free_decode",
             "takes": [
               {
                 "given": "bytes"
@@ -1577,7 +1580,7 @@
             "answers": "status"
           },
           "decodehost": {
-            "name": "souther13_m_shop_t_Free_decode_host",
+            "name": "souther17_m_shop_t_Free_decode_host",
             "takes": [
               {
                 "given": "bytes"
@@ -1592,7 +1595,7 @@
             "answers": "status"
           },
           "encode": {
-            "name": "souther13_m_shop_t_Free_encode",
+            "name": "souther17_m_shop_t_Free_encode",
             "takes": [
               {
                 "given": "value"
@@ -1615,7 +1618,7 @@
               "read": {
                 "available": {
                   "function": {
-                    "name": "souther13_m_shop_t_Paid_f_amount",
+                    "name": "souther17_m_shop_t_Paid_f_amount",
                     "takes": [
                       {
                         "given": "value"
@@ -1636,7 +1639,7 @@
           "construct": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_t_Paid_construct",
+                "name": "souther17_m_shop_t_Paid_construct",
                 "takes": [
                   {
                     "given": "value"
@@ -1655,7 +1658,7 @@
             }
           },
           "decode": {
-            "name": "souther13_m_shop_t_Paid_decode",
+            "name": "souther17_m_shop_t_Paid_decode",
             "takes": [
               {
                 "given": "bytes"
@@ -1670,7 +1673,7 @@
             "answers": "status"
           },
           "decodehost": {
-            "name": "souther13_m_shop_t_Paid_decode_host",
+            "name": "souther17_m_shop_t_Paid_decode_host",
             "takes": [
               {
                 "given": "bytes"
@@ -1685,7 +1688,7 @@
             "answers": "status"
           },
           "encode": {
-            "name": "souther13_m_shop_t_Paid_encode",
+            "name": "souther17_m_shop_t_Paid_encode",
             "takes": [
               {
                 "given": "value"
@@ -1708,7 +1711,7 @@
               "read": {
                 "available": {
                   "function": {
-                    "name": "souther13_m_shop_t_Owed_f_amount",
+                    "name": "souther17_m_shop_t_Owed_f_amount",
                     "takes": [
                       {
                         "given": "value"
@@ -1734,7 +1737,7 @@
               "read": {
                 "available": {
                   "function": {
-                    "name": "souther13_m_shop_t_Owed_f_overdue",
+                    "name": "souther17_m_shop_t_Owed_f_overdue",
                     "takes": [
                       {
                         "given": "value"
@@ -1755,7 +1758,7 @@
           "construct": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_t_Owed_construct",
+                "name": "souther17_m_shop_t_Owed_construct",
                 "takes": [
                   {
                     "given": "value"
@@ -1780,7 +1783,7 @@
             }
           },
           "decode": {
-            "name": "souther13_m_shop_t_Owed_decode",
+            "name": "souther17_m_shop_t_Owed_decode",
             "takes": [
               {
                 "given": "bytes"
@@ -1795,7 +1798,7 @@
             "answers": "status"
           },
           "decodehost": {
-            "name": "souther13_m_shop_t_Owed_decode_host",
+            "name": "souther17_m_shop_t_Owed_decode_host",
             "takes": [
               {
                 "given": "bytes"
@@ -1810,7 +1813,7 @@
             "answers": "status"
           },
           "encode": {
-            "name": "souther13_m_shop_t_Owed_encode",
+            "name": "souther17_m_shop_t_Owed_encode",
             "takes": [
               {
                 "given": "value"
@@ -1840,7 +1843,7 @@
             }
           ],
           "case": {
-            "name": "souther13_m_shop_t_Settled_case",
+            "name": "souther17_m_shop_t_Settled_case",
             "takes": [
               {
                 "given": "value"
@@ -1849,7 +1852,7 @@
             "answers": "case"
           },
           "decode": {
-            "name": "souther13_m_shop_t_Settled_decode",
+            "name": "souther17_m_shop_t_Settled_decode",
             "takes": [
               {
                 "given": "bytes"
@@ -1864,7 +1867,7 @@
             "answers": "status"
           },
           "decodehost": {
-            "name": "souther13_m_shop_t_Settled_decode_host",
+            "name": "souther17_m_shop_t_Settled_decode_host",
             "takes": [
               {
                 "given": "bytes"
@@ -1879,7 +1882,7 @@
             "answers": "status"
           },
           "encode": {
-            "name": "souther13_m_shop_t_Settled_encode",
+            "name": "souther17_m_shop_t_Settled_encode",
             "takes": [
               {
                 "given": "value"
@@ -1914,7 +1917,7 @@
             }
           ],
           "case": {
-            "name": "souther13_m_shop_t_Outcome_case",
+            "name": "souther17_m_shop_t_Outcome_case",
             "takes": [
               {
                 "given": "value"
@@ -1923,7 +1926,7 @@
             "answers": "case"
           },
           "decode": {
-            "name": "souther13_m_shop_t_Outcome_decode",
+            "name": "souther17_m_shop_t_Outcome_decode",
             "takes": [
               {
                 "given": "bytes"
@@ -1938,7 +1941,7 @@
             "answers": "status"
           },
           "decodehost": {
-            "name": "souther13_m_shop_t_Outcome_decode_host",
+            "name": "souther17_m_shop_t_Outcome_decode_host",
             "takes": [
               {
                 "given": "bytes"
@@ -1953,7 +1956,7 @@
             "answers": "status"
           },
           "encode": {
-            "name": "souther13_m_shop_t_Outcome_encode",
+            "name": "souther17_m_shop_t_Outcome_encode",
             "takes": [
               {
                 "given": "value"
@@ -1979,7 +1982,7 @@
               "read": {
                 "available": {
                   "function": {
-                    "name": "souther13_m_shop_t_Basket_f_lines",
+                    "name": "souther17_m_shop_t_Basket_f_lines",
                     "takes": [
                       {
                         "given": "value"
@@ -2013,7 +2016,7 @@
               "read": {
                 "available": {
                   "function": {
-                    "name": "souther13_m_shop_t_Basket_f_notes",
+                    "name": "souther17_m_shop_t_Basket_f_notes",
                     "takes": [
                       {
                         "given": "value"
@@ -2049,7 +2052,7 @@
               "read": {
                 "available": {
                   "function": {
-                    "name": "souther13_m_shop_t_Basket_f_groups",
+                    "name": "souther17_m_shop_t_Basket_f_groups",
                     "takes": [
                       {
                         "given": "value"
@@ -2074,7 +2077,7 @@
           "construct": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_t_Basket_construct",
+                "name": "souther17_m_shop_t_Basket_construct",
                 "takes": [
                   {
                     "given": "list"
@@ -2115,7 +2118,7 @@
             }
           },
           "decode": {
-            "name": "souther13_m_shop_t_Basket_decode",
+            "name": "souther17_m_shop_t_Basket_decode",
             "takes": [
               {
                 "given": "bytes"
@@ -2130,7 +2133,7 @@
             "answers": "status"
           },
           "decodehost": {
-            "name": "souther13_m_shop_t_Basket_decode_host",
+            "name": "souther17_m_shop_t_Basket_decode_host",
             "takes": [
               {
                 "given": "bytes"
@@ -2145,7 +2148,7 @@
             "answers": "status"
           },
           "encode": {
-            "name": "souther13_m_shop_t_Basket_encode",
+            "name": "souther17_m_shop_t_Basket_encode",
             "takes": [
               {
                 "given": "value"
@@ -2167,7 +2170,7 @@
               "read": {
                 "available": {
                   "function": {
-                    "name": "souther13_m_shop_t_Partial_f_count",
+                    "name": "souther17_m_shop_t_Partial_f_count",
                     "takes": [
                       {
                         "given": "value"
@@ -2193,7 +2196,7 @@
               "read": {
                 "available": {
                   "function": {
-                    "name": "souther13_m_shop_t_Partial_f_opened",
+                    "name": "souther17_m_shop_t_Partial_f_opened",
                     "takes": [
                       {
                         "given": "value"
@@ -2214,7 +2217,7 @@
           "construct": {
             "available": {
               "function": {
-                "name": "souther13_m_shop_t_Partial_construct",
+                "name": "souther17_m_shop_t_Partial_construct",
                 "takes": [
                   {
                     "given": "int"
@@ -2239,7 +2242,7 @@
             }
           },
           "decode": {
-            "name": "souther13_m_shop_t_Partial_decode",
+            "name": "souther17_m_shop_t_Partial_decode",
             "takes": [
               {
                 "given": "bytes"
@@ -2254,7 +2257,7 @@
             "answers": "status"
           },
           "decodehost": {
-            "name": "souther13_m_shop_t_Partial_decode_host",
+            "name": "souther17_m_shop_t_Partial_decode_host",
             "takes": [
               {
                 "given": "bytes"
@@ -2269,7 +2272,7 @@
             "answers": "status"
           },
           "encode": {
-            "name": "souther13_m_shop_t_Partial_encode",
+            "name": "souther17_m_shop_t_Partial_encode",
             "takes": [
               {
                 "given": "value"
@@ -2285,7 +2288,7 @@
             "leaf": "value"
           },
           "construct": {
-            "name": "souther13_m_shop_l_value_construct",
+            "name": "souther17_m_shop_l_value_construct",
             "takes": [
               {
                 "given": "count"
@@ -2301,7 +2304,7 @@
           },
           "read": {
             "length": {
-              "name": "souther13_m_shop_l_value_length",
+              "name": "souther17_m_shop_l_value_length",
               "takes": [
                 {
                   "given": "list"
@@ -2310,7 +2313,7 @@
               "answers": "count"
             },
             "at": {
-              "name": "souther13_m_shop_l_value_at",
+              "name": "souther17_m_shop_l_value_at",
               "takes": [
                 {
                   "given": "list"
@@ -2333,7 +2336,7 @@
             }
           },
           "construct": {
-            "name": "souther13_m_shop_l_o_string_construct",
+            "name": "souther17_m_shop_l_o_string_construct",
             "takes": [
               {
                 "given": "count"
@@ -2352,7 +2355,7 @@
           },
           "read": {
             "length": {
-              "name": "souther13_m_shop_l_o_string_length",
+              "name": "souther17_m_shop_l_o_string_length",
               "takes": [
                 {
                   "given": "list"
@@ -2361,7 +2364,7 @@
               "answers": "count"
             },
             "at": {
-              "name": "souther13_m_shop_l_o_string_at",
+              "name": "souther17_m_shop_l_o_string_at",
               "takes": [
                 {
                   "given": "list"
@@ -2385,7 +2388,7 @@
             "leaf": "int"
           },
           "construct": {
-            "name": "souther13_m_shop_l_int_construct",
+            "name": "souther17_m_shop_l_int_construct",
             "takes": [
               {
                 "given": "count"
@@ -2401,7 +2404,7 @@
           },
           "read": {
             "length": {
-              "name": "souther13_m_shop_l_int_length",
+              "name": "souther17_m_shop_l_int_length",
               "takes": [
                 {
                   "given": "list"
@@ -2410,7 +2413,7 @@
               "answers": "count"
             },
             "at": {
-              "name": "souther13_m_shop_l_int_at",
+              "name": "souther17_m_shop_l_int_at",
               "takes": [
                 {
                   "given": "list"
@@ -2433,7 +2436,7 @@
             }
           },
           "construct": {
-            "name": "souther13_m_shop_l_l_int_construct",
+            "name": "souther17_m_shop_l_l_int_construct",
             "takes": [
               {
                 "given": "count"
@@ -2449,7 +2452,7 @@
           },
           "read": {
             "length": {
-              "name": "souther13_m_shop_l_l_int_length",
+              "name": "souther17_m_shop_l_l_int_length",
               "takes": [
                 {
                   "given": "list"
@@ -2458,7 +2461,7 @@
               "answers": "count"
             },
             "at": {
-              "name": "souther13_m_shop_l_l_int_at",
+              "name": "souther17_m_shop_l_l_int_at",
               "takes": [
                 {
                   "given": "list"
@@ -2488,7 +2491,7 @@
           "construct": null,
           "read": {
             "length": {
-              "name": "souther13_m_shop_l_t2_int_string_length",
+              "name": "souther17_m_shop_l_t2_int_string_length",
               "takes": [
                 {
                   "given": "list"
@@ -2497,7 +2500,7 @@
               "answers": "count"
             },
             "at": {
-              "name": "souther13_m_shop_l_t2_int_string_at",
+              "name": "souther17_m_shop_l_t2_int_string_at",
               "takes": [
                 {
                   "given": "list"

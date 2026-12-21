@@ -52,7 +52,7 @@ final class InjectionSlot
     {
         $ffi = $this->library->ffi();
         $token = $this->next++;
-        $this->implementations[$token] = $implementation;
+        $this->implementations[$token] = ImplementationFailed::guarding($implementation);
         $capability = $ffi->new('souther_capability');
         $hosted = $ffi->new('souther_hosted');
         $userdata = $ffi->new('int64_t');
@@ -85,10 +85,9 @@ final class InjectionSlot
                 ?? throw new InjectionProtocolViolation(
                     'the library called an implementation nothing holds a capability of');
             ($this->adapter)($this->library->current(), $implementation, $handed);
-            return $this->library->status('ANSWERED');
+            return $this->library->answeredStatus();
         } catch (\Throwable $thrown) {
-            Pending::keep($thrown);
-            return $this->library->status('HOST_EXCEPTION');
+            return $this->library->kept($thrown);
         }
     }
 }

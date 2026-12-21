@@ -1,6 +1,6 @@
 // A value of the model is kept after the run it was made in has ended, as a cache of the last
 // user would keep one. The run's arena has been reset by then, and the value would point into it.
-use model::com::example::cart::domain::UserId;
+use model::com::example::cart::domain::data::declared::UserId;
 use model::{Construction, Library};
 
 fn main() {

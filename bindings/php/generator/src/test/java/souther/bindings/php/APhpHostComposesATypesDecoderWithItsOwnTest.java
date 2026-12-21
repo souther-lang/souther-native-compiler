@@ -1,19 +1,7 @@
 package souther.bindings.php;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
-import souther.nativecode.Generated;
-
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import souther.nativecode.Php;
-
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.List;
-import souther.nativecode.Repository;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -55,15 +43,9 @@ class APhpHostComposesATypesDecoderWithItsOwnTest {
             require $argv[1] . '/vendor/autoload.php';
             require $argv[2] . '/autoload.php';
 
-            use Acme\\Shop\\Binding;
-            use Acme\\Shop\\Ordering\\Corporation;
-            use Acme\\Shop\\Ordering\\Free;
-            use Acme\\Shop\\Ordering\\Individual;
-            use Acme\\Shop\\Ordering\\Lines;
-            use Acme\\Shop\\Ordering\\OrdererCodec;
-            use Acme\\Shop\\Ordering\\Perks;
-            use Acme\\Shop\\Ordering\\Quantity;
-            use Acme\\Shop\\Ordering\\Voucher;
+            use Acme\\Decoding\\Binding;
+            use Acme\\Decoding\\Ordering\\Data\\Declared;
+            use Acme\\Decoding\\Ordering\\Individual;
             use Raoh\\Issue;
             use Raoh\\Result;
 
@@ -82,12 +64,12 @@ class APhpHostComposesATypesDecoderWithItsOwnTest {
             }
 
             // A decoder holds no run: made once, it reads in whichever run it is used in.
-            $quantity = Quantity::decoder();
+            $quantity = Declared\\Quantity::decoder();
 
             echo Binding::load($argv[3])->run(function () use ($quantity): string {
                 // The model's decoder reads the orderer: which case it is by `type`, its fields, and
                 // what Email states.
-                $checkout = from_json(field('orderer', OrdererCodec::decoder()));
+                $checkout = from_json(field('orderer', Declared\\Orderer::decoder()));
                 $out = [];
                 $out[] = 'individual: ' . said($checkout->decode(
                     '{"orderer":{"type":"Individual","email":"a@b","name":"Taro"}}'));
@@ -106,36 +88,36 @@ class APhpHostComposesATypesDecoderWithItsOwnTest {
                 // issue is at its own path.
                 $both = combine(
                     field('who', string_()->minLength(2)),
-                    field('individual', Individual::decoder()),
+                    field('individual', Declared\\Individual::decoder()),
                 )->map(fn (string $who, Individual $individual): Individual => $individual);
                 $out[] = 'both: ' . said($both->decode(['who' => 'x', 'individual' => ['email' => 'ab', 'name' => 'T']]));
 
                 // A newtype reads its value, and a list its elements, each at its index.
-                $out[] = 'quantity: ' . said(field('n', Quantity::decoder())->decode(['n' => 0]));
-                $out[] = 'a float: ' . said(Quantity::decoder()->decode(2.0));
-                $out[] = 'lines: ' . said(Lines::decoder()->decode(
+                $out[] = 'quantity: ' . said(field('n', Declared\\Quantity::decoder())->decode(['n' => 0]));
+                $out[] = 'a float: ' . said(Declared\\Quantity::decoder()->decode(2.0));
+                $out[] = 'lines: ' . said(Declared\\Lines::decoder()->decode(
                     ['lines' => [['sku' => 'a', 'quantity' => 1], ['sku' => 'b', 'quantity' => 0]]]));
-                $out[] = 'no lines: ' . said(Lines::decoder()->decode(['lines' => []]));
-                $out[] = 'not json: ' . said(Quantity::decoder()->decode(NAN));
+                $out[] = 'no lines: ' . said(Declared\\Lines::decoder()->decode(['lines' => []]));
+                $out[] = 'not json: ' . said(Declared\\Quantity::decoder()->decode(NAN));
                 $out[] = 'made before the run: ' . said($quantity->decode(3));
 
                 // An empty object is an empty PHP array, as an empty list is: which of the two it
                 // is, is what the position holds, and that is the library's to say.
-                $out[] = 'a unit from json: ' . said(from_json(Free::decoder())->decode('{}'));
-                $out[] = 'a unit in a product: ' . said(from_json(Voucher::decoder())
+                $out[] = 'a unit from json: ' . said(from_json(Declared\\Free::decoder())->decode('{}'));
+                $out[] = 'a unit in a product: ' . said(from_json(Declared\\Voucher::decoder())
                     ->decode('{"note":"x","perk":{}}'));
-                $out[] = 'a list of units: ' . said(from_json(Perks::decoder())
+                $out[] = 'a list of units: ' . said(from_json(Declared\\Perks::decoder())
                     ->decode('{"perks":[{},{}]}'));
-                $out[] = 'no units: ' . said(from_json(Perks::decoder())->decode('{"perks":[]}'));
-                $out[] = 'a unit as an array: ' . said(Free::decoder()->decode([]));
-                $out[] = 'keys where a list is taken: ' . said(Lines::decoder()->decode(
+                $out[] = 'no units: ' . said(from_json(Declared\\Perks::decoder())->decode('{"perks":[]}'));
+                $out[] = 'a unit as an array: ' . said(Declared\\Free::decoder()->decode([]));
+                $out[] = 'keys where a list is taken: ' . said(Declared\\Lines::decoder()->decode(
                     ['lines' => ['first' => ['sku' => 'a', 'quantity' => 1]]]));
-                // A PHP list is the map keyed by its indices, and a unit reads that map as it reads
-                // the same object written as text.
-                $out[] = 'a map keyed by its indices where a unit is taken: ' . said(
-                    Voucher::decoder()->decode(['note' => 'x', 'perk' => [1]]));
-                $out[] = 'the same map as text: ' . said(Free::decode('{"0":1}'));
-                $out[] = 'case alone: ' . said(Corporation::decoder()->decode(
+                // A non-empty PHP list is an array as raoh-php reads it, and no object, so a unit
+                // refuses it, where the object written as text with the same keys is one.
+                $out[] = 'a list where a unit is taken: ' . said(
+                    Declared\\Voucher::decoder()->decode(['note' => 'x', 'perk' => [1]]));
+                $out[] = 'the same map as text: ' . said(Declared\\Free::decode('{"0":1}'));
+                $out[] = 'case alone: ' . said(Declared\\Corporation::decoder()->decode(
                     ['email' => 'x@y', 'companyName' => 'Acme']));
                 return implode("\\n", $out);
             }), "\\n";
@@ -161,24 +143,16 @@ class APhpHostComposesATypesDecoderWithItsOwnTest {
             no units: ok Perks
             a unit as an array: ok Free
             keys where a list is taken: [/lines type_mismatch]
-            a map keyed by its indices where a unit is taken: ok Voucher
+            a list where a unit is taken: [/perk type_mismatch]
             the same map as text: ok Free
             case alone: ok Corporation
             """;
 
-    private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
+    private static final HostSuite.Scenario SCENARIO =
+            PhpHost.HOSTS.scenario(HOST, "Acme\\Decoding", ORDERING);
 
     @Test
-    void aTypesDecoderComposesWithRaohsAndReportsAtItsPath(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), ORDERING);
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Shop");
-        Path host = into.resolve("host.php");
-        Files.writeString(host, HOST, StandardCharsets.UTF_8);
-
-        assertThat(Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString()))).isEqualTo(ANSWERED);
+    void aTypesDecoderComposesWithRaohsAndReportsAtItsPath() throws Exception {
+        assertThat(HostSuite.ran(SCENARIO)).isEqualTo(ANSWERED);
     }
 }

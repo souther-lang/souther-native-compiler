@@ -33,7 +33,7 @@ class EveryPhpAScriptKeepsTheOutputOfSaysWhatWentWrongTest {
             for (Path script : scripts.sorted().toList()) {
                 Matcher php = KEPT.matcher(Files.readString(script));
                 while (php.find()) {
-                    String said = script.getFileName() + ": " + php.group().strip();
+                    String said = Repository.nameOf(script) + ": " + php.group().strip();
                     kept.add(said);
                     if (!php.group(1).contains("-d display_errors=stderr")) {
                         silent.add(said);

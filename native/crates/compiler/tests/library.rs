@@ -29,7 +29,7 @@ const ENSURES: &str = include_str!("ensures.transport.json");
 fn linking(builds: Vec<std::path::PathBuf>) -> Linking {
     Linking {
         builds,
-        runtime: support::runtime().to_path_buf(),
+        runtime: Some(support::runtime().to_path_buf()),
     }
 }
 
@@ -119,16 +119,17 @@ fn the_header_the_manifest_and_the_library_name_one_set_of_functions() {
         let manifest: Value =
             serde_json::from_str(&fs::read_to_string(&built.manifest).unwrap()).unwrap();
         // And what the manifest does not describe, which the ABI generation says: the generation
-        // query, outside every generation, and the runtime's own functions, a binding's runtime
-        // calls and no generated code does.
+        // query, outside every generation, the surface query, of the manifest itself, and the
+        // runtime's own functions, a binding's runtime calls and no generated code does.
         let mut described = described_in(&manifest);
         described.insert(souther_native_abi::GENERATION_QUERY.to_string());
+        described.insert(souther_native_abi::SURFACE_QUERY.to_string());
         described.extend(
             souther_native_abi::HOST_RUNTIME
                 .iter()
                 .map(|it| it.name.to_string()),
         );
-        let exported = defined_in(&built.library, true);
+        let exported = defined_in(built.library.as_ref().unwrap(), true);
 
         assert!(!header.is_empty());
         assert_eq!(header, described, "the header and the manifest");
@@ -171,6 +172,12 @@ int main(void) {
     status = souther@_m_calculation_b_add(NULL, INT64_MAX, 1, &answer);
     printf("%d %" PRId64 "\n", status == SOUTHER_REQUIRED_FORM_HAS_NO_PLACE, answer);
     souther_scope_close(scope);
+    uint8_t surface[32];
+    souther_surface_fingerprint(surface);
+    for (int at = 0; at < 32; at++) {
+        printf("%02x", surface[at]);
+    }
+    printf("\n");
     return 0;
 }
 "#;
@@ -233,11 +240,35 @@ int main() {
 }
 "#;
 
-fn ran(document: &str, program: &str) -> String {
+/// What a host printed, and what the build wrote that its surface is the digest of.
+struct Ran {
+    said: String,
+    /// The digest of the manifest and declarations written beside the library, worked out here
+    /// from the files as `SURFACE_CONTRACT` states it.
+    surface: String,
+    /// The five files the build wrote, in the order `Library` names them.
+    files: Vec<Vec<u8>>,
+}
+
+/// The files a build wrote, in the order `Library` names them.
+fn files_of(built: &souther_native_driver::Library) -> Vec<Vec<u8>> {
+    [
+        &built.object,
+        &built.header,
+        &built.declarations,
+        &built.manifest,
+    ]
+    .into_iter()
+    .chain(&built.library)
+    .map(|file| fs::read(file).unwrap())
+    .collect()
+}
+
+fn ran(document: &str, program: &str) -> Ran {
     ran_as(document, program, &["cc"], "host.c")
 }
 
-fn ran_as(document: &str, program: &str, compiler: &[&str], named: &str) -> String {
+fn ran_as(document: &str, program: &str, compiler: &[&str], named: &str) -> Ran {
     let into = tempdir().unwrap();
     let built = library_for(document, &linking(vec![]), into.path()).unwrap();
     let source = into.path().join(named);
@@ -250,7 +281,7 @@ fn ran_as(document: &str, program: &str, compiler: &[&str], named: &str) -> Stri
         .arg(&source)
         .arg("-I")
         .arg(into.path())
-        .arg(&built.library)
+        .arg(built.library.as_ref().unwrap())
         .arg(format!("-Wl,-rpath,{}", into.path().display()))
         .output()
         .unwrap();
@@ -265,20 +296,65 @@ fn ran_as(document: &str, program: &str, compiler: &[&str], named: &str) -> Stri
         "{}",
         String::from_utf8_lossy(&run.stderr)
     );
-    String::from_utf8(run.stdout).unwrap()
+    let manifest = fs::read(&built.manifest).unwrap();
+    let declarations = fs::read(&built.declarations).unwrap();
+    Ran {
+        said: String::from_utf8(run.stdout).unwrap(),
+        surface: digest(&manifest, &declarations),
+        files: files_of(&built),
+    }
+}
+
+/// SHA-256 of a manifest and its declarations as `SURFACE_CONTRACT` states, in lowercase hex.
+fn digest(manifest: &[u8], declarations: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"souther-host-surface-v1\0");
+    for file in [manifest, declarations] {
+        hasher.update((file.len() as u64).to_be_bytes());
+        hasher.update(file);
+    }
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 #[test]
 fn a_host_calls_a_behavior_through_the_header_and_the_library() {
     assert!(!CALLING.contains("__asm__"));
-    assert_eq!(ran(ADDING, CALLING), "0 5\n1 -1\n");
+    let ran = ran(ADDING, CALLING);
+    // The last line is the surface the library says: the digest of the files written beside it.
+    assert_eq!(ran.said, format!("0 5\n1 -1\n{}\n", ran.surface));
+    // And a build is the same five files wherever and whenever it is written: the surface is a
+    // digest of bytes, so a program built again, anywhere, must write the same bytes, or a binding
+    // generated from one build refuses the library of the next.
+    let elsewhere = tempdir().unwrap();
+    let again = library_for(ADDING, &linking(vec![]), elsewhere.path()).unwrap();
+    assert!(
+        files_of(&again) == ran.files,
+        "a build depends on where it is written"
+    );
+    // A build handed no runtime writes the same files but the library, so a binding generated from
+    // it loads the library a later build links.
+    let unlinked = Linking {
+        builds: vec![],
+        runtime: None,
+    };
+    let surface = library_for(ADDING, &unlinked, elsewhere.path()).unwrap();
+    assert!(surface.library.is_none());
+    assert!(
+        files_of(&surface) == ran.files[..4],
+        "a build that links nothing writes otherwise"
+    );
 }
 
 #[test]
 fn a_host_builds_reads_and_writes_a_value_through_the_header_and_the_library() {
     assert!(!VALUING.contains("__asm__"));
     assert_eq!(
-        ran(VALUES, VALUING),
+        ran(VALUES, VALUING).said,
         "0 7\n{\"n\":7}\n0 1 9\n0 1 1 required\n0 42\n"
     );
 }
@@ -322,6 +398,13 @@ static souther_status nesting(void *by, int64_t a, int64_t *out) {
     souther_status status =
         souther@_m_m_b_twice((const souther_capability *const *) by, a, &inner);
     printf("inner %u %lld\n", status, (long long) inner);
+    *out = a;
+    return SOUTHER_ANSWERED;
+}
+
+/* Tries to close the scope the run calling it is in, which is refused while the call is in flight. */
+static souther_status closing(void *by, int64_t a, int64_t *out) {
+    printf("closed in flight %u\n", (unsigned) souther_scope_close(*(const int64_t *) by));
     *out = a;
     return SOUTHER_ANSWERED;
 }
@@ -392,7 +475,11 @@ int main(void) {
 
     implement(&by_nesting, nesting, (void *) by_twenty.requirements);
     twice("outer", &by_nesting);
-    souther_scope_close(scope);
+
+    implemented by_closing;
+    implement(&by_closing, closing, &scope);
+    twice("kept", &by_closing);
+    printf("closed after %u\n", (unsigned) souther_scope_close(scope));
     return 0;
 }
 "#;
@@ -401,7 +488,7 @@ int main(void) {
 fn a_host_implements_a_behavior_with_no_body_through_a_capability() {
     assert!(!IMPLEMENTING.contains("__asm__"));
     assert_eq!(
-        ran(ENSURES, IMPLEMENTING),
+        ran(ENSURES, IMPLEMENTING).said,
         "nothing 1 -1\n\
          none 1 -1\n\
          added 0 42\n\
@@ -414,7 +501,10 @@ fn a_host_implements_a_behavior_with_no_body_through_a_capability() {
          aborted 1\n\
          claimed 1\n\
          inner 0 42\n\
-         outer 0 2\n"
+         outer 0 2\n\
+         closed in flight 0\n\
+         kept 0 2\n\
+         closed after 1\n"
     );
 }
 
@@ -423,11 +513,11 @@ fn a_cpp_program_calls_a_behavior_through_the_same_header() {
     // As the compiler's own standard has it, which may be one with no static assertions, and as
     // one that asks the header's measure of the room a host lays out.
     assert_eq!(
-        ran_as(ADDING, CALLING_FROM_CPP, &["c++"], "host.cpp"),
+        ran_as(ADDING, CALLING_FROM_CPP, &["c++"], "host.cpp").said,
         "0 5\n"
     );
     assert_eq!(
-        ran_as(ADDING, CALLING_FROM_CPP, &["c++", "-std=c++17"], "host.cpp"),
+        ran_as(ADDING, CALLING_FROM_CPP, &["c++", "-std=c++17"], "host.cpp").said,
         "0 5\n"
     );
 }
@@ -540,7 +630,7 @@ fn carrying() -> String {
      "form":{{"is":"discriminated","tag":"type","contents":"value"}}}}],
   "behaviors":[],
   "modules":[{{"name":"m","publishes":["m.A","m.Q"],"helpers":[],"values":[],"entries":[],
-              "definitions":[],"examples":[],"unreproducible":[]}}]}}"#
+              "definitions":[],"examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#
     )
 }
 
@@ -592,7 +682,7 @@ int main(void) {
 #[test]
 fn a_case_no_declaration_names_is_read_and_written_as_the_language_writes_it() {
     assert_eq!(
-        ran(&carrying(), READING_CASES),
+        ran(&carrying(), READING_CASES).said,
         concat!(
             "0 case 0 holds 4 {\"type\":\"Int\",\"value\":4}\n",
             "0 case 1 {\"type\":\"DivisionByZero\"}\n",
@@ -624,7 +714,7 @@ fn a_published_value_holding_what_has_no_value_is_described_and_read_by_nothing(
                 r#""entries":[{{"value":{{"module":"m","name":"v"}},"#,
                 r#""body":{{"core":"call","reaches":{{"is":"value","module":"m","name":"v"}},"#,
                 r#""arguments":[],"type":{listed},"aborts":[]}}}}],"#,
-                r#""definitions":[],"examples":[],"unreproducible":[]}}]}}"#
+                r#""definitions":[],"examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#
             ),
             version = TRANSPORT_VERSION,
             listed = listed,

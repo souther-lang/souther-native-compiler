@@ -1,13 +1,13 @@
 package souther.nativecode.transport;
 
+import souther.compiler.program.CheckedProgram;
+import souther.nativecode.Fixture;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,19 +41,21 @@ class AWalkGrowingAListCrossesAsTheOperationsItIsTest {
             }
             """;
 
+    private static final Fixture<CheckedProgram> MODULE_BUILT = Checked.fixture(MODULE);
+
     /** The document the driver's test of a growing walk is held to. */
     private static final Path FIXTURE =
             Repository.file("native", "crates", "compiler", "tests", "growing.transport.json");
 
     @Test
-    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws IOException {
+    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws Exception {
         assertThat(Files.readString(FIXTURE, StandardCharsets.UTF_8).strip())
-                .isEqualTo(ProgramWriter.written(Checked.of(List.of(MODULE))));
+                .isEqualTo(ProgramWriter.written(MODULE_BUILT.get()));
     }
 
     @Test
-    void theWalkAndItsGrowthCrossAsTheMembersTheyAre() {
-        String written = ProgramWriter.written(Checked.of(List.of(MODULE)));
+    void theWalkAndItsGrowthCrossAsTheMembersTheyAre() throws Exception {
+        String written = ProgramWriter.written(MODULE_BUILT.get());
 
         assertThat(written)
                 .contains("{\"is\":\"emitted\",\"operation\":\"BUILD_LIST\"}")
@@ -68,8 +70,8 @@ class AWalkGrowingAListCrossesAsTheOperationsItIsTest {
      * wider.
      */
     @Test
-    void theEmptyListAWalkIsSeededWithCrossesAtTheTypeTheWalkSettles() {
-        String written = ProgramWriter.written(Checked.of(List.of(MODULE)));
+    void theEmptyListAWalkIsSeededWithCrossesAtTheTypeTheWalkSettles() throws Exception {
+        String written = ProgramWriter.written(MODULE_BUILT.get());
 
         assertThat(written).doesNotContain("{\"list\":{\"nothing\":{}}}");
     }

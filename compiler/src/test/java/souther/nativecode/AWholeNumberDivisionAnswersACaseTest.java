@@ -78,6 +78,8 @@ class AWholeNumberDivisionAnswersACaseTest {
             }
             """;
 
+    private static final Fixture<Running> SOURCE_BUILT = Running.fixture(SOURCE);
+
     /** Truncated toward zero, so the quotient takes the sign the two operands' signs give it. */
     @Test
     void aQuotientIsTruncatedTowardZero() throws Exception {
@@ -172,14 +174,7 @@ class AWholeNumberDivisionAnswersACaseTest {
         return new RunOutcome.Answered(new ObservedValue.Bool(truth));
     }
 
-    /**
-     * The cart's discount: ten per cent of a subtotal of 5000 or more, truncated to a whole amount,
-     * and nothing below it. The charge is built of the model's own newtypes, and the rows read what
-     * it was built with; they hold natively.
-     */
-    @Test
-    void theCartsDiscountRowsHold() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds("""
+    private static final Fixture<Running> CART_BUILT = Running.fixture("""
                 module cart exposing ( discounted, charged )
 
                 data Money = Int
@@ -215,6 +210,15 @@ class AWholeNumberDivisionAnswersACaseTest {
                     | "at the threshold" : (5000) -> 4500
                     | "above it" : (6000) -> 5400
                 """);
+
+    /**
+     * The cart's discount: ten per cent of a subtotal of 5000 or more, truncated to a whole amount,
+     * and nothing below it. The charge is built of the model's own newtypes, and the rows read what
+     * it was built with; they hold natively.
+     */
+    @Test
+    void theCartsDiscountRowsHold() throws Exception {
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(CART_BUILT);
     }
 
     private static void assertAnswers(String behavior, long dividend, long divisor, long answered)
@@ -225,8 +229,8 @@ class AWholeNumberDivisionAnswersACaseTest {
     }
 
     private static RunOutcome outcome(String behavior, long... handed) throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE));
-        Running running = Running.of(program);
+        Running running = SOURCE_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior reached = module.behaviors().stream()
                 .filter(it -> it.name().name().equals(behavior))

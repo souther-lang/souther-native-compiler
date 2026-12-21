@@ -39,6 +39,7 @@ static souther_status call_fake_run(void *fn, void *requirements, int64_t x, int
 import "C"
 
 import (
+	"strings"
 	"unsafe"
 
 	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
@@ -55,18 +56,22 @@ type (
 // Spec is what this binding needs of a library. What a host lays out room for is as big as the
 // declarations say, which the C compiler is asked and this is not told.
 var Spec = souther.Spec{
+	Surface: strings.Repeat("ab", 32),
 	Layout: souther.Layout{
 		Pointer:        uintptr(C.sizeof_souther_capability_ref),
 		Capability:     uintptr(C.sizeof_souther_capability),
 		Hosted:         uintptr(C.sizeof_souther_hosted),
 		HostedFunction: uintptr(C.sizeof_souther_hosted_function),
 	},
-	Outcomes: map[string]int32{"ISSUES": 1, "MALFORMED": 2, "VALUE": 0},
+	Outcomes: map[string]int32{"ISSUES": 1, "MALFORMED": 2, "UNREADABLE": 3, "VALUE": 0},
 	Statuses: map[string]souther.Status{
 		"ANSWERED":                     0,
 		"INJECTION_UNBOUND":            0x7ffffffd,
 		"INJECTION_PROTOCOL_VIOLATION": 0x7ffffffe,
 		"HOST_EXCEPTION":               0x7fffffff,
+		"RUN_NO_ROOM":                  0x7ffffffb,
+		"HOST_ADMISSION_DUPLICATE_KEY": 0x7ffffffa,
+		"REQUIRED_FORM_HAS_NO_PLACE":   5,
 	},
 	Symbols: []string{"fake_bind", "fake_call", "fake_double", "fake_implement", "fake_run"},
 }

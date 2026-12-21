@@ -321,9 +321,11 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
                 | "to the nanosecond" : ([Instant("2026-07-25T00:00:00.000000002Z"), Instant("2026-07-25T00:00:00.000000001Z"), Instant("2026-07-25T00:00:00Z")]) -> [Instant("2026-07-25T00:00:00Z"), Instant("2026-07-25T00:00:00.000000001Z"), Instant("2026-07-25T00:00:00.000000002Z")]
             """;
 
+    private static final Fixture<Running> TEMPORALS_BUILT = Running.fixture(TEMPORALS);
+
     @Test
     void everyTemporalRowHolds() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(TEMPORALS);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(TEMPORALS_BUILT);
     }
 
     /**
@@ -333,6 +335,7 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
      * never reaches a value for this to lose the digits of.
      */
     @Test
+    @BuildsInTheTest("a program the checker refuses")
     void aFractionOfASecondOnATimeIsRefusedBeforeItIsAValue() {
         assertThatThrownBy(() -> Checked.of(List.of("""
                 module spelling
@@ -351,7 +354,7 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
      */
     @Test
     void aShiftOffTheEndOfATemporalEndsTheRun() throws Exception {
-        Asked temporals = new Asked(TEMPORALS);
+        Asked temporals = new Asked(TEMPORALS_BUILT.get());
         RunOutcome noPlace = new RunOutcome.Aborted(AbortKind.REQUIRED_FORM_HAS_NO_PLACE);
         ObservedValue lastDate = date("+999999999-12-31");
         ObservedValue firstDate = date("-999999999-01-01");
@@ -382,7 +385,7 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
      */
     @Test
     void aTemporalHandedOverIsTheValueItsTextNames() throws Exception {
-        Asked temporals = new Asked(TEMPORALS);
+        Asked temporals = new Asked(TEMPORALS_BUILT.get());
         assertThat(temporals.outcome("dateThrough", date("2026-07-25")))
                 .isEqualTo(answered(date("2026-07-25")));
         assertThat(temporals.outcome("timeThrough", time("09:30:00")))
@@ -397,15 +400,19 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
                 instant("2026-07-25T00:30:00Z"))).isEqualTo(answered(new ObservedValue.Bool(true)));
     }
 
+    // The whole of the calendar, against java.time: each behavior asked what java.time is asked,
+    // over the ends of every range, the days either side of a leap day, and a seeded run of numbers
+    // in between. A calendar is where a carrier that is right on the days a test thinks of parts
+    // from the one that is right on the rest. One test for each kind of value, so that each costs
+    // what its own kind does.
+
     /**
-     * The whole of the calendar, against {@code java.time}: each behavior asked what {@code java.time}
-     * is asked, over the ends of every range, the days either side of a leap day, and a seeded run
-     * of numbers in between. A calendar is where a carrier that is right on the days a test thinks of
-     * parts from the one that is right on the rest.
+     * A date: its parts, a shift by days, months and years, the days between two and their order,
+     * over the ends of the range, the days either side of a leap day, and a seeded run in between.
      */
     @Test
-    void theCalendarIsWhatJavaTimeAnswersOverAThousandChosenAndRandomCases() throws Exception {
-        Asked temporals = new Asked(TEMPORALS);
+    void theDatesAreWhatJavaTimeAnswers() throws Exception {
+        Asked temporals = new Asked(TEMPORALS_BUILT.get());
         Random random = new Random(89);
         List<LocalDate> dates = new ArrayList<>(List.of(
                 LocalDate.MIN, LocalDate.MIN.plusDays(1), LocalDate.MAX, LocalDate.MAX.minusDays(1),
@@ -423,7 +430,6 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
                 -1_000_000, 999_999_999, -999_999_999, 1_999_999_998L, Integer.MAX_VALUE,
                 Long.MAX_VALUE, Long.MIN_VALUE, 365_241_780_471L, -365_243_219_162L};
 
-        int cases = 0;
         for (LocalDate date : dates) {
             ObservedValue given = date(date.toString());
             assertThat(temporals.outcome("yearOf", given)).as(date.toString())
@@ -436,9 +442,9 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
                     .isEqualTo(answered(given));
             for (int at = 0; at < 4; at++) {
                 long count = counts[random.nextInt(counts.length)];
-                cases += shifted(temporals, "addedDays", count, given, () -> date.plusDays(count));
-                cases += shifted(temporals, "addedMonths", count, given, () -> date.plusMonths(count));
-                cases += shifted(temporals, "addedYears", count, given, () -> date.plusYears(count));
+                shifted(temporals, "addedDays", count, given, () -> date.plusDays(count));
+                shifted(temporals, "addedMonths", count, given, () -> date.plusMonths(count));
+                shifted(temporals, "addedYears", count, given, () -> date.plusYears(count));
             }
             LocalDate other = dates.get(random.nextInt(dates.size()));
             ObservedValue against = date(other.toString());
@@ -448,9 +454,17 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
                     .isEqualTo(answered(new ObservedValue.Bool(date.isBefore(other))));
             assertThat(temporals.outcome("sameDate", given, against)).as(date + " == " + other)
                     .isEqualTo(answered(new ObservedValue.Bool(date.equals(other))));
-            cases += 5;
         }
+    }
 
+    /**
+     * A date-time: what it is made of, a shift by minutes, hours and days, the minutes between two
+     * and their order, over the ends of the range and a seeded run in between.
+     */
+    @Test
+    void theDateTimesAreWhatJavaTimeAnswers() throws Exception {
+        Asked temporals = new Asked(TEMPORALS_BUILT.get());
+        Random random = new Random(90);
         List<LocalDateTime> moments = new ArrayList<>(List.of(
                 LocalDateTime.MIN.withNano(0), LocalDateTime.MAX.withNano(0),
                 LocalDateTime.of(1970, 1, 1, 0, 0), LocalDateTime.of(1969, 12, 31, 23, 59, 59),
@@ -478,9 +492,9 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
                     .isEqualTo(answered(given));
             for (int at = 0; at < 3; at++) {
                 long count = smalls[random.nextInt(smalls.length)];
-                cases += shifted(temporals, "addedMinutes", count, given, () -> moment.plusMinutes(count));
-                cases += shifted(temporals, "addedHours", count, given, () -> moment.plusHours(count));
-                cases += shifted(temporals, "addedDaysTo", count, given, () -> moment.plusDays(count));
+                shifted(temporals, "addedMinutes", count, given, () -> moment.plusMinutes(count));
+                shifted(temporals, "addedHours", count, given, () -> moment.plusHours(count));
+                shifted(temporals, "addedDaysTo", count, given, () -> moment.plusDays(count));
             }
             LocalDateTime other = moments.get(random.nextInt(moments.size()));
             ObservedValue against = dateTime(other.toString());
@@ -490,9 +504,14 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
                     .isEqualTo(answered(new ObservedValue.Bool(moment.isBefore(other))));
             assertThat(temporals.outcome("sameDateTime", given, against)).as(moment + " == " + other)
                     .isEqualTo(answered(new ObservedValue.Bool(moment.equals(other))));
-            cases += 8;
         }
+    }
 
+    /** A time of day: its parts and the order of two, over a seeded run of seconds of the day. */
+    @Test
+    void theClocksAreWhatJavaTimeAnswers() throws Exception {
+        Asked temporals = new Asked(TEMPORALS_BUILT.get());
+        Random random = new Random(91);
         for (int i = 0; i < 120; i++) {
             LocalTime clock = LocalTime.ofSecondOfDay(random.nextInt(86_400));
             LocalTime other = LocalTime.ofSecondOfDay(random.nextInt(86_400));
@@ -510,9 +529,17 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
             assertThat(temporals.outcome("sameTime", time(clock.toString()), time(other.toString())))
                     .as(clock + " == " + other)
                     .isEqualTo(answered(new ObservedValue.Bool(clock.equals(other))));
-            cases += 6;
         }
+    }
 
+    /**
+     * A date and a time made of three numbers, or refused where {@code java.time} makes none, over
+     * a seeded run of the numbers either side of where a part stops being one.
+     */
+    @Test
+    void aDateOrATimeIsMadeOfItsPartsWhereJavaTimeMakesOne() throws Exception {
+        Asked temporals = new Asked(TEMPORALS_BUILT.get());
+        Random random = new Random(92);
         long[] partsOf = {-1, 0, 1, 2, 12, 13, 24, 28, 29, 30, 31, 32, 59, 60, 61, 1999, 2000, 2023, 2024,
                 999_999_999, 1_000_000_000, -999_999_999, -1_000_000_000, 2_147_483_648L,
                 Long.MAX_VALUE, Long.MIN_VALUE};
@@ -542,9 +569,17 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
             }
             assertThat(temporals.outcome("timeFromParts", integer(hour), integer(minute), integer(second)))
                     .as(hour + ":" + minute + ":" + second).isEqualTo(answered(integer(expected)));
-            cases += 2;
         }
+    }
 
+    /**
+     * An instant and the order of two, over the ends of the range, the nanoseconds either side of
+     * the epoch, and a seeded run in between.
+     */
+    @Test
+    void theInstantsAreWhatJavaTimeAnswers() throws Exception {
+        Asked temporals = new Asked(TEMPORALS_BUILT.get());
+        Random random = new Random(93);
         List<Instant> instants = new ArrayList<>(List.of(
                 Instant.MIN, Instant.MAX, Instant.EPOCH, Instant.EPOCH.minusNanos(1),
                 Instant.parse("2026-07-25T00:00:00.5Z"), Instant.parse("2026-07-25T00:00:00.000001Z"),
@@ -569,9 +604,7 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
             assertThat(temporals.outcome("sameInstant", instant(moment.toString()), instant(other.toString())))
                     .as(moment + " == " + other)
                     .isEqualTo(answered(new ObservedValue.Bool(moment.equals(other))));
-            cases += 4;
         }
-        assertThat(cases).isGreaterThan(1000);
     }
 
     /**
@@ -580,7 +613,7 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
      * own past what a date holds and by an arithmetic one past what a count of days holds, and the
      * language says one abort for both.
      */
-    private static int shifted(Asked temporals, String behavior, long count, ObservedValue given,
+    private static void shifted(Asked temporals, String behavior, long count, ObservedValue given,
                                Supplier<Object> expected) throws Exception {
         RunOutcome wanted;
         try {
@@ -595,7 +628,6 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
         assertThat(temporals.outcome(behavior, integer(count), given))
                 .as(behavior + " " + count + " " + given)
                 .isEqualTo(wanted);
-        return 1;
     }
 
     /**
@@ -628,15 +660,15 @@ class ATemporalAnswersWhatTheJvmAnswersTest {
         return new RunOutcome.Answered(value);
     }
 
-    /** A program checked once and asked as many questions as a test has. */
+    /** A program the class declared, asked as many questions as a test has. */
     private static final class Asked {
 
         private final CheckedProgram program;
         private final Running running;
 
-        Asked(String source) {
-            this.program = Checked.of(List.of(source));
-            this.running = Running.of(program);
+        Asked(Running running) {
+            this.program = running.program();
+            this.running = running;
         }
 
         RunOutcome outcome(String behavior, ObservedValue... handed) throws Exception {

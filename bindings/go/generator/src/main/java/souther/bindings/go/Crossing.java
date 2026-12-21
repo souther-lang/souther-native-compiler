@@ -5,6 +5,7 @@ import souther.bindings.Manifest;
 import souther.bindings.Manifest.Function;
 import souther.bindings.Manifest.Shape;
 import souther.bindings.Manifest.Word;
+import souther.bindings.Structure;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -35,6 +36,14 @@ sealed interface Crossing {
     /** The zero value of {@link #type}, which a function answers alongside a failure. */
     String zero(Body.Imports imports);
 
+    /**
+     * Whether {@link #type} is Go's own {@code string}, as a type's identity goes, and not only
+     * spelt so: what a method answering it implements depends on that.
+     */
+    default boolean isGoString() {
+        return false;
+    }
+
     /** The words it is handed over as, in order. */
     default List<Word> words() {
         return shape().words();
@@ -50,8 +59,12 @@ sealed interface Crossing {
     /** The Go expression of a value made of {@code words}, locals the library wrote. */
     String of(Body body, List<String> words);
 
-    /** What a type named after this one calls it. */
-    String label();
+    /**
+     * Writes each type the generator names for this that is not written yet. Asked of what
+     * something the binding writes holds, before it is written.
+     */
+    default void write() {
+    }
 
     /** The type of the local a word is held in. */
     static String local(Word word, Body.Imports imports) {
@@ -110,8 +123,13 @@ sealed interface Crossing {
                 case TIME -> imports.souther() + ".Time";
                 case DATETIME -> imports.souther() + ".DateTime";
                 case INSTANT -> imports.souther() + ".Instant";
-                case HANDLE -> imports.module(declared.importPath()) + declared.name();
+                case HANDLE -> imports.named(declared.importPath(), declared.name());
             };
+        }
+
+        @Override
+        public boolean isGoString() {
+            return kind == Kind.STRING;
         }
 
         @Override
@@ -166,7 +184,7 @@ sealed interface Crossing {
                 }
                 case HANDLE -> {
                     String at = body.temp("at");
-                    body.line(at + ", " + body.err() + " := " + value + ".Ref__.In(" + body.run + ")").checked()
+                    body.line(at + ", " + body.err() + " := " + Objects.requireNonNull(declared).ref(body.imports, value) + ".In(" + body.run + ")").checked()
                             .line(word + " = " + at);
                 }
             }
@@ -181,25 +199,11 @@ sealed interface Crossing {
                 case STRING -> body.imports.souther() + ".Text(" + body.run + ", " + word + ")";
                 case DECIMAL, DATE, TIME, DATETIME, INSTANT -> body.imports.souther() + "." + read()
                         + "(" + body.run + ", " + word + ")";
-                case HANDLE -> type(body.imports) + "{Ref__: " + body.imports.souther() + ".NewRef("
-                        + body.run + ", " + word + ")}";
+                case HANDLE -> Objects.requireNonNull(declared).of(body.imports,
+                        body.imports.souther() + ".NewRef(" + body.run + ", " + word + ")");
             };
         }
 
-        @Override
-        public String label() {
-            return switch (kind) {
-                case INT -> "Int";
-                case BOOL -> "Bool";
-                case STRING -> "String";
-                case DECIMAL -> "Decimal";
-                case DATE -> "Date";
-                case TIME -> "Time";
-                case DATETIME -> "DateTime";
-                case INSTANT -> "Instant";
-                case HANDLE -> declared.name();
-            };
-        }
     }
 
     /** An optional: {@code souther.Option} of what it holds. */
@@ -208,6 +212,11 @@ sealed interface Crossing {
         @Override
         public Shape shape() {
             return new Shape.Option(of.shape());
+        }
+
+        @Override
+        public void write() {
+            of.write();
         }
 
         @Override
@@ -239,10 +248,6 @@ sealed interface Crossing {
             return option;
         }
 
-        @Override
-        public String label() {
-            return "Option" + of.label();
-        }
     }
 
     /** A tuple: {@code souther.Tuple2} and its like, of what its members are. */
@@ -257,6 +262,11 @@ sealed interface Crossing {
                 throw new IllegalArgumentException("a tuple of " + members.size() + " members has"
                         + " no type");
             }
+        }
+
+        @Override
+        public void write() {
+            members.forEach(Crossing::write);
         }
 
         @Override
@@ -298,10 +308,6 @@ sealed interface Crossing {
             return type(body.imports) + "{" + String.join(", ", made) + "}";
         }
 
-        @Override
-        public String label() {
-            return "Tuple" + members.stream().map(Crossing::label).collect(Collectors.joining("And"));
-        }
     }
 
     /**
@@ -318,6 +324,11 @@ sealed interface Crossing {
         @Override
         public Shape shape() {
             return new Shape.ListOf(element.shape());
+        }
+
+        @Override
+        public void write() {
+            element.write();
         }
 
         @Override
@@ -387,10 +398,6 @@ sealed interface Crossing {
             return elements;
         }
 
-        @Override
-        public String label() {
-            return "List" + element.label();
-        }
     }
 
     /**
@@ -404,9 +411,15 @@ sealed interface Crossing {
      * @param members each member, in the order the union names them
      * @param told    how each case the library counts is made, in its order, and what counts it;
      *                null where the library says nothing of which case a value is
+     * @param written the interface, written where something written holds a value of it
      */
-    record OneOf(String importPath, String name, List<Member> members, @Nullable Told told)
-            implements Crossing {
+    record OneOf(String importPath, String name, List<Member> members, @Nullable Told told,
+                 Written written) implements Crossing {
+
+        @Override
+        public void write() {
+            written.now();
+        }
 
         /**
          * One member: the type it is, how Go holds its value, and where it is a primitive, what
@@ -420,6 +433,17 @@ sealed interface Crossing {
          */
         record Member(String variant, Whole whole, @Nullable Function make, @Nullable Function read,
                       boolean itself) {
+
+            /** What the model calls the member: its declared type's name, or the primitive's. */
+            String model() {
+                return whole.declared() == null ? variant : whole.declared().declaration().name();
+            }
+
+            /** The member as a part of a name spelled from a structure: a declared name after its length. */
+            String part() {
+                return whole.declared() == null ? variant
+                        : Structure.counted(whole.declared().declaration().name());
+            }
 
             /** The Go type a value of the union is, where it is this member. */
             String type(Body.Imports imports, String union) {
@@ -456,7 +480,7 @@ sealed interface Crossing {
 
         @Override
         public String type(Body.Imports imports) {
-            return imports.module(importPath) + name;
+            return imports.named(importPath, name);
         }
 
         @Override
@@ -509,10 +533,6 @@ sealed interface Crossing {
             return union;
         }
 
-        @Override
-        public String label() {
-            return name;
-        }
     }
 
     /**
@@ -523,12 +543,19 @@ sealed interface Crossing {
      *
      * @param importPath the package the type is written in
      * @param name       what the type is called there
+     * @param written    the type, written where something written holds a value of it
      */
-    record FunctionValue(String importPath, String name, Shape.FunctionOf shape) implements Crossing {
+    record FunctionValue(String importPath, String name, Shape.FunctionOf shape, Written written)
+            implements Crossing {
+
+        @Override
+        public void write() {
+            written.now();
+        }
 
         @Override
         public String type(Body.Imports imports) {
-            return imports.module(importPath) + name;
+            return imports.named(importPath, name);
         }
 
         @Override
@@ -539,24 +566,20 @@ sealed interface Crossing {
         @Override
         public void give(Body body, String value, List<String> into) {
             String at = body.temp("at");
-            body.line(at + ", " + body.err() + " := " + imports(body) + name + "Word__(" + body.run + ", " + value
+            body.line(at + ", " + body.err() + " := " + imports(body) + "Word_" + name + "(" + body.run + ", " + value
                     + ")").checked().line(into.getFirst() + " = " + at);
         }
 
         @Override
         public String of(Body body, List<String> words) {
-            return type(body.imports) + "{Ref__: " + body.imports.souther() + ".NewRef(" + body.run
-                    + ", " + words.getFirst() + ")}";
+            return imports(body) + "Of_" + name + "(" + body.imports.souther() + ".NewRef(" + body.run
+                    + ", " + words.getFirst() + "))";
         }
 
         private String imports(Body body) {
             return body.imports.module(importPath);
         }
 
-        @Override
-        public String label() {
-            return name;
-        }
     }
 
     /** {@code words}, each declared before a call. */

@@ -33,10 +33,12 @@ class AKernelCallCrossesAsWhatTheLanguageImplementsTest {
             let add (a, b) = Int.add(a, b)
             """;
 
+    private static final Fixture<Running> SOURCE_BUILT = Running.fixture(SOURCE);
+
     @Test
     void aKernelCallAnswersTheSameSumAnOperatorDoes() throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE));
-        Running running = Running.of(program);
+        Running running = SOURCE_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior add = module.behaviors().stream()
                 .filter(it -> it.name().name().equals("add"))
@@ -55,8 +57,8 @@ class AKernelCallCrossesAsWhatTheLanguageImplementsTest {
      */
     @Test
     void aKernelCallPastTheEndAnswersRequiredFormHasNoPlace() throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE));
-        Running running = Running.of(program);
+        Running running = SOURCE_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior add = module.behaviors().stream()
                 .filter(it -> it.name().name().equals("add"))

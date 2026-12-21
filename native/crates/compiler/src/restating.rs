@@ -438,19 +438,12 @@ impl Restating<'_, '_, '_, '_> {
             // Its members listed, the list restated as a list is, and a set built of what that
             // answers under the wider type's hasher and equality.
             (Restatement::Set(member), Ty::Set { set: from }, Ty::Set { set: to }) => {
-                let listed = runtime_call(
-                    self.builder,
-                    self.lowering,
-                    self.module,
-                    SET_TO_LIST,
-                    &[value],
-                );
+                let listed = runtime_call(self.builder, self.module, SET_TO_LIST, &[value]);
                 let listed = self.list(from, to, member, listed)?;
                 let [hasher, equality] =
                     self.lowering.value_ops.both(self.builder, self.module, to);
                 Ok(runtime_call(
                     self.builder,
-                    self.lowering,
                     self.module,
                     SET_FROM_LIST,
                     &[listed, hasher, equality],
@@ -464,13 +457,7 @@ impl Restating<'_, '_, '_, '_> {
                 };
                 let (from_pair, to_pair) = (pair(from), pair(to));
                 let plan = Restatement::Tuple(vec![(**key).clone(), (**held).clone()]);
-                let listed = runtime_call(
-                    self.builder,
-                    self.lowering,
-                    self.module,
-                    MAP_TO_LIST,
-                    &[value],
-                );
+                let listed = runtime_call(self.builder, self.module, MAP_TO_LIST, &[value]);
                 let listed = self.list(&from_pair, &to_pair, &plan, listed)?;
                 let [hasher, equality] =
                     self.lowering
@@ -478,7 +465,6 @@ impl Restating<'_, '_, '_, '_> {
                         .both(self.builder, self.module, &to.key);
                 Ok(runtime_call(
                     self.builder,
-                    self.lowering,
                     self.module,
                     MAP_FROM_LIST,
                     &[listed, hasher, equality],

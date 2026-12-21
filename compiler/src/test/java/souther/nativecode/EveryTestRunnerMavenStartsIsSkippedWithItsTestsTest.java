@@ -15,10 +15,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * A test runner a module starts through exec-maven-plugin in the test phase (Cargo's, Go's) is skipped
- * where surefire is: by {@code -DskipTests}. exec-maven-plugin does not read that property itself, so
- * a runner bound without it ran its tests on every build that asked for none, and
- * scripts/souther-native, which builds the clone that way before every command, ran Cargo's and Go's
- * tests six times over in each CI run after the build had already run them.
+ * where surefire's tests are: it reads {@code souther.skipChecks}, which is {@code skipTests} where
+ * nothing else says and true where a build names its tests. exec-maven-plugin reads neither itself,
+ * so a runner bound without it ran its tests on every build that asked for none, or for others:
+ * scripts/souther-native, which builds the clone with {@code -DskipTests} before every command, and
+ * a run naming one test class, which spent most of its time in the runners.
  */
 class EveryTestRunnerMavenStartsIsSkippedWithItsTestsTest {
 
@@ -32,7 +33,7 @@ class EveryTestRunnerMavenStartsIsSkippedWithItsTestsTest {
 
     private static final Pattern ID = Pattern.compile("<id>([^<]+)</id>");
 
-    private static final String SKIPPED = "<skip>${skipTests}</skip>";
+    private static final String SKIPPED = "<skip>${souther.skipChecks}</skip>";
 
     @Test
     void everyExecutionInTheTestPhaseIsSkippedWithTheTests() {
@@ -54,6 +55,9 @@ class EveryTestRunnerMavenStartsIsSkippedWithItsTestsTest {
         }
         assertThat(executions).as("test-phase executions found").isPositive();
         assertThat(runningAnyway).as("test-phase executions not `%s`", SKIPPED).isEmpty();
+        assertThat(read(Repository.root().resolve("pom.xml")))
+                .as("what -DskipTests reaches")
+                .contains("<souther.skipChecks>${skipTests}</souther.skipChecks>");
     }
 
     /** The root pom and every module's, wherever a module sits. */

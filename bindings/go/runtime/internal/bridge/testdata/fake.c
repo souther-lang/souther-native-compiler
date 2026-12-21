@@ -1,12 +1,19 @@
 /* A stand-in for a Souther library: an arena of its own that is a count, souther_scope_open and
-   souther_scope_close over it, the ABI marker, a behavior that answers, and a behavior a host
+   souther_scope_close over it, the ABI marker, the surface it says, a behavior that answers, and a behavior a host
    implements, which it calls back through the capability it was handed. */
 #include "fake.h"
 #include <stdio.h>
 #include <stdlib.h>
 
+/* The generation it answers to, which the test hands it as the runtime's own unless it asks for
+   another. */
 #ifndef ABI
-#define ABI 13
+#error "built with -DABI=<generation>"
+#endif
+
+/* What each byte of the surface it says is: the binding's own unless a test asks for another. */
+#ifndef SURFACE_BYTE
+#define SURFACE_BYTE 0xab
 #endif
 
 /* A library with a thread-local variable is one macOS does not unload, as the real one is; a test of
@@ -68,17 +75,31 @@ PRESENT(souther_decoded_issue_count)
 PRESENT(souther_decoded_issue)
 PRESENT(souther_issue_code)
 PRESENT(souther_issue_message_key)
-PRESENT(souther_issue_path)
+PRESENT(souther_issue_steps)
+PRESENT(souther_issue_step_key)
+PRESENT(souther_issue_step_index)
 PRESENT(souther_issue_meta)
 
 #ifndef NO_GENERATION_QUERY
 uint32_t souther_abi_generation(void) { return ABI; }
 #endif
 
+void souther_surface_fingerprint(uint8_t *out) {
+    for (int at = 0; at < 32; at++) {
+        out[at] = SURFACE_BYTE;
+    }
+}
+
 #ifndef NO_DOUBLE
+/* A double past what an int64_t holds is one the library has no room to work out, and it answers
+   RUN_NO_ROOM as a library does, writing nothing and leaving the arena as it was. */
 souther_status fake_double(int64_t x, int64_t *out) {
+    int64_t doubled;
+    if (__builtin_mul_overflow(x, 2, &doubled)) {
+        return 0x7ffffffb;
+    }
     arena++;
-    *out = x * 2;
+    *out = doubled;
     return 0;
 }
 #endif

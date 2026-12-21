@@ -1,6 +1,9 @@
 package souther
 
 import (
+	"errors"
+	"fmt"
+	"os"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -174,19 +177,31 @@ func (r *Run[B]) Scope(f func(*Run[B]) error) error {
 // The scope is the innermost the thread has open when it is closed, since runs on a thread nest
 // and this thread is locked to the goroutine; the library refusing it is this package and the
 // library disagreeing about which scopes are open, and nothing a program did.
-func within[B any](run *Run[B], f func(*Run[B]) error) error {
+//
+// What f came to is what the run comes to, and closing never takes its place: a refusal is joined
+// to the error f returned ([ErrScopeRefused]), and where f panicked its panic goes on as it was,
+// unrecovered, with the refusal written to standard error, since a panic carries nothing beside
+// what was raised.
+func within[B any](run *Run[B], f func(*Run[B]) error) (err error) {
 	rt := run.lib.rt
 	scope := rt.open()
 	run.live.Store(true)
+	returned := false
 	defer func() {
 		run.live.Store(false)
 		closed := rt.close(scope)
 		run.end()
-		if !closed {
-			panic("souther: the library refused to close the innermost scope this package opened")
+		switch {
+		case closed:
+		case returned:
+			err = errors.Join(err, ErrScopeRefused)
+		default:
+			fmt.Fprintln(os.Stderr, "souther:", ErrScopeRefused)
 		}
 	}()
-	return f(run)
+	err = f(run)
+	returned = true
+	return err
 }
 
 // Library is the library this is a run of.
@@ -309,16 +324,111 @@ func Called[B any](r *Run[B], native func() Status) error {
 	var status Status
 	var kept *caught
 	func() {
+		calling.enter(r.thread)
 		// What a callback kept is read before the frame is dropped, on the way out either way.
 		defer func() {
 			kept = r.held.calls[depth].caught
 			// Nothing of what a callback kept stays in the slice's spare room.
 			r.held.calls[depth] = frame{}
 			r.held.calls = r.held.calls[:depth]
+			if strayed := calling.leave(r.thread); kept == nil {
+				kept = strayed
+			}
 		}()
 		status = native()
 	}()
 	return r.lib.rt.statuses.outcome(status, kept)
+}
+
+// inFlight is a call into a library going on on a thread, and what a callback that could not find
+// the run it was reached through met meanwhile.
+type inFlight struct {
+	thread thread
+	caught *caught
+}
+
+// calling is every call into a library going on, on any thread, each thread's innermost the last of
+// its own. Each is entered by the call it stands for and left by it when the library returns, so
+// what a callback keeps here belongs to that call and goes with it.
+var calling callingCalls
+
+type callingCalls struct {
+	sync.Mutex
+	calls []inFlight
+}
+
+// enter is a call on t going on.
+func (c *callingCalls) enter(t thread) {
+	c.Lock()
+	defer c.Unlock()
+	c.calls = append(c.calls, inFlight{thread: t})
+}
+
+// leave is t's innermost call ended, answering what was kept for it.
+func (c *callingCalls) leave(t thread) *caught {
+	c.Lock()
+	defer c.Unlock()
+	for i := len(c.calls) - 1; i >= 0; i-- {
+		if c.calls[i].thread.equal(t) {
+			kept := c.calls[i].caught
+			last := len(c.calls) - 1
+			copy(c.calls[i:], c.calls[i+1:])
+			// Nothing of what a callback kept stays in the slice's spare room.
+			c.calls[last] = inFlight{}
+			c.calls = c.calls[:last]
+			return kept
+		}
+	}
+	return nil
+}
+
+// keep keeps what a callback met for the innermost call going on on this thread, where nothing is
+// kept for it yet: the first is what the library was told of. Where no call is going on on this
+// thread, nothing reached the callback through this package, and nothing is kept.
+func (c *callingCalls) keep(met *caught) {
+	c.Lock()
+	defer c.Unlock()
+	here := currentThread()
+	for i := len(c.calls) - 1; i >= 0; i-- {
+		if c.calls[i].thread.equal(here) {
+			if c.calls[i].caught == nil {
+				c.calls[i].caught = met
+			}
+			return
+		}
+	}
+}
+
+// hostException is the status a host's implementation answers to say it failed, which the ABI
+// fixes for every library of a generation ([ABIGeneration]) and [Load] holds a manifest to. It is
+// what a callback answers before it knows which library reached it.
+const hostException Status = 0x7fffffff
+
+// Hosted is [Host] for the implementation userdata was made of ([Run.userdata]): userdata is read
+// as an H inside what keeps a panic from unwinding into the library, and origin says which run H
+// was made in. What the library hands an implementation first is the one thing of the callback
+// that is read before it is known which run to keep a failure for, so a panic reading it is kept
+// for the call the thread is in.
+func Hosted[B any, H any](userdata unsafe.Pointer, origin func(H) *Run[B], f func(H, *Run[B]) error) Status {
+	var held H
+	if stray := guarded(func() {
+		held = UserdataValue(userdata).(H)
+	}); stray != nil {
+		calling.keep(stray)
+		return hostException
+	}
+	return Host(origin(held), func(r *Run[B]) error { return f(held, r) })
+}
+
+// guarded runs f, and answers what it panicked with, or nil where it returned.
+func guarded(f func()) (c *caught) {
+	defer func() {
+		if payload := recover(); payload != nil {
+			c = &caught{panicked: true, payload: payload}
+		}
+	}()
+	f()
+	return nil
 }
 
 // Host runs a host implementation of a behavior, which the library has just called back, in the
@@ -330,16 +440,26 @@ func Called[B any](r *Run[B], native func() Status) error {
 //
 // Neither a panic in f nor an error it returns unwinds into the library. Either is kept, and the
 // call raises the panic again or answers the error once the library has returned. It answers the
-// status the library is to be told: that f answered, or that it failed. A callback with no call
-// open into this library on this thread has nowhere to keep what went wrong, and fails.
+// status the library is to be told: that f answered, or that it failed. An implementation whose
+// run has ended or is on another thread, or that is reached with no call open through its run, is
+// a [*Misuse], and it is kept for the call the thread is in, which raises it once the library has
+// returned. Where the thread is in no call, nothing is kept, and the library is told the
+// implementation failed.
 func Host[B any](origin *Run[B], f func(*Run[B]) error) Status {
 	statuses := origin.lib.rt.statuses
-	if !origin.live.Load() || !origin.thread.isCurrent() {
+	strayed := func(err error) Status {
+		calling.keep(&caught{panicked: true, payload: &Misuse{err}})
 		return statuses.hostException
+	}
+	if !origin.live.Load() {
+		return strayed(ErrExpired)
+	}
+	if !origin.thread.isCurrent() {
+		return strayed(ErrRunOnAnotherGoroutine)
 	}
 	inner := origin.innermost()
 	if len(inner.held.calls) == 0 {
-		return statuses.hostException
+		return strayed(ErrNoCallOpen)
 	}
 	// The frame is found again where a failure is kept: a call made meanwhile through this run
 	// may have moved the frames, and has dropped its own by then.

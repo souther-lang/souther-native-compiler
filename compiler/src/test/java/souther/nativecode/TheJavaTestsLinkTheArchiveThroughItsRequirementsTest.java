@@ -32,9 +32,9 @@ class TheJavaTestsLinkTheArchiveThroughItsRequirementsTest {
         for (Path tests : Repository.testSources()) {
             try (Stream<Path> files = Files.walk(tests)) {
                 for (Path file : files.filter(it -> it.toString().endsWith(".java")).toList()) {
-                    if (file.getFileName().toString().equals(
-                            TheJavaTestsLinkTheArchiveThroughItsRequirementsTest.class.getSimpleName()
-                                    + ".java")) {
+                    if (Repository.nameOf(file).equals("compiler/src/test/java/souther/nativecode/"
+                            + TheJavaTestsLinkTheArchiveThroughItsRequirementsTest.class.getSimpleName()
+                            + ".java")) {
                         continue;
                     }
                     String text = Files.readString(file, StandardCharsets.UTF_8);

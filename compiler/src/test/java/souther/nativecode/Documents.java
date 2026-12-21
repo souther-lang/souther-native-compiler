@@ -27,4 +27,10 @@ public final class Documents {
             throws IOException, InterruptedException {
         return NativeCompiler.library(Files.readString(document, StandardCharsets.UTF_8), into);
     }
+
+    /** What {@link #library} writes of {@code document} but the library, linking nothing. */
+    public static NativeCompiler.Surface surface(Path document, Path into)
+            throws IOException, InterruptedException {
+        return NativeCompiler.surface(Files.readString(document, StandardCharsets.UTF_8), into);
+    }
 }

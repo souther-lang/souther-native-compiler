@@ -1,7 +1,6 @@
-use model::com::example::cart::domain::{
-    PriceCart, PricedCart, PricedCartOrProductNotFoundOrSaleEnded as Priced, ProductNotFound,
-    SaleEnded, UserId,
-};
+use model::com::example::cart::domain::UserId;
+use model::com::example::cart::domain::behavior::priceCart::{self, Result as Priced};
+use model::com::example::cart::domain::data::declared::{PricedCart, ProductNotFound, SaleEnded};
 use model::{HostError, Run};
 use rusqlite::Connection;
 use serde_json::json;
@@ -19,7 +18,7 @@ use super::{made, read};
 /// asked for one by one, so a cart is one query however many lines it has.
 pub struct SqlPriceCart<'tx>(pub &'tx Connection);
 
-impl PriceCart for SqlPriceCart<'_> {
+impl priceCart::Behavior for SqlPriceCart<'_> {
     fn apply<'run>(
         &self,
         run: &mut Run<'run>,

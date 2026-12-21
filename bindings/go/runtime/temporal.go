@@ -122,6 +122,10 @@ func NewDate(year int32, month, day uint8) (Date, error) {
 	return Date{year, month, day}, nil
 }
 
+// isZero is whether d is the zero Date, which is no date: every Date [NewDate] makes has a month
+// from 1.
+func (d Date) isZero() bool { return d.month == 0 }
+
 // Year is the year, which is negative before year 1 as the ISO calendar counts.
 func (d Date) Year() int32 { return d.year }
 
@@ -166,7 +170,8 @@ func (t Time) String() string {
 	return fmt.Sprintf("%02d:%02d:%02d", t.hour, t.minute, t.second)
 }
 
-// DateTime is a Souther DateTime: a date and a time of day, in no zone.
+// DateTime is a Souther DateTime: a date and a time of day, in no zone. Its zero value is no
+// DateTime, as its Date's is no date: make one with [NewDateTime].
 type DateTime struct {
 	date Date
 	time Time

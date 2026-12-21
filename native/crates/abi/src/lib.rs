@@ -32,8 +32,9 @@
 ///   objects built by drivers whose `native_status` disagrees about what `4` is are exactly as
 ///   incompatible as two objects with different calling conventions; they just still link, because
 ///   nothing about the *shape* of the call changed. A renumbering there bumps this the same as a
-///   calling-convention change does — see `abort-status-abi4.json` in the driver crate's own
-///   tests, named for the generation it is a fixture of.
+///   calling-convention change does — the driver crate keeps the numbers of each generation in
+///   `tests/abort-status-abi<n>.json`, read by this number, and its test refuses a number that
+///   moved under the generation that recorded it.
 ///
 /// `3` is `souther-native-compiler#46`, both at once. A behavior with no body that declares
 /// nothing to depend on is answered by whatever a host registered for it on the calling thread,
@@ -70,6 +71,20 @@
 /// held to the same by a symbol of its own ([`runtime_generation_symbol`]). The record of the
 /// contract each generation begins from is `generations/<n>.txt`, and `tests/generation.rs` holds
 /// the current one to it.
+///
+/// `14` is a third question, which neither of the two above asks: what an object owes the others
+/// it is linked with, where no call changes shape and no status changes meaning. An answer of a
+/// behavior that declares something of it is held once ([`HELD_CONTRACT`]), and which object
+/// holds it moved: an object calling another build's behavior that a host implements holds the
+/// answer itself, where it held nothing and nothing else did. An object built before that calls
+/// the same capability the same way and links with one built after, and the answer goes unheld,
+/// so the generation moves to keep the two apart.
+///
+/// `16` is what a status means and how nine calls are made, moving together. A run that has no
+/// room for the working width an exact answer needs answers [`RUN_NO_ROOM`] to its host, where it
+/// ended the process: the `Rational` operations that compute an answer say which of three things
+/// happened ([`Word::Settled`]), and an object built before this reads a no-room answer as a
+/// written one.
 ///
 /// Not part of [`type_symbol`]: a declared type's token is data, not a call, and nothing about how
 /// a call is made or what its status means changes what a value of one looks like.
@@ -116,6 +131,55 @@ pub const GENERATION_QUERY: &str = "souther_abi_generation";
 
 /// [`GENERATION_QUERY`] as a header declares it.
 pub const GENERATION_QUERY_DECLARED: &str = "uint32_t souther_abi_generation(void);";
+
+/// The function a host calls, once the generation is the one it calls, to ask which surface a
+/// library was built with: `void souther_surface_fingerprint(uint8_t *out)`, writing
+/// [`SURFACE_LENGTH`] bytes through `out`.
+///
+/// The generation says how a call is made and what a status means, and nothing of what the calls
+/// are: two libraries of one generation whose models name the same things can still differ in the
+/// order of a sum's cases or the fields of a type, and a binding generated from one reads values of
+/// the other by the wrong tokens and the wrong layout under names that all resolve. What a binding
+/// is generated from is the manifest and the declarations a build writes, so a library says which
+/// of those it was linked beside, as the digest [`SURFACE_CONTRACT`] states, and a binding refuses
+/// one that is not the digest it was generated with.
+///
+/// The function is the library's and not the runtime's: the digest is of everything linked into
+/// that one library, which no runtime archive knows and no single object does until the link. It
+/// is in the generations, unlike [`GENERATION_QUERY`]: a host asks it only of a library whose
+/// generation it already knows.
+pub const SURFACE_QUERY: &str = "souther_surface_fingerprint";
+
+/// [`SURFACE_QUERY`] as a header declares it.
+pub const SURFACE_QUERY_DECLARED: &str = "void souther_surface_fingerprint(uint8_t *out);";
+
+/// How many bytes [`SURFACE_QUERY`] writes: a SHA-256 digest.
+pub const SURFACE_LENGTH: usize = 32;
+
+/// What [`SURFACE_QUERY`] writes, and how a host calls it, as the generation records it.
+///
+/// The digest is of the bytes as they were written and not of anything read back out of them: a
+/// field the manifest gains is in the digest without anyone saying it should be, and nothing is put
+/// in order that the order of is meant. The manifest and the declarations are taken whole, each
+/// after its length, so that no two pairs of files are one run of bytes.
+pub const SURFACE_CONTRACT: &[(&str, &str)] = &[
+    (
+        "digest",
+        "SHA-256 of the bytes `souther-host-surface-v1` and a nought byte, then the manifest's length \
+         as eight bytes, most significant first, and the manifest as it was written, then the \
+         declarations' length the same way and the declarations as they were written",
+    ),
+    (
+        "written",
+        "the 32 bytes of the digest through the address it is handed, and nothing else; it answers \
+         nothing",
+    ),
+    (
+        "when",
+        "after the generation query has answered this generation, on any thread, inside a scope or \
+         outside any, as often as a host asks, and always the same bytes",
+    ),
+];
 
 /// What each generation moved, oldest first, as the paragraphs above tell it at length.
 ///
@@ -215,6 +279,47 @@ pub const GENERATIONS: &[(u32, &str)] = &[
          the row and the answer in external form, and `_b_<behavior>_owed_<row>`, for a row whose \
          answer is owed, writes the answer alone (souther-native-compiler#163)",
     ),
+    (
+        14,
+        "an answer is held to what its behavior declares once, in whichever build's object it came \
+         about or crossed into (`HELD_CONTRACT`): an object calling another build's behavior that \
+         a host implements holds the answer where it crosses in, and what a row stands in with in \
+         the place of a body holds what it answers, each by the rules the declaring build's object \
+         offers under `ensures_symbol`, where neither held anything \
+         (souther-native-compiler#171)",
+    ),
+    (
+        15,
+        "a library says which manifest and declarations it was linked beside, by the digest of the \
+         two (`souther_surface_fingerprint`, `SURFACE_CONTRACT`), and a binding refuses one whose \
+         digest is not the one it was generated with, where a library of the same names and another \
+         form of the model loaded and was read by the wrong tokens and layout \
+         (souther-native-compiler#174)",
+    ),
+    (
+        16,
+        "a run with no room for the working width an exact answer is worked out at answers \
+         `RUN_NO_ROOM` and does not end the process: each `Rational` operation that computes an \
+         answer says whether it wrote it, had no place for it or had no room to work it out \
+         (`Word::Settled`), `souther_rational_compare` writes its order through room, \
+         `souther_rational_equal` answers equality without ordering the two, and a site that \
+         names no reason answers `RUN_NO_ROOM` where nothing was written, where it trapped \
+         (souther-native-compiler#175)",
+    ),
+    (
+        17,
+        "a host hands a value of its own to a type's reading as its Raoh observed it, in the host \
+         value form (`HOST_VALUE_FORM`), where a PHP host wrote every container as an object and \
+         the reading took one keyed by its indices for an array, and the other hosts wrote JSON \
+         text and decided `required` and `type_mismatch` themselves; bytes that are not the form \
+         come to `DECODED_UNREADABLE`; and an issue's place is answered step by step, each a key \
+         or an index (`souther_issue_steps`, `_step_key`, `_step_index`), where it was only the \
+         JSON Pointer a host read back and could not tell `/0` of a key from `/0` of an index; \
+         and a map a host hands over under two keys the model holds equal is refused with \
+         `HOST_ADMISSION_DUPLICATE_KEY` (`souther_map_admitted`) before the call begins, where it \
+         was taken as `Map.fromList` takes a list and the later value won \
+         (souther-lang/souther#3406)",
+    ),
 ];
 
 /// Whether a module's name can stand in a symbol: it carries no `$`, which is what every symbol
@@ -306,6 +411,132 @@ pub fn home_symbol(module: &str, value: &str) -> String {
     );
     format!("souther{ABI_GENERATION}.{module}$home${value}")
 }
+
+/// The symbol what holds a behavior's answer to what the behavior declares is reached by, where
+/// another build's object reaches it.
+///
+/// The rules an answer is held to are the declaring module's, lowered in that module's object and
+/// nowhere else, since a rule may call what the module keeps to itself. Whatever else has an
+/// answer of the behavior to hold reaches them here: an object calling a behavior a host
+/// implements, which holds the answer where it crosses in, and a row standing in for a behavior
+/// with a body, which holds what it answers in that body's place.
+///
+/// `souther<abi>.<module>$ensures$<behavior>`, carrying the ABI generation as [`behavior_symbol`]
+/// does, for the same reason: it is an ordinary call across an object boundary.
+///
+/// # Panics
+///
+/// Where either name carries a dollar, or the behavior's name carries a dot, for the reason
+/// [`type_symbol`] gives.
+pub fn ensures_symbol(module: &str, behavior: &str) -> String {
+    assert!(
+        spells_a_module(module),
+        "a module's name carries no dollar, and the symbol is split on one: {module}"
+    );
+    assert!(
+        spells_a_name(behavior),
+        "a behavior's name carries neither dollar nor dot, and the symbol is split on both: \
+         {behavior}"
+    );
+    format!("souther{ABI_GENERATION}.{module}$ensures${behavior}")
+}
+
+/// What one generated object calls of another, and what each is trusted with, in the words a
+/// generation records.
+///
+/// The functions generated code calls in the runtime and the ones a host calls are recorded as
+/// the tables they are emitted from. What two objects of different builds call of one another is
+/// worked out in the driver from the program each was built from, and has no table: a symbol's
+/// name carries the generation, so a name that moves is an undefined symbol, but a function
+/// called another way under the same name links, and a duty that moves from one object to
+/// another changes no call at all. So each is said here, where a change to it is a line that
+/// moved.
+///
+/// These lines are words about the driver and are not read off it, as the tables are: the driver
+/// changing while a line stands is not seen here. What holds the driver to them is its own tests
+/// of what the objects it writes do, of who holds an answer among them, and the record of the
+/// numbers a language abort is answered as, which the driver keeps for each generation. What a
+/// line here gives is the place a change to the contract is written down and the generation
+/// asked to move, and no more than that.
+pub const BETWEEN_OBJECTS: &[(&str, &str)] = &[
+    (
+        "behavior",
+        "called with what it was constructed with, each value it takes and room for the answer, \
+         and answers a status",
+    ),
+    (
+        "rules",
+        "called with each value the behavior takes and the answer, answers a status and writes \
+         nothing",
+    ),
+    (
+        "constructor",
+        "called with each field in the order the declaration states them and room for the \
+         value, and answers a status",
+    ),
+    (
+        "checked-constructor",
+        "as the constructor, with room for which clause did not hold after the room for the value",
+    ),
+    (
+        "value-entry",
+        "called with room for the answer alone, and answers a status",
+    ),
+    (
+        "requirements",
+        "a slot for the capability of each behavior required, in the order the checker answers \
+         them, and null where nothing is required",
+    ),
+    (
+        "status",
+        "one that is not ANSWERED is handed on as it was answered by every object it passes \
+         through, FAKE_NO_OUTPUT among them",
+    ),
+    (
+        "invariants",
+        "a value of a type with clauses is made by the object of the build that declares the \
+         type, and laid out by no other",
+    ),
+    (
+        "abort-numbers",
+        "the number a language abort is answered as is the driver's to give, the same in every \
+         object of a generation",
+    ),
+];
+
+/// Who holds an answer to what its behavior declares, in the words a generation records.
+///
+/// Nothing here is the shape of a call. An object that held nothing where this says it holds
+/// links with every other object and runs, and hands on an answer nobody held, so what each
+/// object owes the others is recorded as the calls are: a line that changes is a contract an
+/// object built before the change does not keep, and needs the next generation, which is what
+/// stops the two being linked.
+pub const HELD_CONTRACT: &[(&str, &str)] = &[
+    (
+        "once",
+        "every answer of a behavior that declares anything of its answer is held to it once, \
+         however the answer came about",
+    ),
+    (
+        "rules",
+        "defined by the object of the build that declares the behavior and by no other, under \
+         the behavior's ensures symbol",
+    ),
+    (
+        "a-body",
+        "holds its own answer under the behavior's symbol, and whoever calls it holds nothing",
+    ),
+    (
+        "a-host",
+        "what its implementation answers is held by the code it crosses into, in whichever \
+         build's object that code is",
+    ),
+    (
+        "a-stand-in",
+        "what a row stands in with holds what it answers in the place of a body, and nothing in \
+         the place of a host's implementation, which its caller holds",
+    ),
+];
 
 /// The symbol the entry a module publishes for one of its values is reached by.
 ///
@@ -595,15 +826,13 @@ pub fn host_decode_symbol(module: &str, name: &str) -> String {
     format!("{}_decode", host_under(module, 't', name))
 }
 
-/// Where a host reads a value of a declared type out of a value it built itself, written out with
-/// every container as an object keyed as the host keyed it: `(bytes, length, out) -> status`, as
-/// [`host_decode_symbol`] in every other respect.
+/// Where a host reads a value of a declared type out of a value of its own, as its Raoh observed
+/// it and wrote it in the host value form ([`HOST_VALUE_FORM`]): `(bytes, length, out) ->
+/// status`, as [`host_decode_symbol`] in every other respect.
 ///
-/// For a host whose one container is an ordered map, as PHP's array is. To such a host a list is
-/// the map keyed by its indices and an empty list is its empty object, so its value cannot say of
-/// a container which of the two it is, and text written from it would have to guess. Written with
-/// every container as an object, it loses nothing, and the reading takes a map keyed by its
-/// indices as an array where the declaration holds one there ([`DECODE_HOST_BEGIN`]).
+/// A host's Raoh says what each value is as input, and the form carries that and nothing decided
+/// from it: what a reading of the type takes, and what it finds wrong, is the reading's to say, as
+/// it says it of text.
 pub fn host_decode_host_value_symbol(module: &str, name: &str) -> String {
     format!("{}_decode_host", host_under(module, 't', name))
 }
@@ -623,8 +852,10 @@ pub enum HostListOperation {
     /// the one at an index being what each column holds at that index, written through the room. A
     /// column is a [`HostParameter::Slice`] of one of the words the element crosses as
     /// ([`HostShape::words`]), so an element crossing as a presence and a value is two columns. The
-    /// count is a datum ([`HOST_INPUT_CONTRACT`]): one below nought, or one no room could be taken
-    /// for, is answered as nought with nothing written, and ends nothing.
+    /// count is a datum ([`HOST_INPUT_CONTRACT`]): one below nought, one past what a list holds
+    /// ([`COLLECTION_HOLDS`]), or one no room could be taken for ([`ALLOCATE_IF_ROOM`]), is answered
+    /// as nought with nothing written, and ends nothing. So is a count above nought with a column
+    /// that is null, since a column is bytes the count says how many of to read.
     Construct,
     /// `(list) -> count`: how many elements the list holds.
     Length,
@@ -970,6 +1201,18 @@ pub const LIST_LENGTH: i64 = 0;
 
 /// Where a list's first element is.
 pub const LIST_ELEMENTS: i64 = SLOT;
+
+/// The most elements a list holds, and the most members a set and keys a map hold.
+///
+/// The language says a collection holds a bounded number of elements and that the bound is the
+/// carrier's (spec §what-a-collection-holds). The JVM carrier's is the largest `int`, and this is
+/// that number, so that a program aborts where it aborts on either. A list is laid out with a
+/// length of sixty-four bits, so the bound is held by what makes a list and not by the layout:
+/// generated code ends a run that would make a longer one, the runtime answers a set or a map past
+/// it as having no place, and a host's list of more is a count no list has
+/// ([`HostListOperation::Construct`]). One number for all three, so that what one makes the others
+/// take.
+pub const COLLECTION_HOLDS: i64 = i32::MAX as i64;
 
 /// The offset of a list's element, by its index.
 pub const fn list_at(index: i64) -> i64 {
@@ -1327,9 +1570,13 @@ pub const STRING_FROM_DECIMAL: &str = "souther_string_from_decimal";
 ///
 /// A `Rational` has no external form, so nothing a host calls names one and each of these is a
 /// call generated code makes: it stands between generated code and the runtime as a
-/// [`Word::Rational`], and no [`HostWord`] is one. One that answers nothing for some of what it is
-/// handed answers whether it wrote its value through room it is handed last, as [`DECIMAL_ADD`]
-/// does, and the reason the run ends for is the caller's.
+/// [`Word::Rational`], and no [`HostWord`] is one. One that `souther_exact` answers an `Exact` for
+/// writes its value through room it is handed last and answers a [`Word::Settled`]: written, no
+/// place for it, or no room to work it out. Which reason the run ends for where there was no place
+/// is the caller's, and no room is [`RUN_NO_ROOM`] wherever it happens. Which calls answer one is
+/// read off the type `souther_exact` gives each operation, and not off which of them can run out of
+/// room today: a contract narrower than the type is one an upstream release may break without
+/// breaking its own.
 pub const RATIONAL_FROM_INT: &str = "souther_rational_from_int";
 /// `Rational.fromDecimal`, and the exact reading of a `Decimal`.
 pub const RATIONAL_FROM_DECIMAL: &str = "souther_rational_from_decimal";
@@ -1341,11 +1588,14 @@ pub const RATIONAL_IS_ZERO: &str = "souther_rational_is_zero";
 pub const RATIONAL_IS_WHOLE: &str = "souther_rational_is_whole";
 /// Whether a `Rational` has a finite decimal spelling, asked before [`RATIONAL_TO_FINITE_DECIMAL`].
 pub const RATIONAL_HAS_FINITE_DECIMAL: &str = "souther_rational_has_finite_decimal";
-/// Two `Rational`s by exact value, as [`DECIMAL_COMPARE`] answers it and for all six comparisons for
-/// the same reason. It says nothing of a pair whose order needs more room than the run has, which
-/// ends the run as an arena that has run out does: that is the run's shortage and not a value
-/// with no place, so no abort of the program stands for it.
+/// Two `Rational`s by exact value, as [`DECIMAL_COMPARE`] answers it, for `<`, `<=`, `>` and `>=`,
+/// written through room as a [`Word::Comparison`]. A pair whose order needs more room than the run
+/// has answers [`SETTLED_NO_ROOM`]: that is the run's shortage and not a value with no place.
 pub const RATIONAL_COMPARE: &str = "souther_rational_compare";
+/// Whether two `Rational`s are equal, for `==` and `!=` and wherever a value holding one is
+/// compared. Each value is kept in one form, so two are equal where their forms are and nothing is
+/// ordered: equality never runs out of room, where an order may.
+pub const RATIONAL_EQUAL: &str = "souther_rational_equal";
 /// `+` and `Rational.add`, into room for the `Rational`.
 pub const RATIONAL_ADD: &str = "souther_rational_add";
 /// `-` and `Rational.subtract`, into room for the `Rational`.
@@ -1548,6 +1798,10 @@ pub const MAP_TO_LIST: &str = "souther_map_to_list";
 /// The map of a list of pairs, a later pair's value winning where two keys are equal, under the
 /// earlier pair's key.
 pub const MAP_FROM_LIST: &str = "souther_map_from_list";
+/// The map of a list of pairs a host handed over, written through room, answering whether it was:
+/// where two keys are equal it writes nothing and answers false, which the call it was handed to
+/// answers as [`HOST_ADMISSION_DUPLICATE_KEY`].
+pub const MAP_ADMITTED: &str = "souther_map_admitted";
 /// Whether two maps hold equal values under the same keys.
 pub const MAP_EQUAL: &str = "souther_map_equal";
 /// A map's hash, from its keys' kept hashes and its values' hashes under the function handed over.
@@ -1621,6 +1875,27 @@ pub const HASH_PRESENT: i64 = 1;
 /// that bracketed the call, so nothing generated has to know what owns what.
 pub const ALLOCATE: &str = "souther_alloc";
 
+/// The symbol generated code takes room from where how much it takes is worked out from a count a
+/// host handed: the room [`ALLOCATE`] answers, or null where none can be taken. A count is a datum
+/// ([`HOST_INPUT_CONTRACT`]), so a count no room can be taken for is refused by what the function
+/// answers ([`HostListOperation::Construct`]) and does not end the process, as room a run itself
+/// works out it needs does where there is none ([`SCOPE_CONTRACT`]).
+pub const ALLOCATE_IF_ROOM: &str = "souther_alloc_if_room";
+
+/// The symbol generated code calls just before it calls code a host wrote, an implementation of a
+/// behavior or a function value a host made, answering what it hands [`HOST_CALL_END`] once that
+/// call has returned.
+///
+/// The run that makes the call is still using what it made in every scope open on the thread when
+/// the call began, so until the call returns the runtime refuses to close any of those
+/// ([`SCOPE_CONTRACT`]). A scope the host opens inside the call is its own, and closes as any other.
+pub const HOST_CALL_BEGIN: &str = "souther_host_call_begin";
+
+/// The symbol generated code calls once code a host wrote has returned, with what
+/// [`HOST_CALL_BEGIN`] answered before the call: the scopes the run was using may be closed again
+/// once nothing that uses them is in flight.
+pub const HOST_CALL_END: &str = "souther_host_call_end";
+
 /// The symbol a host opens a scope with: the stretch of a run that everything the library answers
 /// inside it lives for, answered as a token to close it with.
 ///
@@ -1688,7 +1963,8 @@ pub const HOST_INPUT_CONTRACT: &[(&str, &str)] = &[
     (
         "bytes",
         "read for as many as the count says where the count is above nought; a count below \
-         nought is a datum refused, and what the bytes say is a datum",
+         nought, and one above nought where the address is null, is a datum refused, and what \
+         the bytes say is a datum",
     ),
     ("bool", "a byte without a sign, true where it is not nought"),
     (
@@ -1714,7 +1990,18 @@ pub const SCOPE_CONTRACT: &[(&str, &str)] = &[
         "the innermost open scope of the calling thread, and no other",
     ),
     ("close-refused", "answered as false, and nothing changes"),
+    (
+        "close-in-flight",
+        "a scope open on the thread when the library called code a host wrote is refused until \
+         that call returns",
+    ),
     ("token", "never answered twice, on any thread"),
+    (
+        "room",
+        "a run with no room for the working width an exact answer is worked out at answers \
+         RUN_NO_ROOM, and the scopes and values open when it does stay open; an arena that runs out \
+         of memory ends the process; room for what a host's count says is a datum",
+    ),
 ];
 
 /// The runtime's external form: what a value is written as at a boundary, built as a tree by
@@ -1779,10 +2066,95 @@ pub const EXTERNAL_ENTRIES: &str = "souther_external_entries";
 /// not answered. The reading, its issues and every string they hold are taken from the arena; the
 /// document is not, and ending or abandoning a reading is what drops it.
 pub const DECODE_BEGIN: &str = "souther_decode_begin";
-/// `(bytes, length) -> reading`, as [`DECODE_BEGIN`], for a value a host built out of ordered
-/// maps and wrote with every container as an object ([`host_decode_host_value_symbol`]): a map
-/// keyed by its indices is read as an array wherever the reader takes one.
+/// `(bytes, length) -> reading`, as [`DECODE_BEGIN`], for a value of a host's written in the host
+/// value form ([`HOST_VALUE_FORM`], [`host_decode_host_value_symbol`]).
 pub const DECODE_HOST_BEGIN: &str = "souther_decode_host_begin";
+
+/// How a host hands a value of its own to a reading ([`DECODE_HOST_BEGIN`]): what its Raoh
+/// observed of the value, each place as the kind it is, written as one tag byte (`HOST_VALUE_*`)
+/// and what that kind holds. In the words a generation records.
+///
+/// The host's Raoh says what a value is as input, and the form says that and nothing the host
+/// decided from it: a missing value is handed as missing and not answered `required`, a value of
+/// no kind of the input model as what Raoh calls it in an issue's `actual` and not answered
+/// `type_mismatch`. A reading says what it finds wrong in it as it says it of text.
+///
+/// The bytes are a datum ([`HOST_INPUT_CONTRACT`]). A host's Raoh never hands what the form
+/// refuses — a string or a key that is not UTF-8, a number that is no JSON number, an object that
+/// names a member twice — so bytes that hold one, or a tag none of these is, or bytes left over,
+/// are a binding that broke the form: the reading comes to [`DECODED_UNREADABLE`], which no input
+/// is, and not to an issue a reading found in input.
+pub const HOST_VALUE_FORM: &[(&str, &str)] = &[
+    (
+        "observed",
+        "a place is the kind the host's Raoh observed it as, and nothing the host decided from it",
+    ),
+    (
+        "written",
+        "a tag byte, then what the kind holds; every length, count and float's bits as eight \
+         bytes, little-endian; text as UTF-8; a float's bits are followed by the decimal its \
+         host's Raoh reads it as, a JSON number, empty where the float is no number",
+    ),
+    (
+        "deepest",
+        "containers, the tags of HOST_VALUE_CONTAINERS, an empty one included, nest at most \
+         HOST_VALUE_DEEPEST deep; a container deeper, in a value that holds itself too, is \
+         written HOST_VALUE_DEEPER in its place, and the reading comes to no document at byte \
+         nought, as text that nests deeper does",
+    ),
+    (
+        "unreadable",
+        "bytes that are not the form, or that hold what a Raoh never observes, come to \
+         DECODED_UNREADABLE",
+    ),
+];
+/// A value that is not there: a member a field's decoder is handed none of.
+pub const HOST_VALUE_MISSING: u8 = 0;
+/// `null`.
+pub const HOST_VALUE_NULL: u8 = 1;
+/// `false`.
+pub const HOST_VALUE_FALSE: u8 = 2;
+/// `true`.
+pub const HOST_VALUE_TRUE: u8 = 3;
+/// A string: its length and its UTF-8.
+pub const HOST_VALUE_STRING: u8 = 4;
+/// A number as the lexeme of a JSON number: its length and its ASCII. A host integer is handed as
+/// its decimal, which every reading reads as it reads the lexeme.
+pub const HOST_VALUE_NUMBER: u8 = 5;
+/// A number handed over as a binary float, which a reading reads as the float it is and not as a
+/// lexeme: the bits of the float64, then the length and ASCII of the JSON number the host's Raoh
+/// reads it as a decimal, which is empty for an infinity or NaN and only for one. A float32 is
+/// handed as the float64 it is exactly. The decimal is the host Raoh's own reading, carried so that
+/// a reading of a `Decimal` takes it and never works it out again from the bits.
+///
+/// A reading holds the decimal to the shape of a JSON number, empty exactly where the bits are no
+/// number, and not to the value of the bits: the form is written by a binding runtime, which the
+/// library trusts as it trusts the rest of what it is handed, and a decimal that named another
+/// number than the bits would be that runtime's fault, as a wrong tag would be. What holds each
+/// runtime's decimal to its Raoh's reading is that runtime's tests against its Raoh.
+pub const HOST_VALUE_FLOAT: u8 = 6;
+/// An array: how many elements, and each.
+pub const HOST_VALUE_ARRAY: u8 = 7;
+/// An object: how many members, and each as its key's length, its UTF-8, and its value.
+pub const HOST_VALUE_OBJECT: u8 = 8;
+/// What a host's Raoh reads both as an empty array and as an empty object, as PHP's `[]`.
+pub const HOST_VALUE_EMPTY_ARRAY_OR_OBJECT: u8 = 9;
+/// A value of no kind of the input model: the length and UTF-8 of what Raoh names it in an issue's
+/// `actual`.
+pub const HOST_VALUE_UNSUPPORTED: u8 = 10;
+/// The value goes on deeper than the form nests ([`HOST_VALUE_DEEPEST`]).
+pub const HOST_VALUE_DEEPER: u8 = 11;
+/// How many containers the host value form nests at most, as many as text may.
+pub const HOST_VALUE_DEEPEST: u32 = 200;
+/// The tags that open a container, which [`HOST_VALUE_DEEPEST`] counts: each holds places of its
+/// own, or would as text, where an empty `[]` or `{}` opens a level as a full one does. A writer
+/// asks this of the tag it is about to write, and the reading of the tag it read, so the two count
+/// the same levels.
+pub const HOST_VALUE_CONTAINERS: &[u8] = &[
+    HOST_VALUE_ARRAY,
+    HOST_VALUE_OBJECT,
+    HOST_VALUE_EMPTY_ARRAY_OR_OBJECT,
+];
 /// `() -> reading`: a reading of no document, for a host's construction of a value
 /// ([`host_constructor_symbol`]), which reads nothing and records what a clause that did not hold
 /// says at the value's own place, the way a reader of the type records it. Ended and abandoned as
@@ -1813,9 +2185,9 @@ pub const READ_ELEMENT: &str = "souther_read_element";
 pub const READ_MEMBER: &str = "souther_read_member";
 /// `(path, reading)`: a field every value has was not written.
 pub const READ_MISSING: &str = "souther_read_missing";
-/// `(node) -> i64`: how many members an object holds, asked of one `READ_OBJECT` said is one. A
-/// key written twice is two members: a map read from them says so where the two are one key
-/// (`READ_DUPLICATE_KEY`).
+/// `(node) -> i64`: how many members an object holds, asked of one `READ_OBJECT` said is one. No
+/// two are named with the same text, which the document would not be one if they were; two whose
+/// texts differ may still read as one key of a map, which says so (`READ_DUPLICATE_KEY`).
 pub const READ_MEMBERS: &str = "souther_read_members";
 /// `(node, i64) -> node`: the key of an object's member at an index below its count, as a place
 /// of the document holding the text it was written as: what a map's key is read from, as the key's
@@ -1948,7 +2320,7 @@ pub const READ_MAP_MIN_SIZE: &str = "souther_read_map_min_size";
 /// `(path, reading, map, i64) -> bool`: at most that many, `too_big`.
 pub const READ_MAP_MAX_SIZE: &str = "souther_read_map_max_size";
 
-/// What a host asks a reading once a decoder has answered it. `(reading) -> i32`, one of the three
+/// What a host asks a reading once a decoder has answered it. `(reading) -> i32`, one of the four
 /// below.
 pub const DECODED_OUTCOME: &str = "souther_decoded_outcome";
 /// The document was read as a value, which `DECODED_VALUE_OF` answers.
@@ -1957,13 +2329,28 @@ pub const DECODED_VALUE: i32 = 0;
 pub const DECODED_ISSUES: i32 = 1;
 /// The bytes are not JSON, and `DECODED_MALFORMED_AT` says where they stopped being it.
 pub const DECODED_MALFORMED: i32 = 2;
-/// That a reading's outcomes are three numbers and not fewer: a host tells them apart by the
+/// The bytes a host handed as a value of its own are not the host value form
+/// ([`HOST_VALUE_FORM`]): no input was handed, and the binding that wrote them broke the form.
+pub const DECODED_UNREADABLE: i32 = 3;
+/// That a reading's outcomes are four numbers and not fewer: a host tells them apart by the
 /// number, so two outcomes answered alike would be one it could not read.
-const _: () = assert!(
-    DECODED_VALUE != DECODED_ISSUES
-        && DECODED_ISSUES != DECODED_MALFORMED
-        && DECODED_VALUE != DECODED_MALFORMED
-);
+const _: () = {
+    let outcomes = [
+        DECODED_VALUE,
+        DECODED_ISSUES,
+        DECODED_MALFORMED,
+        DECODED_UNREADABLE,
+    ];
+    let mut at = 0;
+    while at < outcomes.len() {
+        let mut other = at + 1;
+        while other < outcomes.len() {
+            assert!(outcomes[at] != outcomes[other]);
+            other += 1;
+        }
+        at += 1;
+    }
+};
 /// `(reading) -> value`.
 pub const DECODED_VALUE_OF: &str = "souther_decoded_value";
 /// `(reading) -> i64`: the offset of the first byte that could not be read.
@@ -1977,8 +2364,16 @@ pub const ISSUE_CODE: &str = "souther_issue_code";
 /// `(issue) -> string`: the key a resolver picks its wording by, Raoh's, and the code where Raoh
 /// gives none of its own.
 pub const ISSUE_MESSAGE_KEY: &str = "souther_issue_message_key";
-/// `(issue) -> string`: a JSON Pointer, empty for the document's root.
+/// `(issue) -> string`: a JSON Pointer, empty for the document's root, written from the issue's
+/// steps where it is asked for, for a host that reads a pointer.
 pub const ISSUE_PATH: &str = "souther_issue_path";
+/// `(issue) -> i64`: how many steps down from the document's root the issue was found.
+pub const ISSUE_STEPS: &str = "souther_issue_steps";
+/// `(issue, i64) -> string`: the key that step is, or null where it is an index or there is none.
+pub const ISSUE_STEP_KEY: &str = "souther_issue_step_key";
+/// `(issue, i64) -> i64`: the index that step is, or below nought where it is a key or there is
+/// none.
+pub const ISSUE_STEP_INDEX: &str = "souther_issue_step_index";
 /// `(issue) -> string`: what Raoh calls its metadata, as a JSON object of a member for each name,
 /// each value written as [`META_TYPES`] says.
 pub const ISSUE_META: &str = "souther_issue_meta";
@@ -2859,6 +3254,21 @@ pub const HOST_RUNTIME: &[RuntimeFunction] = {
             answers: Some(String),
         },
         RuntimeFunction {
+            name: ISSUE_STEPS,
+            takes: &[Given(Issue)],
+            answers: Some(Count),
+        },
+        RuntimeFunction {
+            name: ISSUE_STEP_KEY,
+            takes: &[Given(Issue), Given(Count)],
+            answers: Some(String),
+        },
+        RuntimeFunction {
+            name: ISSUE_STEP_INDEX,
+            takes: &[Given(Issue), Given(Count)],
+            answers: Some(Count),
+        },
+        RuntimeFunction {
             name: ISSUE_META,
             takes: &[Given(Issue)],
             answers: Some(String),
@@ -3021,6 +3431,13 @@ pub enum Word {
     Memory,
     /// Which of two strings comes first: below, at or above nought.
     Comparison,
+    /// What a function working out an exact answer says of it, one byte: [`SETTLED_WROTE`],
+    /// [`SETTLED_NO_PLACE`] or [`SETTLED_NO_ROOM`].
+    ///
+    /// Not a [`Status`]: it says what happened and not what the run ends for, which is the
+    /// caller's. Not a `Bool` either, though written is one as a truth is: a caller that read it as
+    /// a truth would read no room as written.
+    Settled,
     /// A pattern, as the object carries it: the image its machine is written in, behind room the
     /// runtime keeps what it read of the image in ([`PATTERN_READ`]) until [`RELEASE`].
     Pattern,
@@ -3045,6 +3462,48 @@ pub enum Word {
     /// The address of a function of generated code's taking two values as they stand in slots and
     /// answering whether they are equal, one byte, which the runtime calls.
     Equality,
+}
+
+/// What a function is called with and answers where a [`Word`] is its address: one generated code
+/// writes and the runtime calls back.
+///
+/// Said once here, so that what the driver declares such a function as and the function type the
+/// runtime calls it through are read off one statement, and neither is written down a second time.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Callback {
+    /// The word that is the function's address.
+    pub word: Word,
+    /// What it takes, in order.
+    pub takes: &'static [Word],
+    /// What it answers.
+    pub answers: Word,
+}
+
+/// Every function generated code writes for the runtime to call back, by the word its address is.
+pub const CALLBACKS: &[Callback] = &[
+    Callback {
+        word: Word::Hasher,
+        takes: &[Word::Host(HostWord::Int)],
+        answers: Word::Hash,
+    },
+    Callback {
+        word: Word::Equality,
+        takes: &[Word::Host(HostWord::Int), Word::Host(HostWord::Int)],
+        answers: Word::Host(HostWord::Bool),
+    },
+];
+
+/// What the function `word` is the address of takes and answers: the one entry of [`CALLBACKS`]
+/// for it.
+///
+/// # Panics
+///
+/// Where `word` is not the address of a function the runtime calls back.
+pub fn callback(word: Word) -> &'static Callback {
+    CALLBACKS
+        .iter()
+        .find(|it| it.word == word)
+        .unwrap_or_else(|| panic!("{word:?} is not the address of a function called back"))
 }
 
 /// One parameter of a function of the runtime's that generated code calls.
@@ -3092,13 +3551,28 @@ pub const GENERATED_RUNTIME: &[GeneratedCall] = {
     use Parameter::{Given, Room};
     use Word::{
         Comparison, Equality, Form, Hash, Hasher, Held, Host, Map, Memory, Node, Path, Pattern,
-        Rational, Set,
+        Rational, Set, Settled,
     };
     &[
         GeneratedCall {
             name: ALLOCATE,
             takes: &[Given(Host(Count))],
             answers: Some(Memory),
+        },
+        GeneratedCall {
+            name: ALLOCATE_IF_ROOM,
+            takes: &[Given(Host(Count))],
+            answers: Some(Memory),
+        },
+        GeneratedCall {
+            name: HOST_CALL_BEGIN,
+            takes: &[],
+            answers: Some(Host(Count)),
+        },
+        GeneratedCall {
+            name: HOST_CALL_END,
+            takes: &[Given(Host(Count))],
+            answers: None,
         },
         GeneratedCall {
             name: STRING_COMPARE,
@@ -3365,43 +3839,48 @@ pub const GENERATED_RUNTIME: &[GeneratedCall] = {
         },
         GeneratedCall {
             name: RATIONAL_COMPARE,
+            takes: &[Given(Rational), Given(Rational), Room(Comparison)],
+            answers: Some(Settled),
+        },
+        GeneratedCall {
+            name: RATIONAL_EQUAL,
             takes: &[Given(Rational), Given(Rational)],
-            answers: Some(Comparison),
+            answers: Some(Host(Bool)),
         },
         GeneratedCall {
             name: RATIONAL_ADD,
             takes: &[Given(Rational), Given(Rational), Room(Rational)],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_SUBTRACT,
             takes: &[Given(Rational), Given(Rational), Room(Rational)],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_MULTIPLY,
             takes: &[Given(Rational), Given(Rational), Room(Rational)],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_DIVIDE,
             takes: &[Given(Rational), Given(Rational), Room(Rational)],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_TO_WHOLE,
             takes: &[Given(Rational), Room(Host(Int))],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_TO_FINITE_DECIMAL,
             takes: &[Given(Rational), Room(Host(Decimal))],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_TO_INT,
             takes: &[Given(Host(Value)), Given(Rational), Room(Host(Int))],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: RATIONAL_TO_DECIMAL,
@@ -3411,7 +3890,7 @@ pub const GENERATED_RUNTIME: &[GeneratedCall] = {
                 Given(Rational),
                 Room(Host(Decimal)),
             ],
-            answers: Some(Host(Bool)),
+            answers: Some(Settled),
         },
         GeneratedCall {
             name: DATE_LITERAL,
@@ -4186,6 +4665,11 @@ pub const GENERATED_RUNTIME: &[GeneratedCall] = {
             answers: Some(Map),
         },
         GeneratedCall {
+            name: MAP_ADMITTED,
+            takes: &[Given(Host(List)), Given(Hasher), Given(Equality), Room(Map)],
+            answers: Some(Host(Bool)),
+        },
+        GeneratedCall {
             name: MAP_EQUAL,
             takes: &[Given(Map), Given(Map), Given(Equality), Given(Equality)],
             answers: Some(Host(Bool)),
@@ -4257,8 +4741,9 @@ pub fn generated_call(name: &str) -> &'static GeneratedCall {
 /// the first — which is why every generated function takes one more parameter than its signature
 /// shows a caller, a pointer the value is written through, and answers this instead. `ANSWERED`
 /// says the pointer holds it. Any other code says the pointer was never written, and is one of
-/// two things: a language abort's wire number, or one of [`HOST_STATUSES`], which a host's
-/// implementation of a behavior brings about and no Souther computation answers. Generated code
+/// three things: a language abort's wire number, one of [`HOST_STATUSES`], which a host's
+/// implementation of a behavior brings about and no Souther computation answers, or one of
+/// [`EXECUTION_STATUSES`], where the run could not work out an answer the language owes. Generated code
 /// hands either on untouched, so what a host's call is answered with may be one a host brought
 /// about further down.
 ///
@@ -4273,7 +4758,8 @@ pub type Status = u32;
 pub const ANSWERED: Status = 0;
 
 /// The statuses this crate keeps for what no Souther computation answers: the top sixteen numbers
-/// below 2³¹. Every host status and every status only a row brings about is one of these, and
+/// below 2³¹. Every host status, every status a run answers where it could not work an answer out
+/// ([`EXECUTION_STATUSES`]) and every status only a row brings about is one of these, and
 /// every number a language abort is given is above [`ANSWERED`] and below them.
 ///
 /// A status is a `u32`, and the numbers stop at 2³¹ − 1 all the same: a header names each status
@@ -4326,6 +4812,76 @@ pub const HOST_STATUSES: &[(&str, Status)] = &[
 /// and the row that stood the fake in is what it says something about.
 pub const FAKE_NO_OUTPUT: Status = 0x7fff_fffc;
 
+/// A run had no room for the working width an exact answer is worked out at: two `Rational`s that
+/// close, at exponents that far from one another, that ordering them or rounding one needed more
+/// than the run works at ([`SETTLED_NO_ROOM`]).
+///
+/// Not a language abort: the answer exists, and the language owes it. Not a host's either: no
+/// implementation a host wrote brought it about, and one that answers it is breaking what it may
+/// answer ([`IMPLEMENTATION_ANSWERS`]). It says nothing is wrong with the run's state, so the call
+/// that answered it ended and the scopes and values open around it are as they were
+/// ([`SCOPE_CONTRACT`]). An arena that runs out of memory is not this, and still ends the process.
+pub const RUN_NO_ROOM: Status = 0x7fff_fffb;
+
+/// The statuses a run answers where it could not work an answer out, which no Souther computation
+/// and no host's implementation answers. Reserved beside [`HOST_STATUSES`], and a header names
+/// them as it names those.
+pub const EXECUTION_STATUSES: &[(&str, Status)] = &[("RUN_NO_ROOM", RUN_NO_ROOM)];
+
+/// A value a host handed over holds a map under two keys the map's key type holds equal, which no
+/// map is: the host's own map kept them apart, and the model's equality does not.
+///
+/// Answered where the value is taken in, before the call it was handed to begins: the behavior's
+/// body, a constructor's clauses and a type's invariants are never run over it. A value a host's
+/// implementation of a behavior answers is taken in the same way, and the call that asked it
+/// answers this, as it answers what the model would have, and not [`HOST_EXCEPTION`] or
+/// [`INJECTION_PROTOCOL_VIOLATION`]: the implementation answered, and what it answered is refused.
+/// Two keys a host's map had already made one before handing it over are no longer two, and
+/// nothing here can say they were.
+///
+/// Not a language abort: no computation of the model came to it. Not one an implementation may
+/// answer either ([`IMPLEMENTATION_ANSWERS`]). The values and scopes open around the call are as
+/// they were, as for every status a call answers without a value ([`SCOPE_CONTRACT`]).
+pub const HOST_ADMISSION_DUPLICATE_KEY: Status = 0x7fff_fffa;
+
+/// The statuses a call answers where a value a host handed over is not one the model holds, by the
+/// names a host is told them under. Reserved beside [`HOST_STATUSES`], and a header names them as
+/// it names those.
+pub const ADMISSION_STATUSES: &[(&str, Status)] =
+    &[("HOST_ADMISSION_DUPLICATE_KEY", HOST_ADMISSION_DUPLICATE_KEY)];
+
+/// What a function working out an exact answer answers where it wrote it ([`Word::Settled`]). One,
+/// as a truth that it wrote is.
+pub const SETTLED_WROTE: u8 = 1;
+
+/// What a function working out an exact answer answers where the answer has no place: nothing was
+/// written, and which reason the run ends for is the caller's ([`Word::Settled`]).
+pub const SETTLED_NO_PLACE: u8 = 0;
+
+/// What a function working out an exact answer answers where the run had no room to work it out:
+/// nothing was written, and the run ends as [`RUN_NO_ROOM`] whatever the caller names
+/// ([`Word::Settled`]).
+pub const SETTLED_NO_ROOM: u8 = 2;
+
+/// The greatest word a [`Word::Settled`] says: the three are every word from nought to this, so a
+/// word above it is none of them, and generated code reads one as the runtime and itself
+/// disagreeing and not as any of the three.
+pub const SETTLED_MOST: u8 = 2;
+
+// That the three are each word from nought to SETTLED_MOST, once: a fourth, or a gap, is a word
+// generated code would read as one of the three.
+const _: () = {
+    let said = [SETTLED_WROTE, SETTLED_NO_PLACE, SETTLED_NO_ROOM];
+    let mut seen = [false; SETTLED_MOST as usize + 1];
+    let mut at = 0;
+    while at < said.len() {
+        assert!(said[at] <= SETTLED_MOST && !seen[said[at] as usize]);
+        seen[said[at] as usize] = true;
+        at += 1;
+    }
+    assert!(said.len() == SETTLED_MOST as usize + 1);
+};
+
 /// The statuses no Souther computation answers that only running a row brings about. Reserved
 /// beside [`HOST_STATUSES`], and not among them: a header tells a host the one and never the other.
 pub const EXAMPLE_STATUSES: &[(&str, Status)] = &[("FAKE_NO_OUTPUT", FAKE_NO_OUTPUT)];
@@ -4364,15 +4920,15 @@ mod tests {
     }
 
     use super::{
-        ABI_GENERATION, EXAMPLE_STATUSES, FAKE_NO_OUTPUT, FIRST_FIELD, HOST_STATUSES,
-        HostFunctionOperation, HostLeaf, HostListOperation, HostShape, IMPLEMENTATION_ANSWERS,
-        INJECTION_PROTOCOL_VIOLATION, INJECTION_UNBOUND, SLOT, TOKEN, WHICH, behavior_symbol,
-        boundary_symbol, checked_constructor_symbol, constructor_symbol, example_symbol, field_at,
-        held_symbol, home_symbol, host_behavior_answer_case_symbol, host_behavior_symbol,
-        host_bind_symbol, host_case_symbol, host_constructor_symbol, host_decode_symbol,
-        host_encode_symbol, host_field_symbol, host_function_symbol, host_implement_symbol,
-        host_implementation_type, host_list_symbol, host_value_symbol, member_at, reader_symbol,
-        type_symbol, value_symbol,
+        ABI_GENERATION, ADMISSION_STATUSES, EXAMPLE_STATUSES, EXECUTION_STATUSES, FAKE_NO_OUTPUT,
+        FIRST_FIELD, HOST_STATUSES, HostFunctionOperation, HostLeaf, HostListOperation, HostShape,
+        IMPLEMENTATION_ANSWERS, INJECTION_PROTOCOL_VIOLATION, INJECTION_UNBOUND, SLOT, TOKEN,
+        WHICH, behavior_symbol, boundary_symbol, checked_constructor_symbol, constructor_symbol,
+        example_symbol, field_at, held_symbol, home_symbol, host_behavior_answer_case_symbol,
+        host_behavior_symbol, host_bind_symbol, host_case_symbol, host_constructor_symbol,
+        host_decode_symbol, host_encode_symbol, host_field_symbol, host_function_symbol,
+        host_implement_symbol, host_implementation_type, host_list_symbol, host_value_symbol,
+        member_at, reader_symbol, type_symbol, value_symbol,
     };
 
     /// Each generation is under the number after the one before it.
@@ -4393,13 +4949,13 @@ mod tests {
     fn a_behavior_is_reached_by_its_module_and_its_name() {
         assert_eq!(
             behavior_symbol("calculation", "add"),
-            "souther13.calculation.add"
+            "souther17.calculation.add"
         );
     }
 
     #[test]
     fn a_dotted_module_keeps_its_dots() {
-        assert_eq!(behavior_symbol("lib.pub", "bill"), "souther13.lib.pub.bill");
+        assert_eq!(behavior_symbol("lib.pub", "bill"), "souther17.lib.pub.bill");
     }
 
     /// What the reading rests on. Were this admitted, `a.b` / `c` and `a` / `b.c` would be spelt
@@ -4439,7 +4995,7 @@ mod tests {
     fn each_row_of_a_behavior_is_its_own_symbol() {
         assert_eq!(
             example_symbol("calculation", "add", 0),
-            "souther13.calculation.add$example$0"
+            "souther17.calculation.add$example$0"
         );
         assert_ne!(
             example_symbol("calculation", "add", 0),
@@ -4454,7 +5010,7 @@ mod tests {
     #[test]
     fn an_entry_and_its_boundary_are_two_symbols() {
         let entry = behavior_symbol("shop", "quote");
-        assert_eq!(boundary_symbol(&entry), "souther13.shop.quote$boundary");
+        assert_eq!(boundary_symbol(&entry), "souther17.shop.quote$boundary");
         assert_ne!(boundary_symbol(&entry), entry);
         assert_ne!(
             boundary_symbol(&example_symbol("shop", "quote", 0)),
@@ -4525,7 +5081,7 @@ mod tests {
     fn a_published_value_is_reached_by_its_module_and_its_name() {
         assert_eq!(
             value_symbol("pricing", "standard"),
-            "souther13.pricing$value$standard"
+            "souther17.pricing$value$standard"
         );
     }
 
@@ -4563,7 +5119,7 @@ mod tests {
     fn a_type_is_built_through_its_module_and_its_name() {
         assert_eq!(
             constructor_symbol("pricing", "Amount"),
-            "souther13.pricing$construct$Amount"
+            "souther17.pricing$construct$Amount"
         );
     }
 
@@ -4583,7 +5139,7 @@ mod tests {
     fn what_decides_a_construction_is_reached_by_the_types_module_and_name() {
         assert_eq!(
             checked_constructor_symbol("pricing", "Amount"),
-            "souther13.pricing$checked$Amount"
+            "souther17.pricing$checked$Amount"
         );
     }
 
@@ -4613,23 +5169,23 @@ mod tests {
     fn a_host_reaches_a_type_under_its_module_and_its_name() {
         assert_eq!(
             host_constructor_symbol("pricing", "Amount"),
-            "souther13_m_pricing_t_Amount_construct"
+            "souther17_m_pricing_t_Amount_construct"
         );
         assert_eq!(
             host_field_symbol("pricing", "Amount", "value"),
-            "souther13_m_pricing_t_Amount_f_value"
+            "souther17_m_pricing_t_Amount_f_value"
         );
         assert_eq!(
             host_case_symbol("pricing", "Result"),
-            "souther13_m_pricing_t_Result_case"
+            "souther17_m_pricing_t_Result_case"
         );
         assert_eq!(
             host_decode_symbol("pricing", "Amount"),
-            "souther13_m_pricing_t_Amount_decode"
+            "souther17_m_pricing_t_Amount_decode"
         );
         assert_eq!(
             host_encode_symbol("pricing", "Amount"),
-            "souther13_m_pricing_t_Amount_encode"
+            "souther17_m_pricing_t_Amount_encode"
         );
     }
 
@@ -4637,15 +5193,15 @@ mod tests {
     fn a_host_reaches_a_behavior_and_a_value_under_their_module() {
         assert_eq!(
             host_behavior_symbol("lib.shop", "quote"),
-            "souther13_m_lib_m_shop_b_quote"
+            "souther17_m_lib_m_shop_b_quote"
         );
         assert_eq!(
             host_value_symbol("lib.shop", "standard"),
-            "souther13_m_lib_m_shop_v_standard"
+            "souther17_m_lib_m_shop_v_standard"
         );
         assert_eq!(
             host_behavior_answer_case_symbol("lib.shop", "find"),
-            "souther13_m_lib_m_shop_b_find_answer_case"
+            "souther17_m_lib_m_shop_b_find_answer_case"
         );
     }
 
@@ -4658,7 +5214,7 @@ mod tests {
                 &HostShape::Leaf(Value),
                 HostListOperation::Construct
             ),
-            "souther13_m_shop_l_value_construct"
+            "souther17_m_shop_l_value_construct"
         );
         assert_eq!(
             host_list_symbol(
@@ -4666,7 +5222,7 @@ mod tests {
                 &HostShape::Option(Box::new(HostShape::Leaf(Int))),
                 HostListOperation::At
             ),
-            "souther13_m_lib_m_shop_l_o_int_at"
+            "souther17_m_lib_m_shop_l_o_int_at"
         );
         assert_eq!(
             host_list_symbol(
@@ -4677,7 +5233,7 @@ mod tests {
                 ]))),
                 HostListOperation::Length
             ),
-            "souther13_m_shop_l_l_t2_int_o_bool_length"
+            "souther17_m_shop_l_l_t2_int_o_bool_length"
         );
     }
 
@@ -4690,11 +5246,11 @@ mod tests {
         };
         assert_eq!(
             host_function_symbol("shop", &function, HostFunctionOperation::Call),
-            "souther13_m_shop_fn_f2_int_string_o_int_call"
+            "souther17_m_shop_fn_f2_int_string_o_int_call"
         );
         assert_eq!(
             host_function_symbol("shop", &function, HostFunctionOperation::Implement),
-            "souther13_m_shop_fn_f2_int_string_o_int_implement"
+            "souther17_m_shop_fn_f2_int_string_o_int_implement"
         );
     }
 
@@ -4778,11 +5334,11 @@ mod tests {
     fn a_name_that_is_not_ascii_letters_and_digits_is_escaped() {
         assert_eq!(
             host_behavior_symbol("shop", "foo_bar"),
-            "souther13_m_shop_b_foo__bar"
+            "souther17_m_shop_b_foo__bar"
         );
         assert_eq!(
             host_behavior_symbol("shop", "数量"),
-            "souther13_m_shop_b__u6570__u91cf_"
+            "souther17_m_shop_b__u6570__u91cf_"
         );
     }
 
@@ -4792,7 +5348,7 @@ mod tests {
     fn a_type_is_read_through_its_module_and_its_name() {
         assert_eq!(
             reader_symbol("pricing", "Amount"),
-            "souther13.pricing$read$Amount"
+            "souther17.pricing$read$Amount"
         );
     }
 
@@ -5018,7 +5574,12 @@ mod tests {
         assert!(i32::try_from(*super::RESERVED.end()).is_ok());
         assert!(!super::RESERVED.contains(&super::ANSWERED));
         let mut seen = vec![super::ANSWERED];
-        for (name, number) in HOST_STATUSES.iter().chain(EXAMPLE_STATUSES) {
+        for (name, number) in HOST_STATUSES
+            .iter()
+            .chain(EXECUTION_STATUSES)
+            .chain(ADMISSION_STATUSES)
+            .chain(EXAMPLE_STATUSES)
+        {
             assert!(!seen.contains(number), "{name} answers {number} twice");
             assert!(
                 super::RESERVED.contains(number),
@@ -5029,5 +5590,16 @@ mod tests {
         assert!(!IMPLEMENTATION_ANSWERS.contains(&INJECTION_UNBOUND));
         assert!(!IMPLEMENTATION_ANSWERS.contains(&INJECTION_PROTOCOL_VIOLATION));
         assert!(!IMPLEMENTATION_ANSWERS.contains(&FAKE_NO_OUTPUT));
+        assert!(!IMPLEMENTATION_ANSWERS.contains(&super::RUN_NO_ROOM));
+        assert!(!IMPLEMENTATION_ANSWERS.contains(&super::HOST_ADMISSION_DUPLICATE_KEY));
+    }
+
+    /// Written is the byte a truth that it wrote is, and no place the byte false is, so a function
+    /// answering one and a function answering the other are read alike where nothing but room is
+    /// asked. That the three are three is held where they are stated.
+    #[test]
+    fn written_is_what_a_truth_that_it_wrote_is() {
+        assert_eq!(super::SETTLED_WROTE, 1);
+        assert_eq!(super::SETTLED_NO_PLACE, 0);
     }
 }

@@ -1,9 +1,7 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -40,7 +38,9 @@ class AGoHostIsToldWhichClauseItsValueBreaksTest {
             	"strings"
 
             	"example.com/members"
-            	model "example.com/members/members"
+            	"example.com/members/members/data/declared/Line"
+            	"example.com/members/members/data/declared/MemberId"
+            	"example.com/members/members/data/declared/Title"
 
             	"github.com/raoh-project/raoh-go"
             )
@@ -77,15 +77,15 @@ class AGoHostIsToldWhichClauseItsValueBreaksTest {
             		panic(err)
             	}
             	err = library.Run(func(r *members.Run) error {
-            		compared("shaped", said(model.NewMemberId(r, "x1")), said(model.DecodeMemberId(r, []byte(`"x1"`))))
-            		compared("named", said(model.NewTitle(r, "  ")), said(model.DecodeTitle(r, []byte(`"  "`))))
-            		compared("counted", said(model.NewLine(r, 0, 1)), said(model.DecodeLine(r, []byte(`{"quantity":0,"price":1}`))))
-            		compared("priced", said(model.NewLine(r, 1, -1)), said(model.DecodeLine(r, []byte(`{"quantity":1,"price":-1}`))))
-            		held, err := model.NewMemberId(r, "M12345")
+            		compared("shaped", said(MemberId.New(r, "x1")), said(MemberId.Decode(r, []byte(`"x1"`))))
+            		compared("named", said(Title.New(r, "  ")), said(Title.Decode(r, []byte(`"  "`))))
+            		compared("counted", said(Line.New(r, 0, 1)), said(Line.Decode(r, []byte(`{"quantity":0,"price":1}`))))
+            		compared("priced", said(Line.New(r, 1, -1)), said(Line.Decode(r, []byte(`{"quantity":1,"price":-1}`))))
+            		held, err := MemberId.New(r, "M12345")
             		if err != nil {
             			panic(err)
             		}
-            		fmt.Printf("held: %s\\n", held.Encode())
+            		fmt.Printf("held: %s\\n", MemberId.Encode(held))
             		return nil
             	})
             	if err != nil {
@@ -94,9 +94,12 @@ class AGoHostIsToldWhichClauseItsValueBreaksTest {
             }
             """;
 
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/members", MEMBERS);
+
     @Test
-    void aConstructionIsRefusedWithTheIssueItsDecoderAnswers(@TempDir Path into) throws Exception {
-        String said = GoHost.ran(into, MEMBERS, "example.com/members", HOST);
+    void aConstructionIsRefusedWithTheIssueItsDecoderAnswers() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 shaped: [ invalid_format pattern=M[0-9]{5}] true

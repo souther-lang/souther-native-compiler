@@ -574,14 +574,19 @@ class AKernelAnswersWhatTheJvmAnswersTest {
                 | "not held" : (21, 1) -> "none"
             """;
 
+    private static final Fixture<Running> INT_BUILT = Running.fixture(INT);
+    private static final Fixture<Running> TEXT_BUILT = Running.fixture(TEXT);
+    private static final Fixture<Running> MATCHING_BUILT = Running.fixture(MATCHING);
+    private static final Fixture<Running> LISTS_BUILT = Running.fixture(LISTS);
+
     @Test
     void everyIntKernelRowHolds() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(INT);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(INT_BUILT);
     }
 
     @Test
     void everyStringKernelRowHolds() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(TEXT);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(TEXT_BUILT);
     }
 
     /**
@@ -590,12 +595,12 @@ class AKernelAnswersWhatTheJvmAnswersTest {
      */
     @Test
     void everyPatternRowHolds() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(MATCHING);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(MATCHING_BUILT);
     }
 
     @Test
     void everyListAndOptionKernelRowHolds() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(LISTS);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(LISTS_BUILT);
     }
 
     /**
@@ -605,7 +610,7 @@ class AKernelAnswersWhatTheJvmAnswersTest {
      */
     @Test
     void aListOrOptionKernelEndsTheRunWhereItsContractOrItsFunctionSays() throws Exception {
-        Asked lists = new Asked(LISTS);
+        Asked lists = new Asked(LISTS_BUILT.get());
         ObservedValue largest = integer(9223372036854775807L);
         ObservedValue past = integer(4611686018427387904L);
         assertThat(lists.outcome("totalPast", largest))
@@ -627,7 +632,7 @@ class AKernelAnswersWhatTheJvmAnswersTest {
     /** A difference or a product no {@code Int} holds ends the run, and so does a zero divisor. */
     @Test
     void anIntKernelEndsTheRunWhereItsContractSays() throws Exception {
-        Asked ints = new Asked(INT);
+        Asked ints = new Asked(INT_BUILT.get());
         assertThat(ints.outcome("less", integer(-9223372036854775807L), integer(2)))
                 .isEqualTo(ended(AbortKind.REQUIRED_FORM_HAS_NO_PLACE));
         assertThat(ints.outcome("times", integer(4611686018427387904L), integer(2)))
@@ -645,7 +650,7 @@ class AKernelAnswersWhatTheJvmAnswersTest {
      */
     @Test
     void aStringKernelEndsTheRunWhereItsContractSays() throws Exception {
-        Asked texts = new Asked(TEXT);
+        Asked texts = new Asked(TEXT_BUILT.get());
         assertThat(texts.outcome("sliced", integer(0), integer(5), text("abcd")))
                 .isEqualTo(ended(AbortKind.INVALID_BOUNDS));
         assertThat(texts.outcome("sliced", integer(-1), integer(1), text("a")))
@@ -680,18 +685,15 @@ class AKernelAnswersWhatTheJvmAnswersTest {
         return new RunOutcome.Aborted(kind);
     }
 
-    /**
-     * A program checked once and asked as many questions as a test has: checking one runs every
-     * row it states on the JVM, which is paid for each program and not for each question.
-     */
+    /** A program the class declared, asked as many questions as a test has. */
     private static final class Asked {
 
         private final CheckedProgram program;
         private final Running running;
 
-        Asked(String source) {
-            this.program = Checked.of(List.of(source));
-            this.running = Running.of(program);
+        Asked(Running running) {
+            this.program = running.program();
+            this.running = running;
         }
 
         RunOutcome outcome(String behavior, ObservedValue... handed) throws Exception {

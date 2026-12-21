@@ -6,6 +6,10 @@ import (
 
 	"example.com/go-cart/model"
 	"example.com/go-cart/model/com/example/cart/domain"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/Orderer"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/ProductId"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/Quantity"
+	"example.com/go-cart/model/com/example/cart/domain/data/declared/UserId"
 )
 
 // Request bodies, read into the arguments of a behavior.
@@ -33,9 +37,9 @@ type addItemArgs struct {
 // addItemRequest reads {"userId":"…","productId":"…","quantity":n} as the arguments of addItemToCart.
 func addItemRequest(r *model.Run) raoh.Decoder[any, addItemArgs] {
 	return raoh.Object(raoh.Fields().
-		Field("userId", id(r, domain.NewUserId)).
-		Field("productId", id(r, domain.NewProductId)).
-		Field("quantity", domain.QuantityDecoder(r)),
+		Field("userId", id(r, UserId.New)).
+		Field("productId", id(r, ProductId.New)).
+		Field("quantity", Quantity.Decoder(r)),
 	).Map(func(u domain.UserId, p domain.ProductId, q domain.Quantity) addItemArgs {
 		return addItemArgs{u, p, q}
 	})
@@ -49,12 +53,12 @@ type checkoutArgs struct {
 // checkoutRequest reads {"userId":"…","orderer":{…}} as a user and an orderer.
 func checkoutRequest(r *model.Run) raoh.Decoder[any, checkoutArgs] {
 	return raoh.Object(raoh.Fields().
-		Field("userId", id(r, domain.NewUserId)).
+		Field("userId", id(r, UserId.New)).
 		Field("orderer", members([]member{
 			text("email", raoh.String().Trim().ToLower().Email()),
 			text("name", raoh.String().Trim()),
 			text("companyName", raoh.String().Trim()),
-		}, domain.OrdererDecoder(r))),
+		}, Orderer.Decoder(r))),
 	).Map(func(u domain.UserId, o domain.Orderer) checkoutArgs { return checkoutArgs{u, o} })
 }
 
@@ -67,7 +71,7 @@ type listQuery struct {
 // every other input is; a page or a size that is not a number is the first page of twenty.
 func listRequest(r *model.Run) raoh.Decoder[any, listQuery] {
 	return raoh.Object(raoh.Fields().
-		Field("userId", id(r, domain.NewUserId).Map(domain.UserId.Value)).
+		Field("userId", id(r, UserId.New).Map(domain.UserId.Value)).
 		Field("page", count(0, 0)).
 		Field("size", count(1, 20)),
 	).Map(func(user string, page, size int64) listQuery { return listQuery{user, page, size} })

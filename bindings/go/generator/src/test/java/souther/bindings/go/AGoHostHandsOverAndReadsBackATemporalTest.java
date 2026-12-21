@@ -1,9 +1,7 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -48,6 +46,12 @@ class AGoHostHandsOverAndReadsBackATemporalTest {
 
             	"example.com/calendar"
             	"example.com/calendar/cal"
+            	"example.com/calendar/cal/behavior/clockOf"
+            	"example.com/calendar/cal/behavior/later"
+            	"example.com/calendar/cal/behavior/parsed"
+            	"example.com/calendar/cal/behavior/seen"
+            	"example.com/calendar/cal/behavior/shifted"
+            	"example.com/calendar/cal/data/declared/Booking"
 
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             )
@@ -74,25 +78,25 @@ class AGoHostHandsOverAndReadsBackATemporalTest {
             	}
             	err = library.Run(func(r *calendar.Run) error {
             		leap := date(2024, 2, 28)
-            		fmt.Printf("shifted: %s\\n", made(cal.Shifted(r, leap, 1)))
-            		fmt.Printf("shifted back: %s\\n", made(cal.Shifted(r, date(1, 1, 1), -1)))
+            		fmt.Printf("shifted: %s\\n", made(shifted.Call(r, leap, 1)))
+            		fmt.Printf("shifted back: %s\\n", made(shifted.Call(r, date(1, 1, 1), -1)))
             		for _, ymd := range [][3]int64{{2023, 2, 29}, {2024, 2, 29}} {
-            			switch it := made(cal.Parsed(r, ymd[0], ymd[1], ymd[2])).(type) {
-            			case cal.DateOrMissingDate:
+            			switch it := made(parsed.Call(r, ymd[0], ymd[1], ymd[2])).(type) {
+            			case parsed.ResultDate:
             				fmt.Printf("parsed: %s\\n", it.Value)
             			case cal.Missing:
             				fmt.Printf("parsed: missing\\n")
             			}
             		}
             		at := souther.NewDateTime(leap, clock(9, 30, 15))
-            		fmt.Printf("clock: %s\\n", made(cal.ClockOf(r, at)))
+            		fmt.Printf("clock: %s\\n", made(clockOf.Call(r, at)))
             		early := made(souther.NewInstant(-1, 500_000_000))
             		late := made(souther.NewInstant(1_700_000_000, 123_000))
-            		fmt.Printf("later: %v %v\\n", made(cal.Later(r, early, late)), made(cal.Later(r, late, early)))
-            		fmt.Printf("seen: %s\\n", made(cal.Seen(r, late)))
-            		booking := made(cal.NewBooking(r, leap, clock(7, 5, 0), at, early))
+            		fmt.Printf("later: %v %v\\n", made(later.Call(r, early, late)), made(later.Call(r, late, early)))
+            		fmt.Printf("seen: %s\\n", made(seen.Call(r, late)))
+            		booking := made(Booking.New(r, leap, clock(7, 5, 0), at, early))
             		fmt.Printf("booking: %s %s %s %d\\n", booking.Day(), booking.Start(), booking.At(), booking.Seen().Nano())
-            		fmt.Printf("encoded: %s\\n", booking.Encode())
+            		fmt.Printf("encoded: %s\\n", Booking.Encode(booking))
             		return nil
             	})
             	if err != nil {
@@ -103,9 +107,12 @@ class AGoHostHandsOverAndReadsBackATemporalTest {
             }
             """;
 
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/calendar", CALENDAR);
+
     @Test
-    void aTemporalIsTheRuntimesTypeHeldAsItsNumbers(@TempDir Path into) throws Exception {
-        String said = GoHost.ran(into, CALENDAR, "example.com/calendar", HOST);
+    void aTemporalIsTheRuntimesTypeHeldAsItsNumbers() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 shifted: 2024-02-29

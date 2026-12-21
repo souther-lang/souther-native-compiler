@@ -10,8 +10,8 @@ use Raoh\CallableDecoder;
 use Raoh\Decoder;
 use Raoh\Err;
 use Raoh\Issue;
-use Raoh\Input\JsonNumber;
-use Raoh\Input\JsonObject;
+use Raoh\Input\InputModel;
+use Raoh\Input\Kind;
 use Raoh\Issues;
 use Raoh\Value\Temporal\LocalDate;
 use Raoh\Value\Temporal\LocalDateTime;
@@ -39,7 +39,7 @@ final class Session
     private readonly int $order;
 
     /**
-     * @var array<string, Bound> what each behavior called through `Behaviors` is constructed as, by
+     * @var array<string, Bound> what each behavior called through its class's `call` is constructed as, by
      *      the binding it was called through and its declared name
      */
     private array $constructed = [];
@@ -111,6 +111,34 @@ final class Session
         return $this->made[spl_object_id($slot) . ' ' . spl_object_id($closure)] ??= $make();
     }
 
+    /**
+     * What an implementation threw in the call into the library going through this session, kept
+     * while the library answers that call with `HOST_EXCEPTION`, to be thrown again where it
+     * returns to PHP. PHP cannot throw through a C frame, so the same instance crosses the library
+     * as a status and comes back out whole.
+     *
+     * Kept by the call's session and dropped where the next call starts, so what one call left is
+     * never what another call is answered with, of this run or any other.
+     */
+    private ?\Throwable $thrown = null;
+
+    /**
+     * @internal Keeps what an implementation threw for the call going through this session, where
+     * nothing is kept for it yet: the first is what the library was told of, and stopped for.
+     */
+    public function threw(\Throwable $thrown): void
+    {
+        $this->thrown ??= $thrown;
+    }
+
+    /** @internal What an implementation threw in the call that has just returned, no longer kept. */
+    public function thrown(): ?\Throwable
+    {
+        $thrown = $this->thrown;
+        $this->thrown = null;
+        return $thrown;
+    }
+
     /** @internal Keeps `$it` for as long as this run is going: a value of the run reads it. */
     public function keep(object $it): void
     {
@@ -167,6 +195,8 @@ final class Session
                 'a computation was started through the session of a run with another run going'
                 . ' inside it; start it through the session of the innermost run');
         }
+        // A call starts here: nothing an earlier one left is this one's.
+        $this->thrown = null;
         return $ffi;
     }
 
@@ -375,18 +405,15 @@ final class Session
      * Each element is handed over as `$words` makes it, one word for each of `$columns`, which are
      * what C calls each word; the library is handed a column of each word, every element's at its
      * index. The columns are read for the length of the call and not kept, and the list is made in
-     * this run, which is why the call is started through the innermost run's session.
+     * this run, which is why the call is started through the innermost run's session. What the
+     * binding hands here it has asked of as the list it is, every element of it, before.
      *
      * @param list<string> $columns
-     * @param array<mixed> $elements
+     * @param list<mixed> $elements
      * @param \Closure(mixed): list<mixed> $words
      */
     public function list(string $construct, array $columns, array $elements, \Closure $words): CData
     {
-        if (!array_is_list($elements)) {
-            throw new \InvalidArgumentException(
-                'an array handed to a Souther library as a list has keys other than 0, 1, 2 and on');
-        }
         $ffi = $this->call();
         $count = count($elements);
         $held = array_map(
@@ -458,8 +485,8 @@ final class Session
     /** @internal Throws what a status other than `ANSWERED` means. */
     public function answered(int $status): void
     {
-        if ($status !== $this->library->status('ANSWERED')) {
-            throw $this->library->failure($status);
+        if ($status !== $this->library->answeredStatus()) {
+            throw $this->library->failure($status, $this->thrown());
         }
     }
 
@@ -477,90 +504,135 @@ final class Session
     {
         $this->answered($status);
         $ffi = $this->ffi();
+        // Each of the four a reading comes to is read as itself and nothing by elimination: a
+        // number that is none of them is the library answering what its binding does not say a
+        // reading comes to, which no reading of the text was. No host value in the bytes is this
+        // runtime breaking the form it wrote them in, and no input of the host's.
         $outcome = $ffi->souther_decoded_outcome($reading);
-        if ($outcome === $this->library->outcome('VALUE')) {
-            return Result::ok($made($ffi->souther_decoded_value($reading)));
-        }
-        if ($outcome === $this->library->outcome('ISSUES')) {
-            return Result::err($this->issues($reading));
-        }
-        $at = $ffi->souther_decoded_malformed_at($reading);
-        return Result::fail(Path::root(), 'invalid_format', "the text stops being JSON at byte {$at}");
+        return match ($outcome) {
+            $this->library->outcome('VALUE') =>
+                Result::ok($made($ffi->souther_decoded_value($reading))),
+            $this->library->outcome('ISSUES') => Result::err($this->issues($reading)),
+            $this->library->outcome('MALFORMED') => Result::fail(Path::root(), 'invalid_format',
+                "the text stops being JSON at byte {$ffi->souther_decoded_malformed_at($reading)}"),
+            $this->library->outcome('UNREADABLE') => throw new \LogicException(
+                'the library read no host value in what this runtime wrote'),
+            default => throw new \LogicException(
+                "the library answered a reading outcome {$outcome} its binding does not name"),
+        };
     }
 
     /**
      * @internal A type's reading of a host's value as a raoh-php decoder, which a host composes with
      * its own the way a JVM host composes a type's `decoder()`.
      *
-     * What it is handed is a PHP value, and PHP's one container is an ordered map: a list is the
-     * array keyed by its indices, and the empty list and the empty object are one value. So the
-     * value is written with every array as an object keyed as PHP keyed it, which keeps everything
-     * the value says and adds nothing it does not, and `$decode` hands that to the library's reading
-     * of a host's value, which takes an array keyed by its indices as a list where the declaration
-     * holds one there and as an object where it holds one of those. Text written with `json_encode`
-     * would instead have guessed each array into one or the other, and guessed an empty one into a
-     * list. What the library finds wrong is found at the path the decoder was reached at. A float
-     * stays one, so a `1.0` handed where an `Int` is taken is refused rather than read as `1`.
+     * What it is handed is a PHP value, and it is handed to the library as raoh-php's
+     * {@see InputModel} reads it (the host value form): each place the kind raoh-php says it is,
+     * `[]` as the empty array or object PHP does not tell apart, a number as its lexeme, and a value
+     * the input model has no place for as what raoh-php names it. Whether the type takes it, and
+     * what is wrong where it does not, is the library's to say, at the path the decoder was reached
+     * at, as it says it of text: a non-empty list is no object, and a `stdClass` no list.
      *
-     * It holds no session: `$decode` finds the run it reads in when it is called, so a decoder can be
-     * made once and kept, as a JVM host keeps one in a constant.
+     * It holds no session: `$decodeHost` finds the run it reads in when it is called, so a decoder
+     * can be made once and kept, as a JVM host keeps one in a constant.
      *
      * @template T
-     * @param \Closure(string): Result<T> $decode
+     * @param \Closure(string): Result<T> $decodeHost
      * @return Decoder<mixed, T>
      */
-    public static function decoder(\Closure $decode): Decoder
+    public static function decoder(\Closure $decodeHost): Decoder
     {
-        return CallableDecoder::of(static function (mixed $in, ?Path $path = null) use ($decode): Result {
-            $at = $path ?? Path::root();
-            try {
-                $json = self::written($in, 512);
-            } catch (\JsonException $unwritten) {
-                return Result::fail($at, 'type_mismatch', 'a value no JSON writes: ' . $unwritten->getMessage());
-            }
-            $read = $decode($json);
-            return $read instanceof Err ? Result::err($read->issues->rebase($at)) : $read;
+        return CallableDecoder::of(static function (mixed $in, ?Path $path = null) use ($decodeHost): Result {
+            $read = $decodeHost(self::hostValue($in, 0));
+            return $read instanceof Err ? Result::err($read->issues->rebase($path ?? Path::root())) : $read;
         });
     }
 
+    /** The tags of the host value form, which are the ABI generation's (`HOST_VALUE_*`). */
+    private const HOST_VALUE_MISSING = 0;
+    private const HOST_VALUE_NULL = 1;
+    private const HOST_VALUE_FALSE = 2;
+    private const HOST_VALUE_TRUE = 3;
+    private const HOST_VALUE_STRING = 4;
+    private const HOST_VALUE_NUMBER = 5;
+    private const HOST_VALUE_ARRAY = 7;
+    private const HOST_VALUE_OBJECT = 8;
+    private const HOST_VALUE_EMPTY_ARRAY_OR_OBJECT = 9;
+    private const HOST_VALUE_UNSUPPORTED = 10;
+    private const HOST_VALUE_DEEPER = 11;
+    /** How many containers the form nests at most, as many as text may. */
+    private const HOST_VALUE_DEEPEST = 200;
     /**
-     * `$in` as the JSON the library reads, each array an object keyed as PHP keyed it. raoh-php
-     * reads JSON text into values of its own, an object as a {@see JsonObject} and a number as a
-     * {@see JsonNumber} that keeps the text it was written as, and those are written as what they
-     * are: the object its members, and the number its text, so `1.50` reaches the library as `1.50`
-     * and not as the float nearest it. Nested deeper than `$depth` is refused, as json_encode
-     * refuses it.
-     *
-     * @throws \JsonException where the value holds what JSON does not write
+     * The tags that open a container, which the deepest counts, an empty one included: the
+     * generation's `HOST_VALUE_CONTAINERS`, which the reading counts by.
      */
-    private static function written(mixed $in, int $depth): string
+    private const HOST_VALUE_CONTAINERS = [
+        self::HOST_VALUE_ARRAY,
+        self::HOST_VALUE_OBJECT,
+        self::HOST_VALUE_EMPTY_ARRAY_OR_OBJECT,
+    ];
+
+    /**
+     * `$in`, which `$depth` containers hold, in the host value form. The tag is settled first, and
+     * whether the place is past the deepest is asked of the tag, as the reading asks it: a
+     * container deeper than the form nests is written as going on deeper in its place, which the
+     * reading comes to as it comes to text that nests deeper; so this calls itself at most that
+     * deep.
+     */
+    private static function hostValue(mixed $in, int $depth): string
     {
-        if ($depth < 0) {
-            throw new \JsonException('nested deeper than ' . 512);
-        }
-        if ($in instanceof JsonNumber) {
-            return $in->lexeme;
-        }
-        $members = match (true) {
-            $in instanceof JsonObject => array_map(
-                static fn (string $name): array => [$name, $in->get($name)],
-                $in->names(),
-            ),
-            is_array($in) => array_map(
-                static fn (int|string $key, mixed $value): array => [(string) $key, $value],
-                array_keys($in),
-                array_values($in),
-            ),
-            default => null,
+        $tag = match (InputModel::kind($in)) {
+            Kind::Missing => self::HOST_VALUE_MISSING,
+            Kind::Null => self::HOST_VALUE_NULL,
+            Kind::Boolean => $in ? self::HOST_VALUE_TRUE : self::HOST_VALUE_FALSE,
+            Kind::String => self::HOST_VALUE_STRING,
+            Kind::Number => self::HOST_VALUE_NUMBER,
+            Kind::ArrayOrObject => self::HOST_VALUE_EMPTY_ARRAY_OR_OBJECT,
+            Kind::Array => self::HOST_VALUE_ARRAY,
+            Kind::Object => self::HOST_VALUE_OBJECT,
+            Kind::Outside => self::HOST_VALUE_UNSUPPORTED,
         };
-        if ($members === null) {
-            return json_encode($in, JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR);
+        if (\in_array($tag, self::HOST_VALUE_CONTAINERS, true) && $depth === self::HOST_VALUE_DEEPEST) {
+            return \chr(self::HOST_VALUE_DEEPER);
         }
-        return '{' . implode(',', array_map(
-            static fn (array $member): string => json_encode($member[0], JSON_THROW_ON_ERROR) . ':'
-                . self::written($member[1], $depth - 1),
-            $members,
-        )) . '}';
+        return \chr($tag) . match ($tag) {
+            self::HOST_VALUE_STRING => self::sized((string) InputModel::text($in)),
+            self::HOST_VALUE_NUMBER => self::sized((string) InputModel::lexeme($in)),
+            self::HOST_VALUE_ARRAY => self::counted(array_map(
+                static fn (mixed $element): string => self::hostValue($element, $depth + 1),
+                (array) InputModel::elements($in),
+            )),
+            self::HOST_VALUE_OBJECT => self::members((array) InputModel::members($in), $depth + 1),
+            self::HOST_VALUE_UNSUPPORTED => self::sized(InputModel::actual($in)),
+            default => '',
+        };
+    }
+
+    /**
+     * An object's members, which `$depth` containers hold, after how many there are: each name as
+     * text, since PHP keys a name such as "1" as the int 1, and its value.
+     *
+     * @param array<array-key, mixed> $members
+     */
+    private static function members(array $members, int $depth): string
+    {
+        $parts = [];
+        foreach ($members as $name => $member) {
+            $parts[] = self::sized((string) $name) . self::hostValue($member, $depth);
+        }
+        return self::counted($parts);
+    }
+
+    /** The parts of a container after how many there are. */
+    private static function counted(array $parts): string
+    {
+        return pack('P', \count($parts)) . implode('', $parts);
+    }
+
+    /** `$text` after its length. */
+    private static function sized(string $text): string
+    {
+        return pack('P', \strlen($text)) . $text;
     }
 
     /**
@@ -590,7 +662,7 @@ final class Session
             $code = $this->text($ffi->souther_issue_code($issue));
             $key = $this->text($ffi->souther_issue_message_key($issue));
             $issues = $issues->add(Issue::of(
-                self::path($this->text($ffi->souther_issue_path($issue))), $code, $code, $meta, $key));
+                $this->place($issue), $code, $code, $meta, $key));
         }
         return $issues;
     }
@@ -633,16 +705,27 @@ final class Session
         };
     }
 
-    /** A JSON pointer as Raoh holds a path. */
-    private static function path(string $pointer): Path
+    /**
+     * Where `$issue` was found, as raoh-php holds a path: its segments, each a key as it is and an
+     * index as its decimal, which is how raoh-php writes an index.
+     */
+    private function place(CData $issue): Path
     {
-        if ($pointer === '') {
-            return Path::root();
+        $ffi = $this->ffi();
+        $segments = [];
+        $steps = $ffi->souther_issue_steps($issue);
+        for ($at = 0; $at < $steps; $at++) {
+            $key = $ffi->souther_issue_step_key($issue, $at);
+            if ($key !== null && !FFI::isNull($key)) {
+                $segments[] = $this->text($key);
+                continue;
+            }
+            $index = $ffi->souther_issue_step_index($issue, $at);
+            if ($index < 0) {
+                throw new \LogicException('the library answers each step of an issue\'s place as a key or an index');
+            }
+            $segments[] = (string) $index;
         }
-        $segments = array_map(
-            static fn (string $segment): string => str_replace(['~1', '~0'], ['/', '~'], $segment),
-            explode('/', substr($pointer, 1)),
-        );
-        return Path::of(...$segments);
+        return $segments === [] ? Path::root() : Path::of(...$segments);
     }
 }

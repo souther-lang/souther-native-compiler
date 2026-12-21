@@ -64,11 +64,7 @@ fn laid_out(text: &str) -> DataDescription {
     written[TEXT_LENGTH as usize..][..SLOT as usize].copy_from_slice(&length.to_ne_bytes());
     written[TEXT_BYTES as usize..].copy_from_slice(text.as_bytes());
 
-    let mut held = DataDescription::new();
-    held.define(written.into_boxed_slice());
-    // Aligned as everything the arena answers is. The count before the text is read as a slot, and
-    // every access generated code makes to a string says its address is aligned rather than
-    // checking that it is.
-    held.set_align(SLOT as u64);
-    held
+    // Aligned as everything the arena answers is ([`crate::data`]): the count before the text is
+    // read as a slot.
+    crate::data(written.into_boxed_slice())
 }

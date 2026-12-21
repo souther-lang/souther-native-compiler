@@ -22,7 +22,7 @@ use crate::amount::{Amount, of_decimal_text, of_integer_text, plain_text};
 use crate::collection::{Hash, hash_of_parts};
 use crate::external::Form;
 use crate::kernels::answered;
-use crate::{Bool, Comparison, Count, Text, Value, souther_alloc, string_of, text};
+use crate::{Bool, Comparison, Count, Text, Value, handed_bytes, souther_alloc, string_of, text};
 use souther_exact::Rounding;
 use souther_native_abi::{SLOT, WHICH};
 use std::ptr;
@@ -154,8 +154,9 @@ unsafe fn of_parts(unscaled: *const Text, scale: i64) -> *mut Decimal {
 /// A `Decimal` of this integer and scale, for a caller outside a Souther program, written through
 /// `out` where they name one, and answering whether they did: the integer as integer text (an
 /// optional sign and ASCII digits, `length` bytes at `unscaled`) and the scale as a number a scale
-/// may be. Bytes that are not integer text, a count below nought and a scale past the 32-bit range
-/// name none, and are answered as that rather than ending the process: the runtime is what decides
+/// may be. Bytes that are not integer text, a count no bytes have (`handed_bytes`) and a scale past
+/// the 32-bit range name none, and are answered as that rather than ending the process: the runtime
+/// is what decides
 /// what a `Decimal` is, and a binding that checks first does so only to say it in its own words.
 ///
 /// Bytes and a count, and not a `String` of the runtime's layout: the unscaled digits are the
@@ -166,8 +167,8 @@ unsafe fn of_parts(unscaled: *const Text, scale: i64) -> *mut Decimal {
 ///
 /// # Safety
 ///
-/// `unscaled` points at `length` bytes that may be read, where `length` is above nought, and `out`
-/// is room for the address of a `Decimal`.
+/// `unscaled` points at `length` bytes that may be read, where `length` is above nought and
+/// `unscaled` is not null, and `out` is room for the address of a `Decimal`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn souther_decimal_of_parts(
     unscaled: *const u8,
@@ -175,12 +176,7 @@ pub unsafe extern "C" fn souther_decimal_of_parts(
     scale: i64,
     out: *mut *mut Decimal,
 ) -> Bool {
-    let named = usize::try_from(length.0).ok().and_then(|held| {
-        let bytes = if held == 0 {
-            &[][..]
-        } else {
-            unsafe { std::slice::from_raw_parts(unscaled, held) }
-        };
+    let named = unsafe { handed_bytes(unscaled, length) }.and_then(|bytes| {
         let written = std::str::from_utf8(bytes).ok()?;
         let scale = i32::try_from(scale).ok()?;
         souther_text::decimal_text(souther_text::Text::held(written))

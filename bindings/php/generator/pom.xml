@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.souther-lang</groupId>
         <artifactId>souther-native-parent</artifactId>
-        <version>0.4.2-SNAPSHOT</version>
+        <version>0.5.1-SNAPSHOT</version>
         <relativePath>../../../pom.xml</relativePath>
     </parent>
 
@@ -51,6 +51,20 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- The runtime's Binding class, whose PROTOCOL the classes are written for: copied in,
+                 so that the number is stated only there. -->
+            <resource>
+                <directory>${project.basedir}/../runtime/src</directory>
+                <includes>
+                    <include>Binding.php</include>
+                </includes>
+                <targetPath>souther/bindings/php/runtime</targetPath>
+            </resource>
+        </resources>
         <plugins>
             <!-- Which generator the jar is and what it is compatible with, read by the command before
                  any of the jar's code runs (souther.bindings.BindingApi). -->

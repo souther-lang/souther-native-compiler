@@ -1,7 +1,6 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -106,19 +105,24 @@ class AHostsConstructionAnswersWhatItsDecoderAnswersTest {
             }
             """;
 
-    @Test
-    void aConstructionIsAReadingOfTheIssueAndAClauseThatEndsIsItsStatus(@TempDir Path into)
-            throws Exception {
-        assertThat(HARNESS).doesNotContain("__asm__").doesNotContain("extern");
-        NativeCompiler.Library library = NativeCompiler.library(Checked.of(List.of(HELD)), into);
+    /** {@link #HARNESS} compiled against the header of {@link #HELD}'s library and linked. */
+    private static final Fixture<Path> HOST = Checked.fixture(HELD).map(program -> {
+        Path into = Fixture.directory("held");
+        NativeCompiler.Library library = NativeCompiler.library(program, into);
         Path source = into.resolve("host.c");
         Files.writeString(source, Running.spelt(HARNESS), StandardCharsets.UTF_8);
         Path executable = into.resolve("host");
         ran(List.of("cc", "-Wall", "-Werror", "-o", executable.toString(), source.toString(),
                 "-I", library.header().getParent().toString(), library.library().toString(),
                 "-Wl,-rpath," + library.library().getParent()));
+        return executable;
+    });
 
-        String said = ran(List.of(executable.toString()));
+    @Test
+    void aConstructionIsAReadingOfTheIssueAndAClauseThatEndsIsItsStatus() throws Exception {
+        assertThat(HARNESS).doesNotContain("__asm__").doesNotContain("extern");
+
+        String said = ran(List.of(HOST.get().toString()));
 
         assertThat(said).isEqualTo("""
                 name built: status 0, [ too_short too_short {"actual":{"int":2},"min":{"int":3}}]

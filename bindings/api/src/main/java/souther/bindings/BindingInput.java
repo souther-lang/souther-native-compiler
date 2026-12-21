@@ -8,6 +8,10 @@ package souther.bindings;
  *                     else of the program is reachable; every value that crosses in it is already
  *                     paired with the shape it crosses in ({@link ValueCrossing})
  * @param declarations the ABI the driver settled, carried over and not read
+ * @param fingerprint  which manifest and declarations the library was linked beside, worked out
+ *                     from the same bytes {@code manifest} was read from and {@code declarations}
+ *                     copies; the binding is written to refuse a library that answers another
  */
-public record BindingInput(Manifest manifest, Declarations declarations) {
+public record BindingInput(Manifest manifest, Declarations declarations,
+                           SurfaceFingerprint fingerprint) {
 }

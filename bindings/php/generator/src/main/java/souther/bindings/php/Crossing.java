@@ -105,14 +105,93 @@ sealed interface Crossing {
         };
     }
 
-    /** A value PHP hands the library. */
+    /**
+     * A value PHP hands the library.
+     *
+     * <p>What a value is handed over as is written only of a value its admission has asked of
+     * ({@link #admit}): {@link #words} takes a {@link Checked}, which nothing outside this file
+     * makes. So no code this binding writes hands the library a value nothing asked of.
+     */
     sealed interface Given extends Crossing {
 
-        /** The PHP expressions handing {@code value} over, one for each of {@link #words()}. */
-        List<String> given(String value, String session);
+        /**
+         * Whether PHP converts a value of another type into {@link #phpType()} where a parameter
+         * typed so is handed it, as a file without {@code strict_types} does for a scalar: an
+         * {@code int}, a {@code bool} or a {@code string}, held in itself, an optional or a union.
+         * An array, a class and a closure are refused and never converted.
+         */
+        boolean coerced();
 
-        /** A PHP expression true where {@code value} is a value of this. */
-        String holds(String value);
+        /**
+         * What a parameter taking a value of this is declared as: {@code mixed} where PHP would
+         * convert what it is handed ({@link #coerced()}), so the value admission asks of is the
+         * one the caller handed, and the type itself otherwise.
+         */
+        default String parameterType() {
+            return coerced() ? "mixed" : phpType();
+        }
+
+        /**
+         * A PHP expression true where {@code value} is a value of this, everything it holds asked
+         * of: each element of a list, each member of a tuple, what an optional holds.
+         */
+        String admits(String value);
+
+        /**
+         * The PHP expressions handing {@code value} over, one for each of {@link #words()}. Only
+         * what {@link #admits} has asked of reaches here.
+         */
+        List<String> words(Checked value, String session);
+    }
+
+    /**
+     * A PHP expression naming a value {@link Given#admits} has been asked of, as the value of the
+     * type it was asked as. Made only in this file: by {@link #admit}, and by a crossing of a value
+     * that holds others, for what it holds, which its own question asked of too.
+     */
+    final class Checked {
+
+        private final String expression;
+
+        private Checked(String expression) {
+            this.expression = expression;
+        }
+
+        String expression() {
+            return expression;
+        }
+
+        /** What this value holds at {@code access}, such as {@code [0]}, asked of with it. */
+        private Checked at(String access) {
+            return new Checked(expression + access);
+        }
+    }
+
+    /**
+     * What handing a value over is written as: a PHP statement asking of the value and throwing a
+     * {@code \TypeError} saying {@code refused} where it is not one of the type, and otherwise
+     * writing what it is handed over as into a variable, and the words, read out of that variable.
+     * The words are good only after the statement.
+     */
+    record Admission(String statement, List<String> words) {
+
+        public Admission {
+            words = List.copyOf(words);
+        }
+    }
+
+    /**
+     * Handing {@code value} over as a value of {@code given}: asked of, and its words written into
+     * {@code into}, a variable the code it is written in holds no other.
+     */
+    static Admission admit(Given given, String value, String into, String session,
+                           String refused) {
+        List<String> words = given.words(new Checked(value), session);
+        String statement = "$" + into + " = (" + given.admits(value) + ") ? ["
+                + String.join(", ", words) + "] : throw new \\TypeError('"
+                + refused.replace("\\", "\\\\").replace("'", "\\'") + "');";
+        return new Admission(statement, IntStream.range(0, words.size())
+                .mapToObj(at -> "$" + into + "[" + at + "]").toList());
     }
 
     /** A value the library hands PHP. */
@@ -218,7 +297,16 @@ sealed interface Crossing {
         }
 
         @Override
-        public List<String> given(String value, String session) {
+        public boolean coerced() {
+            return switch (kind) {
+                case INT, BOOL, STRING -> true;
+                case DECIMAL, DATE, TIME, DATETIME, INSTANT, PRODUCT, SUM -> false;
+            };
+        }
+
+        @Override
+        public List<String> words(Checked checked, String session) {
+            String value = checked.expression();
             return List.of(switch (kind) {
                 case INT -> value;
                 case BOOL -> "(" + value + " ? 1 : 0)";
@@ -228,12 +316,12 @@ sealed interface Crossing {
                 case TIME -> session + "->time(" + value + ")";
                 case DATETIME -> session + "->dateTime(" + value + ")";
                 case INSTANT -> session + "->instant(" + value + ")";
-                case PRODUCT, SUM -> value + "->nativeHandle()->borrow(" + session + ")";
+                case PRODUCT, SUM -> value + "->_nativeHandle()->borrow(" + session + ")";
             });
         }
 
         @Override
-        public String holds(String value) {
+        public String admits(String value) {
             return switch (kind) {
                 case INT -> "\\is_int(" + value + ")";
                 case BOOL -> "\\is_bool(" + value + ")";
@@ -314,10 +402,16 @@ sealed interface Crossing {
         }
 
         @Override
-        public List<String> given(String value, String session) {
-            String held = wraps(of) ? value + "->value" : value;
+        public boolean coerced() {
+            return of.coerced();
+        }
+
+        @Override
+        public List<String> words(Checked checked, String session) {
+            String value = checked.expression();
+            Checked held = wraps(of) ? checked.at("->value") : checked;
             List<String> words = new ArrayList<>(List.of("(" + value + " !== null ? 1 : 0)"));
-            List<String> inner = of.given(held, session);
+            List<String> inner = of.words(held, session);
             List<Word> innerWords = of.words();
             for (int at = 0; at < inner.size(); at++) {
                 words.add("(" + value + " !== null ? " + inner.get(at) + " : "
@@ -327,9 +421,9 @@ sealed interface Crossing {
         }
 
         @Override
-        public String holds(String value) {
+        public String admits(String value) {
             String held = wraps(of) ? "(" + value + " instanceof " + SOME + " && "
-                    + of.holds(value + "->value") + ")" : of.holds(value);
+                    + of.admits(value + "->value") + ")" : of.admits(value);
             return "(" + value + " === null || " + held + ")";
         }
     }
@@ -395,20 +489,25 @@ sealed interface Crossing {
         }
 
         @Override
-        public List<String> given(String value, String session) {
+        public boolean coerced() {
+            return false;
+        }
+
+        @Override
+        public List<String> words(Checked value, String session) {
             List<String> words = new ArrayList<>();
             for (int at = 0; at < members.size(); at++) {
-                words.addAll(members.get(at).given(value + "[" + at + "]", session));
+                words.addAll(members.get(at).words(value.at("[" + at + "]"), session));
             }
             return words;
         }
 
         @Override
-        public String holds(String value) {
+        public String admits(String value) {
             List<String> held = new ArrayList<>(List.of("\\is_array(" + value + ")",
                     "\\array_is_list(" + value + ")", "\\count(" + value + ") === " + members.size()));
             for (int at = 0; at < members.size(); at++) {
-                held.add(members.get(at).holds(value + "[" + at + "]"));
+                held.add(members.get(at).admits(value + "[" + at + "]"));
             }
             return "(" + String.join(" && ", held) + ")";
         }
@@ -495,18 +594,28 @@ sealed interface Crossing {
         }
 
         @Override
-        public List<String> given(String value, String session) {
-            // Typed as the element, so an element of another type is refused by PHP before any of
-            // it reaches the library.
-            return List.of(session + "->list('"
-                    + java.util.Objects.requireNonNull(crossing.construct()).name() + "', "
-                    + columns(element) + ", " + value + ", static fn (" + element.phpType()
-                    + " $it): array => [" + String.join(", ", element.given("$it", session)) + "])");
+        public boolean coerced() {
+            return false;
         }
 
+        /**
+         * Each element handed over through a closure taking {@code mixed}, so nothing converts it
+         * on the way: {@link #admits} asked of every one.
+         */
         @Override
-        public String holds(String value) {
-            return "\\is_array(" + value + ")";
+        public List<String> words(Checked value, String session) {
+            return List.of(session + "->list('"
+                    + java.util.Objects.requireNonNull(crossing.construct()).name() + "', "
+                    + columns(element) + ", " + value.expression() + ", static fn (mixed $it): array => ["
+                    + String.join(", ", element.words(new Checked("$it"), session)) + "])");
+        }
+
+        /** A PHP list, and every element of it a value of the element's type. */
+        @Override
+        public String admits(String value) {
+            return "(\\is_array(" + value + ") && \\array_is_list(" + value + ") && \\count(\\array_filter("
+                    + value + ", static fn (mixed $it): bool => !(" + element.admits("$it")
+                    + "))) === 0)";
         }
     }
 
@@ -611,13 +720,19 @@ sealed interface Crossing {
         }
 
         @Override
-        public List<String> given(String value, String session) {
+        public boolean coerced() {
+            return false;
+        }
+
+        /** The closure, whose answers are asked of where it answers, as an implementation's are. */
+        @Override
+        public List<String> words(Checked value, String session) {
             return List.of(binding + "::in(" + session + "->library())->hosting('" + slot
-                    + "')->implement(" + session + ", " + value + ")");
+                    + "')->implement(" + session + ", " + value.expression() + ")");
         }
 
         @Override
-        public String holds(String value) {
+        public String admits(String value) {
             return value + " instanceof \\Closure";
         }
     }
@@ -662,9 +777,15 @@ sealed interface Crossing {
             List<String> parameters = new ArrayList<>(
                     List.of("\\Souther\\Runtime\\Session $session", "\\FFI\\CData $function"));
             List<String> given = new ArrayList<>(List.of("$function"));
+            StringBuilder admitted = new StringBuilder();
             for (int at = 0; at < takes.size(); at++) {
-                parameters.add(takes.get(at).phpType() + " $a" + at);
-                given.addAll(takes.get(at).given("$a" + at, "$session"));
+                Given taken = takes.get(at);
+                parameters.add(taken.parameterType() + " $a" + at);
+                Admission admission = admit(taken, "$a" + at, "admitted" + at, "$session",
+                        "a function value of " + phpDocType() + " was handed other than "
+                                + taken.phpDocType() + " as its argument " + at);
+                admitted.append(admission.statement()).append(" ");
+                given.addAll(admission.words());
             }
             StringBuilder rooms = new StringBuilder();
             List<String> held = new ArrayList<>();
@@ -677,7 +798,7 @@ sealed interface Crossing {
             }
             return session + "->callable(" + binding + "::class, " + words.getFirst()
                     + ", static function (" + String.join(", ", parameters) + "): "
-                    + answers.phpType() + " { $ffi = $session->call(); " + rooms
+                    + answers.phpType() + " { " + admitted + "$ffi = $session->call(); " + rooms
                     + "$session->answered($ffi->"
                     + java.util.Objects.requireNonNull(crossing.call()).name() + "("
                     + String.join(", ", given) + ")); return "
@@ -707,8 +828,8 @@ sealed interface Crossing {
         }
 
         /** The PHP expression handing {@code value}, a value of this member, over as the union. */
-        String given(String value, String session) {
-            String word = whole.given(value, session).getFirst();
+        String given(Checked value, String session) {
+            String word = whole.words(value, session).getFirst();
             return carried == null ? word
                     : session + "->ffi()->" + carried.make().name() + "(" + word + ")";
         }
@@ -750,29 +871,34 @@ sealed interface Crossing {
                     .collect(Collectors.joining("|"));
         }
 
+        @Override
+        public boolean coerced() {
+            return members.stream().anyMatch(it -> it.whole().coerced());
+        }
+
         /**
          * Each primitive member tested for first, by PHP's own type, and a declared one handed over
-         * as the object it is: whichever class it is of, its handle is the union's value. PHP's type
-         * of the parameter has already refused anything that is none of them.
+         * as the object it is: whichever class it is of, its handle is the union's value.
+         * {@link #admits} has already refused anything that is none of them.
          */
         @Override
-        public List<String> given(String value, String session) {
+        public List<String> words(Checked value, String session) {
             String declared = members.stream().filter(it -> it.carried() == null).findFirst()
                     .map(it -> it.given(value, session))
                     .orElse("throw new \\LogicException('no member of " + phpType() + " holds it')");
             String handed = declared;
             for (Member member : members.reversed()) {
                 if (member.carried() != null) {
-                    handed = "(" + member.whole().holds(value) + " ? " + member.given(value, session)
-                            + " : " + handed + ")";
+                    handed = "(" + member.whole().admits(value.expression()) + " ? "
+                            + member.given(value, session) + " : " + handed + ")";
                 }
             }
             return List.of(handed);
         }
 
         @Override
-        public String holds(String value) {
-            return members.stream().map(it -> it.whole().holds(value))
+        public String admits(String value) {
+            return members.stream().map(it -> it.whole().admits(value))
                     .collect(Collectors.joining(" || ", "(", ")"));
         }
     }

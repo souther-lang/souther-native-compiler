@@ -59,7 +59,7 @@ final class FunctionSlot
         return $session->functionOf($this, $closure, function () use ($session, $closure): CData {
             $ffi = $session->ffi();
             $token = $this->next++;
-            $this->closures[$token] = $closure;
+            $this->closures[$token] = ImplementationFailed::guarding($closure);
             $room = $ffi->new('souther_hosted_function');
             $userdata = $ffi->new('int64_t');
             $userdata->cdata = $token;
@@ -91,10 +91,9 @@ final class FunctionSlot
                 ?? throw new InjectionProtocolViolation(
                     'the library called a function value whose run has ended');
             ($this->adapter)($this->library->current(), $closure, $handed);
-            return $this->library->status('ANSWERED');
+            return $this->library->answeredStatus();
         } catch (\Throwable $thrown) {
-            Pending::keep($thrown);
-            return $this->library->status('HOST_EXCEPTION');
+            return $this->library->kept($thrown);
         }
     }
 }

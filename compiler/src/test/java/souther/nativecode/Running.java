@@ -1,7 +1,5 @@
 package souther.nativecode;
 
-import souther.bindings.Manifest;
-
 import souther.compiler.abort.AbortKind;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.observe.StoodIn;
@@ -14,7 +12,6 @@ import souther.compiler.program.Publication;
 import souther.compiler.program.StandsIn;
 import souther.compiler.types.Type;
 import souther.compiler.types.ValueName;
-import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -29,7 +26,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
 
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * A behavior of this project's, linked and callable.
@@ -48,7 +44,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * it is. The compiler hands Cranelift the name from the {@code abi} crate and never sees it again;
  * a C declaration is the only other thing that has to say it, and it has to say it in C.
  */
-final class Running {
+final class Running implements AutoCloseable {
 
     /**
      * The generation of calling convention a function symbol answers to: the one the manifest
@@ -81,7 +77,8 @@ final class Running {
      * it: C evaluates a call's arguments in no order it promises, so a reading handed by value
      * beside the call that writes it, {@code built(make(&reading), reading, into)}, is read before
      * it is written where a compiler evaluates the arguments right to left, as GCC does. No
-     * {@code %} in it, so a harness formatted after it is whole.
+     * {@code %} in it, so a harness formatted after it is whole: the numbers it compares with are
+     * the record's ({@link #recorded}), put in before it is handed on.
      */
     static final String BUILT = """
             #include <stdint.h>
@@ -98,11 +95,11 @@ final class Running {
 
             static const char *built(uint32_t status, const void *const *written,
                                      const void **into) {
-                if (status != 0) {
+                if (status != %1$d) {
                     return "ended";
                 }
                 const void *reading = *written;
-                if (souther_decoded_outcome(reading) == 0) {
+                if (souther_decoded_outcome(reading) == %2$d) {
                     *into = souther_decoded_value(reading);
                     return "built";
                 }
@@ -116,7 +113,7 @@ final class Running {
                 builtSaid[8 + length] = 0;
                 return builtSaid;
             }
-            """;
+            """.formatted(recorded("const ANSWERED"), recorded("const DECODED_VALUE"));
 
     /**
      * One thing a run can reach in the object: a behavior by its own symbol, or a row by the entry
@@ -133,43 +130,50 @@ final class Running {
                          @Nullable List<ValueName.Behavior> requires) {}
 
     private final CheckedProgram program;
-    private final List<NativeArtifacts.Bytes> alongside;
 
     /**
-     * What linking a program has settled, kept for as long as the program is: the entries its
-     * object carries, and the executable for each set of objects beside it and stand-ins. Kept by
-     * the program and not by a Running, because helpers make a Running for every question they
-     * ask, and a program asked again is asked of what was settled for it rather than written out,
-     * scanned and handed to a harness generated again, only for the cache to find what it made
-     * the first time.
-     *
-     * <p>A program is equal only to itself, so this holds each one by identity; weakly, so a
-     * program no test holds any more is not kept for it. Nothing kept refers back to the program.
+     * The executable linked for each set of stand-ins this was built with, the empty set among
+     * them: what stands in for a dependency is part of what is linked, so two sets are two
+     * executables. A stand-in is read for its dependency and what it states, and a {@link StoodIn}
+     * is equal to another stating the same.
      */
-    private static final Map<CheckedProgram, Prepared> PREPARED =
-            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
-
-    private static final class Prepared {
-        @Nullable List<Entry> entries;
-        final Map<Linking, Path> executables = new java.util.HashMap<>();
-        int harnesses;
-    }
+    private final Map<List<StoodIn>, Path> executables;
 
     /**
-     * What decides a harness besides the program: the objects linked beside it, and what the
-     * stand-ins state. A stand-in is read for its dependency and what it states, and a
-     * {@link StoodIn} is equal to another stating the same.
+     * The most a process this starts may grow its stack to, in KiB, or nought for whatever the
+     * machine starts one with: for a run whose question is how much stack it takes, which is then
+     * the run's to say and not the machine's.
      */
-    private record Linking(List<NativeArtifacts.Bytes> alongside, List<StoodIn> stated) {}
+    private final int stack;
 
-    private Running(CheckedProgram program, List<NativeArtifacts.Bytes> alongside) {
+    /**
+     * The process serving each executable, started the first time it is asked something and owned
+     * by this Running, which stops each when it is closed and waits for it to have ended: one
+     * Running's processes are no other's, and none outlives the plan that built it. A Running a
+     * test builds for itself is the test's to close.
+     */
+    private final Map<Path, Serving> serving = new java.util.HashMap<>();
+    private boolean closed;
+
+    private Running(CheckedProgram program, Map<List<StoodIn>, Path> executables, int stack) {
         this.program = program;
-        this.alongside = alongside;
+        this.executables = Map.copyOf(executables);
+        this.stack = stack;
     }
 
-    /** The program, with nothing compiled or linked until something is asked of it. */
-    static Running of(CheckedProgram program) {
-        return of(program, List.of());
+    /** The program this runs. */
+    CheckedProgram program() {
+        return program;
+    }
+
+    /** These sources, declared to be checked, compiled and linked before the tests start. */
+    static Fixture<Running> fixture(String... sources) {
+        return Checked.fixture(sources).map(Running::built);
+    }
+
+    /** The program compiled and linked, with nothing beside it. */
+    static Running built(CheckedProgram program) throws IOException, InterruptedException {
+        return built(program, List.of());
     }
 
     /**
@@ -181,14 +185,105 @@ final class Running {
      * emitted decides it the way a build does, and what the two objects then have to agree about —
      * a symbol, a signature, what a value of a declared type says it is — is agreed through the
      * linker or not at all.
-     *
-     * <p>Nothing is built here. What is built is kept by {@link NativeArtifacts} for as long as the
-     * tests run, so asking a program a second question is free wherever it is asked from, and
-     * there is nothing here to release.
      */
-    static Running of(CheckedProgram program, List<byte[]> alongside) {
+    static Running built(CheckedProgram program, List<byte[]> alongside)
+            throws IOException, InterruptedException {
+        return built(program, alongside, List.of(), List.of(List.of()));
+    }
+
+    /**
+     * The program compiled and linked once for each set of stand-ins {@code standingIn} names, and
+     * for no other, with {@code alongside} beside it and the program's calls of the runtime's
+     * functions {@code runtime} names answered by C functions a test writes instead. A run with no
+     * stand-ins is one of the sets, the empty one, where it is asked for: nothing is linked that
+     * was not named, so nothing that was not asked for can keep this from being built.
+     *
+     * <p>Everything is built here, and nothing after: a question asked of what this answers runs a
+     * process and links nothing. What is built is kept by {@link NativeArtifacts} for as long as
+     * the tests run, so building a program a second time, from another fixture, finds what the
+     * first built.
+     */
+    static Running built(CheckedProgram program, List<byte[]> alongside,
+                         List<NativeArtifacts.RuntimeStandIn> runtime,
+                         List<List<StandsIn>> standingIn) throws IOException, InterruptedException {
+        Fixture.building("a Running");
+        if (standingIn.isEmpty()) {
+            throw new IllegalArgumentException("a Running built for no set of stand-ins answers"
+                    + " nothing; a run with none is the set List.of()");
+        }
         // The bytes are this Running's from here on, whatever the caller does with its arrays.
-        return new Running(program, alongside.stream().map(NativeArtifacts.Bytes::new).toList());
+        List<NativeArtifacts.Bytes> beside =
+                alongside.stream().map(NativeArtifacts.Bytes::new).toList();
+        NativeArtifacts.Built object = NativeArtifacts.built(program);
+        List<Entry> entries = entries(program, object);
+        Map<List<StoodIn>, Path> executables = new java.util.HashMap<>();
+        for (List<StandsIn> standIns : standingIn) {
+            List<StoodIn> stated = standIns.stream().map(StandsIn::stated).toList();
+            if (!executables.containsKey(stated)) {
+                String harness = harnessFor(program, entries, standIns);
+                executables.put(stated, NativeArtifacts.executable(object, beside, harness,
+                        List.copyOf(runtime)));
+            }
+        }
+        return new Running(program, executables, 0);
+    }
+
+    /**
+     * The same executables, run by processes of its own whose stack grows to {@code kib} KiB and
+     * no further: for a test whose question is how much stack a run takes, which holds its run to
+     * a limit it set rather than to whatever the machine starts a process with.
+     */
+    Running withStackOf(int kib) {
+        if (kib <= 0) {
+            throw new IllegalArgumentException("a stack of " + kib + " KiB");
+        }
+        return new Running(program, executables, kib);
+    }
+
+    /** Stops every process this started, and waits for each to have ended. */
+    @Override
+    public synchronized void close() {
+        closed = true;
+        serving.values().forEach(Serving::stop);
+        serving.clear();
+    }
+
+    /** The processes this has started and not let go of, for a test holding it to stopping them. */
+    synchronized List<ProcessHandle> processes() {
+        return serving.values().stream().map(it -> it.process.toHandle()).toList();
+    }
+
+    /** The process serving {@code executable}, started where none is, or none still runs. */
+    private synchronized Serving serving(Path executable) throws IOException, InterruptedException {
+        if (closed) {
+            throw new IllegalStateException("a Running asked after its plan closed it");
+        }
+        Serving running = serving.get(executable);
+        if (running == null || !running.alive()) {
+            running = Measured.stage("start", () -> new Serving(executable, stack, this));
+            serving.put(executable, running);
+        }
+        return running;
+    }
+
+    /** Lets go of {@code dead}, which failed, so that the next question starts another. */
+    private synchronized void dropped(Path executable, Serving dead) {
+        serving.remove(executable, dead);
+    }
+
+    /**
+     * A C function standing in for the runtime's function {@code symbol} where a program calls
+     * it, of the same parameters and answer: {@code definition} is its body, the parameters named
+     * {@code a}, {@code b} and on.
+     *
+     * <p>For what no input brings about at a cost a test can pay, a run with no room for the
+     * working width an exact answer needs above all, so that what generated code does with an
+     * answer the runtime gives is held without the runtime having to be brought to give it. The
+     * runtime itself is linked as it ships: only the program's own calls are pointed elsewhere.
+     */
+    static NativeArtifacts.RuntimeStandIn runtimeStandIn(String symbol, String parameters,
+                                                         String answers, String definition) {
+        return new NativeArtifacts.RuntimeStandIn(symbol, parameters, answers, definition);
     }
 
     /**
@@ -212,6 +307,9 @@ final class Running {
                             + behavior.name() + " of " + module.name() + ", handed " + inputs);
             case RunOutcome.StoodInForNothing it -> throw new AssertionError(
                     "a stand-in was asked for what nothing states: " + behavior.name() + " of "
+                            + module.name() + ", handed " + inputs);
+            case RunOutcome.RanOutOfRoom it -> throw new AssertionError(
+                    "the run had no room for its answer: " + behavior.name() + " of "
                             + module.name() + ", handed " + inputs);
         };
     }
@@ -252,6 +350,9 @@ final class Running {
             case BoundaryOutcome.StoodInForNothing it -> throw new AssertionError(
                     "a stand-in was asked for what nothing states: " + behavior.name() + " of "
                             + module.name() + ", handed " + inputs);
+            case BoundaryOutcome.RanOutOfRoom it -> throw new AssertionError(
+                    "the run had no room for its answer: " + behavior.name() + " of "
+                            + module.name() + ", handed " + inputs);
         };
     }
 
@@ -266,6 +367,9 @@ final class Running {
             case BoundaryOutcome.StoodInForNothing it -> throw new AssertionError(
                     "row " + at + " of " + behavior.name() + " of " + module.name()
                             + " asked a stand-in for what it states nothing about");
+            case BoundaryOutcome.RanOutOfRoom it -> throw new AssertionError(
+                    "row " + at + " of " + behavior.name() + " of " + module.name()
+                            + " had no room for its answer");
         };
     }
 
@@ -288,6 +392,9 @@ final class Running {
             case RunOutcome.StoodInForNothing it -> throw new AssertionError(
                     "row " + at + " of " + behavior.name() + " of " + module.name()
                             + " asked a stand-in for what it states nothing about");
+            case RunOutcome.RanOutOfRoom it -> throw new AssertionError(
+                    "row " + at + " of " + behavior.name() + " of " + module.name()
+                            + " had no room for its answer");
         };
     }
 
@@ -331,6 +438,72 @@ final class Running {
         record Aborted(AbortKind kind) implements BoundaryOutcome {}
 
         record StoodInForNothing() implements BoundaryOutcome {}
+
+        record RanOutOfRoom() implements BoundaryOutcome {}
+    }
+
+    /** What questions asked in one scope came to, before the scope closed and as it closed. */
+    private record InOneScope(List<BoundaryOutcome> outcomes, List<JsonNode> again,
+                              boolean closed) {}
+
+    /** One question: a behavior of the module, and what it is handed. */
+    record Question(String behavior, List<ObservedValue> inputs) {
+
+        Question {
+            inputs = List.copyOf(inputs);
+        }
+    }
+
+    /**
+     * What questions asked in one scope, opened before the first and closed after the last, came
+     * to: what each answered or why it did not, and whether, just before the scope closed, every
+     * answer written in it still read as it was written, and the scope closed.
+     *
+     * <p>For what a run owes past a call that ended: that the scope it was made in and what was
+     * made there are as they were. Asked one at a time, each question opens a scope of its own,
+     * and the next is asked of the same process and never of the same scope.
+     */
+    ScopeAnswered inOneScope(CheckedModule module, List<Question> questions)
+            throws IOException, InterruptedException {
+        List<List<String>> asked = new ArrayList<>();
+        List<Type> answers = new ArrayList<>();
+        for (Question question : questions) {
+            CheckedBehavior behavior = module.behaviors().stream()
+                    .filter(it -> it.name().name().equals(question.behavior()))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError("no behavior " + question.behavior()));
+            published(module, behavior);
+            List<Type> takes = behavior.signature().takes();
+            List<String> words = new ArrayList<>();
+            words.add(module.name() + "." + behavior.name().name());
+            for (int at = 0; at < question.inputs().size(); at++) {
+                words.add(written(question.inputs().get(at), takes.get(at)));
+            }
+            asked.add(words);
+            answers.add(behavior.signature().answers());
+        }
+        InOneScope ran = serving(linked(List.of())).askInOneScope(asked);
+        List<RunOutcome> outcomes = new ArrayList<>();
+        List<JsonNode> written = new ArrayList<>();
+        for (int at = 0; at < ran.outcomes().size(); at++) {
+            BoundaryOutcome outcome = ran.outcomes().get(at);
+            outcomes.add(observed(outcome, answers.get(at)));
+            if (outcome instanceof BoundaryOutcome.Answered it) {
+                written.add(it.written());
+            }
+        }
+        return new ScopeAnswered(outcomes, ran.again().equals(written), ran.closed());
+    }
+
+    /**
+     * What {@link #inOneScope} came to: each question's outcome, whether every answer written in
+     * the scope read as it was written just before it closed, and whether it closed.
+     */
+    record ScopeAnswered(List<RunOutcome> outcomes, boolean keptAsWritten, boolean closed) {
+
+        ScopeAnswered {
+            outcomes = List.copyOf(outcomes);
+        }
     }
 
     private static RunOutcome observed(BoundaryOutcome outcome, Type answers) {
@@ -339,6 +512,7 @@ final class Running {
                     new RunOutcome.Answered(observed(it.written(), answers));
             case BoundaryOutcome.Aborted it -> new RunOutcome.Aborted(it.kind());
             case BoundaryOutcome.StoodInForNothing it -> new RunOutcome.StoodInForNothing();
+            case BoundaryOutcome.RanOutOfRoom it -> new RunOutcome.RanOutOfRoom();
         };
     }
 
@@ -411,17 +585,17 @@ final class Running {
      * failure and not a Souther computation's, so it is thrown rather than folded into one of them.
      */
     private BoundaryOutcome ran(Path executable, String entry, List<ObservedValue> inputs,
-                                List<Type> takes) throws IOException {
+                                List<Type> takes) throws IOException, InterruptedException {
         List<String> asked = new ArrayList<>();
         asked.add(entry);
         for (int at = 0; at < inputs.size(); at++) {
             asked.add(written(inputs.get(at), takes.get(at)));
         }
-        return Serving.of(executable).ask(asked);
+        return serving(executable).ask(asked);
     }
 
     /**
-     * A harness running for as long as the tests do, asked one question at a time.
+     * A harness running for as long as the Running that started it, asked one question at a time.
      *
      * <p>One process for every question a linked program is asked, and not one each: starting a
      * process costs more than every run a row or a behavior makes, and the questions were paying it
@@ -431,43 +605,63 @@ final class Running {
      */
     private static final class Serving {
 
-        private static final Map<Path, Serving> RUNNING = new java.util.concurrent.ConcurrentHashMap<>();
-
-        static {
-            Runtime.getRuntime().addShutdownHook(new Thread(
-                    () -> RUNNING.values().forEach(it -> it.process.destroy())));
-        }
-
         private final Path executable;
+        private final Running owner;
         private final Process process;
         private final java.io.BufferedWriter asking;
         private final java.io.BufferedReader answering;
 
-        private Serving(Path executable) throws IOException {
+        /**
+         * {@code executable} serving, its stack held to {@code stack} KiB where that is not nought:
+         * the limit a process is executed under is the stack its main thread starts with.
+         */
+        private Serving(Path executable, int stack, Running owner) throws IOException {
             this.executable = executable;
-            this.process = new ProcessBuilder(executable.toString(), SERVE)
-                    .redirectErrorStream(true)
-                    .start();
+            this.owner = owner;
+            List<String> command = stack == 0 ? List.of(executable.toString(), SERVE)
+                    : List.of("/bin/sh", "-c", "ulimit -s " + stack + " && exec \"$0\" \"$1\"",
+                            executable.toString(), SERVE);
+            this.process = new ProcessBuilder(command).redirectErrorStream(true).start();
             this.asking = new java.io.BufferedWriter(new java.io.OutputStreamWriter(
                     process.getOutputStream(), StandardCharsets.UTF_8));
             this.answering = new java.io.BufferedReader(new java.io.InputStreamReader(
                     process.getInputStream(), StandardCharsets.UTF_8));
         }
 
-        static Serving of(Path executable) throws IOException {
-            Serving serving = RUNNING.get(executable);
-            if (serving == null || !serving.process.isAlive()) {
-                serving = new Serving(executable);
-                RUNNING.put(executable, serving);
+        boolean alive() {
+            return process.isAlive();
+        }
+
+        /**
+         * Ended, and waited for: the harness is told there is nothing more to ask by the end of
+         * what it reads, which it ends on, and is ended where it has not within a second.
+         */
+        void stop() {
+            try {
+                asking.close();
+            } catch (IOException e) {
+                // Ended below all the same.
             }
-            return serving;
+            try {
+                if (!process.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)) {
+                    process.destroyForcibly().waitFor();
+                }
+            } catch (InterruptedException e) {
+                process.destroyForcibly();
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        /** One question, recorded as the stage it is. */
+        BoundaryOutcome ask(List<String> words) throws IOException, InterruptedException {
+            return Measured.stage("ask", () -> answer(words));
         }
 
         /**
          * What one question is answered: the words of its line are the entry and what it is
          * handed, none of which holds a space.
          */
-        synchronized BoundaryOutcome ask(List<String> words) throws IOException {
+        private synchronized BoundaryOutcome answer(List<String> words) throws IOException {
             asking.write(String.join(" ", words));
             asking.newLine();
             asking.flush();
@@ -488,12 +682,59 @@ final class Running {
             if (said == FAKE_NO_OUTPUT) {
                 return new BoundaryOutcome.StoodInForNothing();
             }
+            if (said == RUN_NO_ROOM) {
+                return new BoundaryOutcome.RanOutOfRoom();
+            }
             return new BoundaryOutcome.Aborted(abortKindOf(said));
+        }
+
+        /**
+         * Each question asked in one scope, which is closed after the last: what each came to,
+         * every answer written read again just before the scope closed, and whether it closed.
+         */
+        InOneScope askInOneScope(List<List<String>> questions)
+                throws IOException, InterruptedException {
+            return Measured.stage("scope", () -> answerInOneScope(questions));
+        }
+
+        private synchronized InOneScope answerInOneScope(List<List<String>> questions)
+                throws IOException {
+            asking.write(OPEN);
+            asking.newLine();
+            asking.flush();
+            String opened = answering.readLine();
+            if (!OPEN.equals(opened)) {
+                throw failed(List.of(OPEN), opened);
+            }
+            List<BoundaryOutcome> outcomes = new ArrayList<>();
+            for (List<String> question : questions) {
+                outcomes.add(answer(question));
+            }
+            asking.write(CLOSE);
+            asking.newLine();
+            asking.flush();
+            String counted = answering.readLine();
+            if (counted == null || !counted.strip().matches("[0-9]+")) {
+                throw failed(List.of(CLOSE), counted);
+            }
+            List<JsonNode> again = new ArrayList<>();
+            for (int at = Integer.parseInt(counted.strip()); at > 0; at--) {
+                String value = answering.readLine();
+                if (value == null) {
+                    throw failed(List.of(CLOSE), counted);
+                }
+                again.add(JSON.readTree(value));
+            }
+            String closed = answering.readLine();
+            if (closed == null || !closed.strip().matches("[01]")) {
+                throw failed(List.of(CLOSE), closed);
+            }
+            return new InOneScope(outcomes, again, closed.strip().equals("1"));
         }
 
         /** The harness failing, with whatever it wrote before it did, and dropped. */
         private AssertionError failed(List<String> words, @Nullable String first) throws IOException {
-            RUNNING.remove(executable, this);
+            owner.dropped(executable, this);
             asking.close();
             StringBuilder said = new StringBuilder(first == null ? "" : first);
             for (String line = answering.readLine(); line != null; line = answering.readLine()) {
@@ -512,20 +753,6 @@ final class Running {
     }
 
     /**
-     * Holds a question to ending as the run failing for want of room: no status, since a status is
-     * a reason the language gives and it gives none here, and the harness ended by the trap
-     * generated code raises where the runtime had no place to write an answer the language owes.
-     * The exit is the signal a trap is on both hosts the build runs on, which a panic of the
-     * runtime, an abort, is not.
-     */
-    static void failsForWantOfRoom(ThrowingCallable asked) {
-        assertThatThrownBy(asked)
-                .isInstanceOf(AssertionError.class)
-                .hasMessageContaining("the harness itself failed rather than answering a status "
-                        + "(exited 132)");
-    }
-
-    /**
      * What the harness is asked to do where its first argument is this: read a question a line,
      * the entry and what it is handed, and answer each as a run given the same on its command line
      * would. No entry is called this, since every name one has is a module's, and a module's name
@@ -534,20 +761,58 @@ final class Running {
     private static final String SERVE = "--serve";
 
     /**
-     * What a row's entry answers where a stand-in the row states is asked for what the row states
-     * nothing about: {@code souther_native_abi::FAKE_NO_OUTPUT}, written here a second time for the
-     * reason {@link #ANSWERED} is. No Souther computation answers it, so it is not an abort.
+     * What a serving harness is asked to open a scope that every question after it is asked in,
+     * until {@link #CLOSE}: a question then opens and closes no scope of its own, and every answer
+     * it writes stays where it was written. No entry is called this, as none is called
+     * {@link #SERVE}. Answered with itself.
      */
-    static final int FAKE_NO_OUTPUT = 0x7fff_fffc;
+    private static final String OPEN = "open";
+
+    /**
+     * What a serving harness is asked to close the scope {@link #OPEN} opened: it writes how many
+     * answers were written in it, each of them again as it stands now, and whether the scope closed.
+     */
+    private static final String CLOSE = "close";
+
+    /**
+     * What a row's entry answers where a stand-in the row states is asked for what the row states
+     * nothing about: {@code souther_native_abi::FAKE_NO_OUTPUT}. No Souther computation answers it,
+     * so it is not an abort.
+     */
+    static final int FAKE_NO_OUTPUT = recorded("status FAKE_NO_OUTPUT");
+
+    /**
+     * What a run answers where it had no room to work out or write an answer the language owes:
+     * {@code souther_native_abi::RUN_NO_ROOM}. No Souther computation answers it, so it is not an
+     * abort, and the run that answered it goes on serving the next question.
+     */
+    static final int RUN_NO_ROOM = recorded("status RUN_NO_ROOM");
 
     /**
      * The one status a generated function's status answers with when the pointer it was handed
-     * holds the value. Written here a second time for the reason the C declaration in
-     * {@link #harnessFor} is — {@code souther_native_abi::ANSWERED} is what generated code and the
-     * native runtime agree on, and a test harness is a third party to that agreement that has to
-     * say it in C and, to read it back, in Java.
+     * holds the value: {@code souther_native_abi::ANSWERED}.
      */
-    private static final int ANSWERED = 0;
+    private static final int ANSWERED = recorded("const ANSWERED");
+
+    /**
+     * The number a line of the record of this generation's contract states ({@code
+     * native/crates/abi/generations/<n>.txt}, `name = number`), which the abi crate's own test
+     * holds to the constant it names. Read there rather than written here a second time, so the
+     * harness, a third party to what generated code and the runtime agree on, cannot come to say a
+     * number of its own.
+     */
+    private static int recorded(String name) {
+        Path record = Repository.file("native", "crates", "abi", "generations", ABI + ".txt");
+        try {
+            return java.nio.file.Files.readAllLines(record, StandardCharsets.UTF_8).stream()
+                    .filter(line -> line.startsWith(name + " = "))
+                    .map(line -> Integer.parseInt(line.substring(name.length() + 3)))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError(record + " states no " + name));
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
 
     /**
      * The wire number a status this harness read that is not {@link #ANSWERED} maps back to, held
@@ -591,44 +856,18 @@ final class Running {
     }
 
     /**
-     * The executable for these stand-ins, one for the program whichever entry is run through it.
-     *
-     * <p>What stands in for a dependency is part of what is linked, so two rows that state
-     * different stand-ins are two executables. Which entry is run is not: it is handed to the
-     * process, so the linker is asked once for however many behaviors and rows are asked about.
+     * The executable built for these stand-ins, one for the program whichever entry is run
+     * through it: which entry is run is handed to the process, so the linker was asked once for
+     * however many behaviors and rows are asked about. One these were not built with is refused,
+     * and not linked now.
      */
-    private Path linked(List<StandsIn> standIns) throws IOException, InterruptedException {
-        Prepared prepared = PREPARED.computeIfAbsent(program, ignored -> new Prepared());
-        Linking linking = new Linking(alongside,
-                standIns.stream().map(StandsIn::stated).toList());
-        synchronized (prepared) {
-            Path executable = prepared.executables.get(linking);
-            if (executable == null) {
-                if (prepared.entries == null) {
-                    prepared.entries = entries();
-                }
-                prepared.harnesses++;
-                executable = NativeArtifacts.executable(program, alongside,
-                        harnessFor(prepared.entries, standIns));
-                prepared.executables.put(linking, executable);
-            }
-            return executable;
+    private Path linked(List<StandsIn> standIns) {
+        Path executable = executables.get(standIns.stream().map(StandsIn::stated).toList());
+        if (executable == null) {
+            throw new AssertionError("this Running was not built with these stand-ins: " + standIns
+                    + "; name them where it is built");
         }
-    }
-
-    /**
-     * How many harnesses were generated for this program: one for each set of objects beside it
-     * and stand-ins, however many questions were asked against them and however many Runnings
-     * asked them.
-     */
-    static int harnessesOf(CheckedProgram program) {
-        Prepared prepared = PREPARED.get(program);
-        if (prepared == null) {
-            return 0;
-        }
-        synchronized (prepared) {
-            return prepared.harnesses;
-        }
+        return executable;
     }
 
     /**
@@ -639,8 +878,9 @@ final class Running {
      * by its module, or implemented by another build, has none, and a harness declaring one
      * anyway would fail to link for it.
      */
-    private List<Entry> entries() throws IOException, InterruptedException {
-        Set<String> carried = NativeArtifacts.built(program).defined();
+    private static List<Entry> entries(CheckedProgram program, NativeArtifacts.Built object)
+            throws IOException, InterruptedException {
+        Set<String> carried = object.defined();
         List<Entry> entries = new ArrayList<>();
         for (CheckedModule module : program.modules()) {
             for (CheckedBehavior behavior : module.behaviors()) {
@@ -648,7 +888,7 @@ final class Running {
                 List<Type> takes = behavior.signature().takes();
                 String boundary = "souther" + ABI + "." + reached + "$boundary";
                 if (carried.contains(PREFIX + boundary) && everyOneCrosses(takes)
-                        && everyOneStandsIn(behavior.requirements())) {
+                        && everyOneStandsIn(program, behavior.requirements())) {
                     entries.add(new Entry(reached, "souther" + ABI + "." + reached, takes,
                             behavior.requirements()));
                 }
@@ -660,7 +900,7 @@ final class Running {
                 for (int at = 0; at < behavior.rows().size(); at++) {
                     String symbol = "souther" + ABI + "." + reached + "$example$" + at;
                     if (carried.contains(PREFIX + symbol + "$boundary")
-                            && (answering == null || everyOneStandsIn(answering))) {
+                            && (answering == null || everyOneStandsIn(program, answering))) {
                         entries.add(new Entry(reached + ".example." + at, symbol, List.of(),
                                 answering));
                     }
@@ -677,7 +917,8 @@ final class Running {
      * <p>A row's entry is not asked this. What stands in for a row's dependencies is the object's
      * own, built from what the row states, and not a function written here.
      */
-    private boolean everyOneStandsIn(List<ValueName.Behavior> requires) {
+    private static boolean everyOneStandsIn(CheckedProgram program,
+                                            List<ValueName.Behavior> requires) {
         for (ValueName.Behavior dependency : requires) {
             CheckedSignature signature = program.behavior(dependency).signature();
             List<Type> spoken = new ArrayList<>(signature.takes());
@@ -716,7 +957,8 @@ final class Running {
      * where one call is all that happens, because a harness that never gave the room back would be
      * a harness the contract had never been put to.
      */
-    private String harnessFor(List<Entry> entries, List<StandsIn> standIns) {
+    private static String harnessFor(CheckedProgram program, List<Entry> entries,
+                                     List<StandsIn> standIns) {
         // What stands in for each dependency an entry requires, counted out here: a C function of
         // what a capability's code is, and a capability of it. What it is called in C means
         // nothing, and two modules declaring a dependency of one name are two of these.
@@ -728,7 +970,8 @@ final class Running {
                 if (!standing.containsKey(dependency)) {
                     String named = "standsIn" + standing.size();
                     standing.put(dependency, named);
-                    supplied.add(standingIn(named, dependency, stated(standIns, dependency)));
+                    supplied.add(standingIn(program, named, dependency,
+                            stated(standIns, dependency)));
                 }
             }
         }
@@ -805,9 +1048,16 @@ final class Running {
                 extern int64_t souther_string_length(const uint8_t *);
                 extern const uint8_t *souther_string_bytes(const uint8_t *);
 
+                /* The scope every question is asked in until it is closed, where the one asking
+                   opened one, and nought where each question opens and closes its own; and every
+                   answer written in it, read again before it closes. */
+                static int64_t held = 0;
+                static const uint8_t *kept[ASKED];
+                static int keeping = 0;
+
                 %s
                 static int run(int argc, char **argv) {
-                    int64_t scope = souther_scope_open();
+                    int64_t scope = held != 0 ? held : souther_scope_open();
                     const uint8_t *answered;
                     uint32_t status;
                 %s
@@ -815,12 +1065,20 @@ final class Running {
                         return 2;
                     }
                     printf("%%u\\n", status);
-                    if (status == 0) {
+                    if (status == %d) {
                         fwrite(souther_string_bytes(answered), 1,
                                 (size_t) souther_string_length(answered), stdout);
                         printf("\\n");
+                        if (held != 0) {
+                            if (keeping == ASKED) {
+                                return 2;
+                            }
+                            kept[keeping++] = answered;
+                        }
                     }
-                    souther_scope_close(scope);
+                    if (held == 0) {
+                        souther_scope_close(scope);
+                    }
                     return 0;
                 }
 
@@ -834,6 +1092,29 @@ final class Running {
                     char *line = NULL;
                     size_t room = 0;
                     while (getline(&line, &room, stdin) != -1) {
+                        /* A scope every question until the next close is asked in. */
+                        if (strcmp(line, "%s\\n") == 0 && held == 0) {
+                            held = souther_scope_open();
+                            keeping = 0;
+                            printf("%s\\n");
+                            fflush(stdout);
+                            continue;
+                        }
+                        /* Every answer written in it read again, where it still stands, and then
+                           whether the scope closed. */
+                        if (strcmp(line, "%s\\n") == 0 && held != 0) {
+                            printf("%%d\\n", keeping);
+                            for (int at = 0; at < keeping; at++) {
+                                fwrite(souther_string_bytes(kept[at]), 1,
+                                        (size_t) souther_string_length(kept[at]), stdout);
+                                printf("\\n");
+                            }
+                            printf("%%u\\n", souther_scope_close(held));
+                            held = 0;
+                            keeping = 0;
+                            fflush(stdout);
+                            continue;
+                        }
                         /* Words a space apart, an empty one kept: the empty text is written as
                            nothing. */
                         char *asked[ASKED];
@@ -867,7 +1148,11 @@ final class Running {
                 declared,
                 reaching,
                 chosen,
-                SERVE);
+                ANSWERED,
+                SERVE,
+                OPEN,
+                OPEN,
+                CLOSE);
     }
 
     /** What `standIns` states `dependency` answers, and null where it states nothing of it. */
@@ -891,7 +1176,8 @@ final class Running {
      *
      * <p>What it is called in C is handed in, and it is a physical name that means nothing.
      */
-    private String standingIn(String reached, ValueName.Behavior dependency, StandsIn standsIn) {
+    private static String standingIn(CheckedProgram program, String reached,
+                                     ValueName.Behavior dependency, @Nullable StandsIn standsIn) {
         CheckedSignature signature = program.behavior(dependency).signature();
         List<Type> takes = signature.takes();
         List<String> taken = new ArrayList<>();

@@ -20,8 +20,8 @@ import (
 //
 //export bridgeImplementation
 func bridgeImplementation(userdata unsafe.Pointer, x C.int64_t, out *C.int64_t) C.uint32_t {
-	hosted := souther.UserdataValue(userdata).(*hostedImplementation)
-	return C.uint32_t(souther.Host(hosted.origin, func(in *Run) error {
+	origin := func(hosted *hostedImplementation) *Run { return hosted.origin }
+	return C.uint32_t(souther.Hosted(userdata, origin, func(hosted *hostedImplementation, in *Run) error {
 		answer, err := hosted.impl.Apply(in, int64(x))
 		if err != nil {
 			return err

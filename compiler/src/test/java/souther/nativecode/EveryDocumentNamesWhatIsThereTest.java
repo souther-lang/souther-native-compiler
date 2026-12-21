@@ -1,7 +1,6 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -56,6 +55,13 @@ class EveryDocumentNamesWhatIsThereTest {
             ROOT.resolve("bindings/api/src/main/java/souther/bindings"),
             ROOT.resolve("compiler/src/main/java/souther/nativecode"));
 
+    private static final Fixture<NativeCompiler.Surface> LIBRARY = Checked.fixture("""
+                module m exposing ( one )
+
+                let one: Int = 1
+                """).map(program -> NativeCompiler.surface(program,
+                    Fixture.directory("names").resolve("native")));
+
     @Test
     void everyRelativeLinkReachesAFile() throws IOException {
         List<String> broken = new ArrayList<>();
@@ -70,12 +76,8 @@ class EveryDocumentNamesWhatIsThereTest {
     }
 
     @Test
-    void everyCNameIsOneALibraryOfThisGenerationHas(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = NativeCompiler.library(Checked.of(List.of("""
-                module m exposing ( one )
-
-                let one: Int = 1
-                """)), into.resolve("native"));
+    void everyCNameIsOneALibraryOfThisGenerationHas() throws Exception {
+        NativeCompiler.Surface library = LIBRARY.get();
         // The library is of the generation this command reads, which it refuses to read otherwise;
         // the record of that generation, and not whichever record is there, says what it has.
         ManifestReader.read(library.manifest());
@@ -231,14 +233,23 @@ class EveryDocumentNamesWhatIsThereTest {
         return links;
     }
 
-    /** The simple name of every top-level type the API and the command define, read off the sources. */
+    /**
+     * The simple name of every top-level type the API and the command define, read off the sources.
+     *
+     * <p>A document links to a type by its simple name, which is the name of its file in its
+     * package's directory. Two of the packages defining one would leave a link naming either, so
+     * that is refused here rather than resolved to whichever package is read first.
+     */
     private static Set<String> sourceTypes() throws IOException {
         Set<String> types = new TreeSet<>();
         for (Path source : SOURCES) {
             try (Stream<Path> files = Files.list(source)) {
-                files.map(it -> it.getFileName().toString())
-                        .filter(it -> it.endsWith(".java") && !it.equals("package-info.java"))
-                        .forEach(it -> types.add(it.substring(0, it.length() - ".java".length())));
+                for (String file : files.map(it -> it.getFileName().toString())
+                        .filter(it -> it.endsWith(".java") && !it.equals("package-info.java")).toList()) {
+                    String type = file.substring(0, file.length() - ".java".length());
+                    assertThat(types.add(type)).as("%s is defined by more than one of %s", type, SOURCES)
+                            .isTrue();
+                }
             }
         }
         assertThat(types).contains("BindingGenerator", "Manifest", "Bindings");

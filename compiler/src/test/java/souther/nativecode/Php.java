@@ -26,7 +26,7 @@ public final class Php {
      * each once; and no JIT, which no test is about and which some environments warn about at
      * startup.
      */
-    private static final List<String> SETTINGS = List.of(
+    public static final List<String> SETTINGS = List.of(
             "-d", "display_errors=stderr",
             "-d", "log_errors=0",
             "-d", "error_reporting=-1",

@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http;
 
+use Model\Com\Example\Cart\Domain\Data\Declared;
 use Model\Com\Example\Cart\Domain\Orderer;
-use Model\Com\Example\Cart\Domain\OrdererCodec;
 use Model\Com\Example\Cart\Domain\ProductId;
 use Model\Com\Example\Cart\Domain\Quantity;
 use Model\Com\Example\Cart\Domain\UserId;
@@ -38,7 +38,7 @@ final class Decoders
     /** @return Decoder<mixed, UserId> */
     public static function userId(): Decoder
     {
-        return self::uuid()->pipe(UserId::decoder());
+        return self::uuid()->pipe(Declared\UserId::decoder());
     }
 
     /** `{"userId":"…","productId":"…","quantity":n}` as the arguments of addItemToCart. */
@@ -46,8 +46,8 @@ final class Decoders
     {
         return from_json(combine(
             field('userId', self::userId()),
-            field('productId', self::uuid()->pipe(ProductId::decoder())),
-            field('quantity', Quantity::decoder()),
+            field('productId', self::uuid()->pipe(Declared\ProductId::decoder())),
+            field('quantity', Declared\Quantity::decoder()),
         )->map(fn (UserId $userId, ProductId $productId, Quantity $quantity): array =>
             [$userId, $productId, $quantity]));
     }
@@ -74,7 +74,7 @@ final class Decoders
             'email' => string_()->trim()->toLowerCase()->email(),
             'name' => string_()->trim(),
             'companyName' => string_()->trim(),
-        ], OrdererCodec::decoder());
+        ], Declared\Orderer::decoder());
     }
 
     /**

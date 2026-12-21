@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace App\Database;
 
+use Model\Com\Example\Cart\Domain\Behavior\LoadCart;
 use Model\Com\Example\Cart\Domain\Cart;
-use Model\Com\Example\Cart\Domain\LoadCart;
+use Model\Com\Example\Cart\Domain\Data\Declared;
 use Model\Com\Example\Cart\Domain\UserId;
 use PDO;
 
@@ -18,7 +19,7 @@ use PDO;
  * where a new user's cart gets one. A command the model refuses after it (`CartFull`) keeps nothing,
  * since its handler answers `Outcome::rollback`.
  */
-final class PdoLoadCart extends LoadCart
+final class PdoLoadCart extends LoadCart\Behavior
 {
     public function __construct(private readonly PDO $pdo)
     {
@@ -37,7 +38,7 @@ final class PdoLoadCart extends LoadCart
         $select->execute([$userId->value()]);
         $row = $select->fetch(PDO::FETCH_ASSOC);
 
-        return Cart::decoder()->decode([
+        return Declared\Cart::decoder()->decode([
             'id' => $row['cart_id'],
             'currentQuantity' => (int) $row['total'],
         ])->getOrThrow();

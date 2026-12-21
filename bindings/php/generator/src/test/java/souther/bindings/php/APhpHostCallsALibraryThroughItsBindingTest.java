@@ -1,19 +1,19 @@
 package souther.bindings.php;
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
 import souther.bindings.testkit.SoutherBindingTest;
 import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Generated;
-
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
 import souther.nativecode.Php;
+import souther.nativecode.Repository;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -114,18 +114,15 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             require $argv[2] . '/autoload.php';
 
             use Acme\\Billing\\Binding;
-            use Acme\\Billing\\Shop\\Behaviors;
+            use Acme\\Billing\\Shop\\Behavior;
+            use Acme\\Billing\\Shop\\Data\\Declared;
+            use Acme\\Billing\\Shop\\Data\\Values;
             use Acme\\Billing\\Shop\\Free;
-            use Acme\\Billing\\Shop\\Injections;
             use Acme\\Billing\\Shop\\Line;
             use Acme\\Billing\\Shop\\Money;
-            use Acme\\Billing\\Shop\\Order;
             use Acme\\Billing\\Shop\\Outcome;
-            use Acme\\Billing\\Shop\\OutcomeCodec;
             use Acme\\Billing\\Shop\\Owed;
-            use Acme\\Billing\\Shop\\Paid;
             use Acme\\Billing\\Shop\\Settled;
-            use Acme\\Billing\\Shop\\Values;
             use Raoh\\Issue;
             use Raoh\\Result;
             use Souther\\Runtime\\Expired;
@@ -146,88 +143,88 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             $binding = Binding::load($argv[3]);
 
             $binding->run(function (): void {
-                $money = Money::of(3)->getOrThrow();
+                $money = Declared\\Money::new(3)->getOrThrow();
                 echo "money: ", $money->value(), ", standard ", Values::standardPrice()->value(), "\\n";
-                echo "below: ", issues(Money::of(-1)), "\\n";
-                echo "none: ", issues(Line::of($money, 0)), "\\n";
+                echo "below: ", issues(Declared\\Money::new(-1)), "\\n";
+                echo "none: ", issues(Declared\\Line::new($money, 0, null)), "\\n";
 
-                $line = Line::of($money, 2, 'gift wrap')->getOrThrow();
+                $line = Declared\\Line::new($money, 2, 'gift wrap')->getOrThrow();
                 echo "line: ", $line->quantity(), " at ", $line->price()->value(), ", ", $line->note(), "\\n";
-                echo "bare: ", var_export(Line::of($money, 2)->getOrThrow()->note(), true), "\\n";
-                echo "written: ", $line->encode(), "\\n";
+                echo "bare: ", var_export(Declared\\Line::new($money, 2, null)->getOrThrow()->note(), true), "\\n";
+                echo "written: ", Declared\\Line::encode($line), "\\n";
 
-                $owed = Behaviors::settle($line, 2);
+                $owed = Behavior\\Settle::call($line, 2);
                 echo "owed: ", $owed::class, ", amount ", $owed->amount()->value(),
                     ", overdue ", var_export($owed->overdue(), true),
                     ", an outcome ", var_export($owed instanceof Outcome, true),
                     ", settled ", var_export($owed instanceof Settled, true), "\\n";
-                $paid = Behaviors::settle($line, 6);
+                $paid = Behavior\\Settle::call($line, 6);
                 echo "paid: ", $paid::class, ", settled ", var_export($paid instanceof Settled, true),
                     ", an outcome ", var_export($paid instanceof Outcome, true), "\\n";
-                echo "owing: ", Behaviors::owing($owed), " and ", Behaviors::owing($paid), "\\n";
-                echo "still owing: ", Behaviors::stillOwing(input1: 2, input0: $line), "\\n";
+                echo "owing: ", Behavior\\Owing::call($owed), " and ", Behavior\\Owing::call($paid), "\\n";
+                echo "still owing: ", Behavior\\StillOwing::call(input1: 2, input0: $line), "\\n";
 
-                $owes = Behaviors::charge(0);
-                $free = Behaviors::charge(1);
-                $waived = Behaviors::charge(2);
+                $owes = Behavior\\Charge::call(0);
+                $free = Behavior\\Charge::call(1);
+                $waived = Behavior\\Charge::call(2);
                 echo "charged: ", $owes::class, " ", $owes->amount()->value(), ", ", $free::class,
                     ", ", $waived::class, " settled ", var_export($waived instanceof Settled, true), "\\n";
 
-                $said = OutcomeCodec::encode($owed);
+                $said = Declared\\Outcome::encode($owed);
                 echo "outcome: ", $said, "\\n";
-                $read = OutcomeCodec::decode($said)->getOrThrow();
+                $read = Declared\\Outcome::decode($said)->getOrThrow();
                 echo "read back: ", $read::class, ", amount ", $read->amount()->value(), "\\n";
-                echo "free: ", Free::of()->getOrThrow()->encode(), "\\n";
+                echo "free: ", Declared\\Free::encode(Declared\\Free::new()->getOrThrow()), "\\n";
 
-                echo "order: ", issues(Order::decode('{"line": {"price": 4, "quantity": 5}, "placed": true}')), "\\n";
-                echo "nested: ", issues(Order::decode('{"line": {"price": -1, "quantity": 5}, "placed": true}')), "\\n";
-                echo "not json: ", issues(Line::decode('{"price"')), "\\n";
+                echo "order: ", issues(Declared\\Order::decode('{"line": {"price": 4, "quantity": 5}, "placed": true}')), "\\n";
+                echo "nested: ", issues(Declared\\Order::decode('{"line": {"price": -1, "quantity": 5}, "placed": true}')), "\\n";
+                echo "not json: ", issues(Declared\\Line::decode('{"price"')), "\\n";
 
-                $composed = Line::of($money, 1, "cafe\\u{0301}")->getOrThrow()->note();
+                $composed = Declared\\Line::new($money, 1, "cafe\\u{0301}")->getOrThrow()->note();
                 echo "normalized: ", bin2hex($composed), "\\n";
 
-                $none = Behaviors::quantityOf(0);
-                echo "quantity: ", var_export(Behaviors::quantityOf(5), true), ", ", $none::class,
-                    ", ", var_export(Behaviors::flaggedOf(2), true), " ",
-                    var_export(Behaviors::flaggedOf(1), true), ", ",
-                    var_export(Behaviors::labelOf(1), true), ", ", Behaviors::labelOf(0)::class, "\\n";
+                $none = Behavior\\QuantityOf::call(0);
+                echo "quantity: ", var_export(Behavior\\QuantityOf::call(5), true), ", ", $none::class,
+                    ", ", var_export(Behavior\\FlaggedOf::call(2), true), " ",
+                    var_export(Behavior\\FlaggedOf::call(1), true), ", ",
+                    var_export(Behavior\\LabelOf::call(1), true), ", ", Behavior\\LabelOf::call(0)::class, "\\n";
 
                 try {
-                    Behaviors::squared(4000000000);
+                    Behavior\\Squared::call(4000000000);
                 } catch (SoutherAbort $abort) {
                     echo "aborted: ", $abort->status, "\\n";
                 }
                 try {
-                    Behaviors::discounted($line);
+                    Behavior\\Discounted::call($line);
                 } catch (UnboundInjection $unbound) {
                     echo "unbound: ", $unbound::class, "\\n";
                 }
             });
 
-            $discounts = Injections::of(discountFor: fn (Line $line): int => $line->quantity());
+            $discounts = Behavior\\DiscountFor::implement(fn (Line $line): int => $line->quantity());
             echo "discounted: ", $binding->run(
-                fn (): int => Behaviors::discounted(Line::of(Money::of(3)->getOrThrow(), 2)->getOrThrow()),
+                fn (): int => Behavior\\Discounted::call(Declared\\Line::new(Declared\\Money::new(3)->getOrThrow(), 2, null)->getOrThrow()),
                 $discounts), "\\n";
 
-            $charging = Injections::of(chooseCharge: fn (int $paid): Owed|Settled =>
-                $paid > 0 ? Free::of()->getOrThrow()
-                    : Owed::of(Money::of(1)->getOrThrow(), true)->getOrThrow());
+            $charging = Behavior\\ChooseCharge::implement(fn (int $paid): Owed|Settled =>
+                $paid > 0 ? Declared\\Free::new()->getOrThrow()
+                    : Declared\\Owed::new(Declared\\Money::new(1)->getOrThrow(), true)->getOrThrow());
             echo "charged free: ", var_export($binding->run(
-                fn (): bool => Behaviors::chargedFree(1), $charging), true),
+                fn (): bool => Behavior\\ChargedFree::call(1), $charging), true),
                 " and ", var_export($binding->run(
-                fn (): bool => Behaviors::chargedFree(0), $charging), true), "\\n";
+                fn (): bool => Behavior\\ChargedFree::call(0), $charging), true), "\\n";
 
-            $quantities = Injections::of(chooseQuantity: fn (int $paid): int|Free =>
-                $paid > 0 ? $paid + 1 : Free::of()->getOrThrow());
+            $quantities = Behavior\\ChooseQuantity::implement(fn (int $paid): int|Free =>
+                $paid > 0 ? $paid + 1 : Declared\\Free::new()->getOrThrow());
             echo "doubled quantity: ", $binding->run(
-                fn (): int => Behaviors::doubledQuantity(3), $quantities), " and ", $binding->run(
-                fn (): int => Behaviors::doubledQuantity(0), $quantities), "\\n";
+                fn (): int => Behavior\\DoubledQuantity::call(3), $quantities), " and ", $binding->run(
+                fn (): int => Behavior\\DoubledQuantity::call(0), $quantities), "\\n";
 
             $down = new LogicException('the price list is down');
             try {
                 $binding->run(
-                    fn (): int => Behaviors::discounted(Line::of(Money::of(3)->getOrThrow(), 2)->getOrThrow()),
-                    Injections::of(discountFor: function (Line $line) use ($down): int {
+                    fn (): int => Behavior\\Discounted::call(Declared\\Line::new(Declared\\Money::new(3)->getOrThrow(), 2, null)->getOrThrow()),
+                    Behavior\\DiscountFor::implement(function (Line $line) use ($down): int {
                         throw $down;
                     }));
             } catch (LogicException $caught) {
@@ -235,15 +232,15 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             }
 
             echo "nested runs: ", $binding->run(function () use ($binding): int {
-                $money = Money::of(5)->getOrThrow();
+                $money = Declared\\Money::new(5)->getOrThrow();
                 return $binding->run(fn (): int =>
-                    Behaviors::owing(Behaviors::settle(Line::of($money, 1)->getOrThrow(), 1)));
+                    Behavior\\Owing::call(Behavior\\Settle::call(Declared\\Line::new($money, 1, null)->getOrThrow(), 1)));
             }), "\\n";
 
             // A fiber suspended inside a run holds the library's runs until it ends them: another
             // fiber's run on top would be ended in some other order.
             $first = new Fiber(fn () => $binding->run(function (): int {
-                $money = Money::of(6)->getOrThrow();
+                $money = Declared\\Money::new(6)->getOrThrow();
                 $handed = Fiber::suspend($money);
                 return $money->value() + $handed;
             }));
@@ -261,16 +258,16 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             }
             // A run going on another fiber is not one a call here is in.
             try {
-                (new Fiber(fn () => Money::of(1)))->start();
+                (new Fiber(fn () => Declared\\Money::new(1)))->start();
             } catch (OutsideAnyRun $outside) {
                 echo "call on another fiber: ", $outside::class, "\\n";
             }
             $first->resume(1);
             echo "first fiber: ", $first->getReturn(), ", then ",
-                $binding->run(fn (): int => Money::of(2)->getOrThrow()->value()),
+                $binding->run(fn (): int => Declared\\Money::new(2)->getOrThrow()->value()),
                 "\\n";
 
-            $kept = $binding->run(fn (): Money => Money::of(5)->getOrThrow());
+            $kept = $binding->run(fn (): Money => Declared\\Money::new(5)->getOrThrow());
             try {
                 $kept->value();
             } catch (Expired $expired) {
@@ -279,8 +276,8 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             $again = Binding::load($argv[4]);
             try {
                 $binding->run(function () use ($again) {
-                    $money = Money::of(3)->getOrThrow();
-                    return $again->run(fn () => Line::of($money, 1));
+                    $money = Declared\\Money::new(3)->getOrThrow();
+                    return $again->run(fn () => Declared\\Line::new($money, 1, null));
                 });
             } catch (ForeignHandle $foreign) {
                 echo "foreign: ", $foreign->getMessage(), "\\n";
@@ -293,16 +290,41 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             // A field read out of an outer value is a value the outer one holds, which lives as long,
             // whichever run it was read in.
             $binding->run(function () use ($binding): void {
-                $line = Line::of(Money::of(3)->getOrThrow(), 1)->getOrThrow();
+                $line = Declared\\Line::new(Declared\\Money::new(3)->getOrThrow(), 1, null)->getOrThrow();
                 $price = $binding->run(fn (): Money => $line->price());
                 echo "read in inner: still ", $price->value(), "\\n";
             });
 
             try {
-                Money::of(1);
+                Declared\\Money::new(1);
             } catch (OutsideAnyRun $outside) {
                 echo "outside any run: ", $outside::class, "\\n";
             }
+
+            // A body that leaves a scope of its own open has the run's scope refused when the run
+            // ends, and an error handler that throws for the warning that raises takes neither the
+            // body's value nor what the body threw.
+            $told = [];
+            set_error_handler(function (int $level, string $message) use (&$told): bool {
+                $told[] = $message;
+                throw new ErrorException($message, 0, $level);
+            });
+            $ffi = $binding->library()->ffi();
+            echo "left open: ", $binding->run(function () use ($ffi): int {
+                $ffi->souther_scope_open();
+                return 5;
+            }), ", ";
+            $broken = new LogicException('the body broke');
+            try {
+                $binding->run(function () use ($ffi, $broken): void {
+                    $ffi->souther_scope_open();
+                    throw $broken;
+                });
+            } catch (LogicException $caught) {
+                echo $caught === $broken ? 'the same one' : 'another';
+            }
+            restore_error_handler();
+            echo ", told ", count($told), ": ", $told[0], "\\n";
             """;
 
     private static final String ANSWERED = """
@@ -316,7 +338,7 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             paid: Acme\\Billing\\Shop\\Paid, settled true, an outcome true
             owing: 4 and 0
             still owing: 4
-            charged: Acme\\Billing\\Shop\\Owed 1, Acme\\Billing\\Shop\\Free, Acme\\Billing\\Shop\\SettledValue settled true
+            charged: Acme\\Billing\\Shop\\Owed 1, Acme\\Billing\\Shop\\Free, Acme\\Billing\\Shop\\Data\\Declared\\Settled\\Kept settled true
             outcome: {"type":"Owed","amount":4,"overdue":false}
             read back: Acme\\Billing\\Shop\\Owed, amount 4
             free: {}
@@ -342,30 +364,35 @@ class APhpHostCallsALibraryThroughItsBindingTest {
             one file: true
             read in inner: still 3
             outside any run: Souther\\Runtime\\OutsideAnyRun
+            left open: 5, the same one, told 2: ending a Souther run: the library refused to close the innermost scope this runtime opened
             """;
 
     /** Where the runtime package stands, with what Composer installed for it. */
     private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
 
+    /** The library of {@link #SHOP}, built once for the class: no test changes it. */
+    /** The library of {@link #SHOP}, built into {@code into} if it is not yet built. */
+    private static final Shared<TestLibrary> SHOP_LIBRARY = Shared.of(into -> SoutherBindingTest.compile(into, SHOP));
+
+    private static final HostSuite.Scenario SCENARIO = PhpHost.HOSTS.scenario(HOST, into -> {
+        TestLibrary library = SHOP_LIBRARY.get();
+        // A copy of the library's file, which is a second library to PHP: one loaded from
+        // another file, with an arena of its own.
+        Path again = into.resolve("again").resolve(library.library().getFileName());
+        Files.createDirectories(again.getParent());
+        Files.copy(library.library(), again);
+        return new HostSuite.Prepared(HostSuite.bound(library, "Acme\\Billing").bindings(),
+                List.of(library.library().toString(), again.toString()));
+    });
+
     @Test
-    void aPhpApplicationUsesTheModelThroughItsGeneratedBinding(@TempDir Path into) throws Exception {
+    void aPhpApplicationUsesTheModelThroughItsGeneratedBinding() throws Exception {
         assertThat(RUNTIME.resolve("vendor").resolve("autoload.php"))
                 .as("the dependencies of %s, which the build installs with Composer before the"
                         + " tests", RUNTIME)
                 .exists();
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), SHOP);
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
-        // The same model built a second time, which is a second library to PHP.
-        TestLibrary again =
-                SoutherBindingTest.compile(into.resolve("again"), SHOP);
-        Path host = into.resolve("host.php");
-        Files.writeString(host, HOST, StandardCharsets.UTF_8);
 
-        String said = Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString(), again.library().toString()));
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo(ANSWERED);
     }
@@ -377,10 +404,8 @@ class APhpHostCallsALibraryThroughItsBindingTest {
      */
     @Test
     void aPreloadedLibraryIsCalledAsALoadedOneIs(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), SHOP);
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
+        TestLibrary library = SHOP_LIBRARY.get();
+        Generated binding = LibraryBinding.generated(library, into.resolve("php"), "Acme\\Billing");
         String requires = "require '" + RUNTIME.toAbsolutePath().resolve("vendor")
                 .resolve("autoload.php") + "';\nrequire '" + binding.root().resolve("autoload.php")
                 + "';\n";
@@ -393,13 +418,12 @@ class APhpHostCallsALibraryThroughItsBindingTest {
         Path host = into.resolve("host.php");
         Files.writeString(host, "<?php\n" + requires + """
                 use Acme\\Billing\\Binding;
-                use Acme\\Billing\\Shop\\Behaviors;
-                use Acme\\Billing\\Shop\\Line;
-                use Acme\\Billing\\Shop\\Money;
+                use Acme\\Billing\\Shop\\Behavior;
+                use Acme\\Billing\\Shop\\Data\\Declared;
 
-                $binding = Binding::preloaded('souther_shop', $argv[1]);
-                echo $binding->run(fn (): int => Behaviors::owing(Behaviors::settle(
-                    Line::of(Money::of(3)->getOrThrow(), 2)->getOrThrow(), 2))), "\\n";
+                $binding = Binding::preloaded('souther_shop');
+                echo $binding->run(fn (): int => Behavior\\Owing::call(Behavior\\Settle::call(
+                    Declared\\Line::new(Declared\\Money::new(3)->getOrThrow(), 2, null)->getOrThrow(), 2))), "\\n";
                 """, StandardCharsets.UTF_8);
 
         assertThat(Php.ran(List.of("-d", "opcache.enable_cli=1",

@@ -1,15 +1,17 @@
 package souther.bindings.rust;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
-
+import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
+import souther.bindings.testkit.SoutherBindingTest;
+import souther.bindings.testkit.TestLibrary;
+import souther.nativecode.Copied;
 import souther.nativecode.Documents;
+import souther.nativecode.Generated;
 import souther.nativecode.NativeCompiler;
 
-
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -30,7 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ARustHostHandsNoLibraryWhatAnotherMadeTest {
 
     private static final String SHOP = """
-            module shop exposing ( Price, Priced, Maybe, doubled, counted, orNought, twice, quote )
+            module shop exposing ( Price, Priced, Maybe, doubled, counted, orNought, quote )
 
             data Price = Int
                 invariant notNegative = value >= 0
@@ -50,9 +52,6 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
                 | Some p -> p.value
                 | None -> 0
 
-            behavior twice : (n: Int) -> Int
-            let twice (n) = n * 2
-
             behavior discountFor : (sku: String) -> Int
 
             behavior quote : (sku: String) -> Int
@@ -61,12 +60,13 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
             """;
 
     private static final String HOST = """
-            use foreign::shop::{self, DiscountFor, DiscountForImplementation, Maybe, Price, Priced, Quote, Twice};
+            use foreign::shop::behavior::{counted, discountFor, doubled, orNought, quote};
+            use foreign::shop::data::declared::{Maybe, Price, Priced};
             use foreign::{Failure, HostError, Library, Run};
 
             struct Off;
 
-            impl DiscountFor for Off {
+            impl discountFor::Behavior for Off {
                 fn apply<'run>(&self, _run: &mut Run<'run>, _sku: String) -> Result<i64, HostError> {
                     Ok(1)
                 }
@@ -86,33 +86,33 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
                 let b = unsafe { Library::load(paths.next().unwrap()) }.expect("b loads");
                 // SAFETY: the same file as `a`, loaded again.
                 let again = unsafe { Library::load(paths.next().unwrap()) }.expect("a loads again");
-                let off_a = DiscountForImplementation::new(&a, Off);
-                let off_b = DiscountForImplementation::new(&b, Off);
+                let off_a = discountFor::implement(&a, Off);
+                let off_b = discountFor::implement(&b, Off);
                 a.run(|ra| {
                     let price = Price::new(ra, 3).unwrap().into_result().unwrap();
                     b.run(|rb| {
-                        println!("value: {}", said(shop::doubled(rb, price)));
+                        println!("value: {}", said(doubled::call(rb, price)));
                         println!("in a field: {}", said(Priced::new(rb, price).map(|_| ())));
-                        println!("in a list: {}", said(shop::counted(rb, &[price])));
+                        println!("in a list: {}", said(counted::call(rb, &[price])));
                         println!("in an optional: {}", said(Maybe::new(rb, Some(price)).map(|_| ())));
                         let none = Maybe::new(rb, None).unwrap().into_result().unwrap();
-                        println!("none: {}", said(shop::orNought(rb, none)));
-                        println!("bound by a: {}", said(Twice::new(&a).call(rb, 1)));
-                        println!("bound to a's: {}", said(Quote::bind(&b, &off_a).call(rb, "x")));
-                        println!("bound to b's: {}", said(Quote::bind(&b, &off_b).call(rb, "x")));
+                        println!("none: {}", said(orNought::call(rb, none)));
+                        println!("bound by a: {}", said(quote::bind(&a, &off_a).call(rb, "x")));
+                        println!("bound to a's: {}", said(quote::bind(&b, &off_a).call(rb, "x")));
+                        println!("bound to b's: {}", said(quote::bind(&b, &off_b).call(rb, "x")));
                     })
                     .unwrap();
-                    println!("in a: {}", said(shop::doubled(ra, price)));
-                    println!("another handle on a: {}", said(Twice::new(&again).call(ra, 2)));
-                    println!("bound to a's in a: {}", said(Quote::bind(&again, &off_a).call(ra, "x")));
+                    println!("in a: {}", said(doubled::call(ra, price)));
+                    println!("another handle on a: {}", said(quote::bind(&again, &off_a).call(ra, "x")));
                 })
                 .unwrap();
             }
             """;
 
     private static final String CALLING = """
-            use calling::m::{self, FnIntToInt};
-            use calling::{Failure, Library};
+            use foreign_calling::m::data::shape::Fn1_Int_Int;
+            use foreign_calling::m::data::values;
+            use foreign_calling::{Failure, Library};
 
             fn said<T: std::fmt::Debug>(called: Result<T, Failure>) -> String {
                 match called {
@@ -127,12 +127,12 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
                 let a = unsafe { Library::load(paths.next().unwrap()) }.expect("a loads");
                 let b = unsafe { Library::load(paths.next().unwrap()) }.expect("b loads");
                 a.run(|ra| {
-                    let bump = m::bump(ra).unwrap();
+                    let bump = values::bump(ra).unwrap();
                     b.run(|rb| {
-                        let twice = m::twice(rb).unwrap();
+                        let twice = values::twice(rb).unwrap();
                         println!("called: {}", said(bump.call(rb, 1)));
                         println!("handed over: {}", said(twice.call(rb, bump.clone(), 1)));
-                        let hosted = FnIntToInt::host(|_, x| Ok(x + 1));
+                        let hosted = Fn1_Int_Int::host(|_, x| Ok(x + 1));
                         println!("a host's: {}", said(twice.call(rb, hosted, 1)));
                     })
                     .unwrap();
@@ -142,15 +142,90 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
             }
             """;
 
-    @Test
-    void aValueOrABindingAnotherLibraryMadeIsRefusedBeforeTheCall(@TempDir Path into)
-            throws Exception {
-        TestLibrary a = SoutherBindingTest.compile(into.resolve("a"), SHOP);
-        TestLibrary b = SoutherBindingTest.compile(into.resolve("b"), SHOP);
-        Generated binding = RustHost.generated(a, into.resolve("binding"), "foreign");
+    /**
+     * A host reading the address out of a function value, over the crate {@code crate}. It must
+     * not build.
+     */
+    private static String reading(String crate) {
+        return """
+                use %1$s::m::data::shape::Fn1_Int_Int;
+                use %1$s::m::data::values;
+                use %1$s::Library;
 
-        String said = RustHost.ran(into, binding, "foreign", HOST, List.of(a.library().toString(),
-                b.library().toString(), a.library().toString()));
+                fn main() {
+                    let path = std::env::args().nth(1).unwrap();
+                    // SAFETY: the library the binding was generated from.
+                    let library = unsafe { Library::load(path) }.unwrap();
+                    library.run(|run| {
+                        let bump: Fn1_Int_Int<'_> = values::bump(run).unwrap();
+                        let Fn1_Int_Int(_held) = bump;
+                    }).unwrap();
+                }
+                """.formatted(crate.replace('-', '_'));
+    }
+
+    /**
+     * A host putting the address of one function type into another, over the crate {@code crate}.
+     * It must not build.
+     */
+    private static String putting(String crate) {
+        return """
+                use %1$s::m::data::shape::{Fn1_Int_Int, Fn1_Int_Fn1_Int_Int};
+                use %1$s::m::data::values;
+                use %1$s::Library;
+
+                fn main() {
+                    let path = std::env::args().nth(1).unwrap();
+                    // SAFETY: the library the binding was generated from.
+                    let library = unsafe { Library::load(path) }.unwrap();
+                    library.run(|run| {
+                        let bump: Fn1_Int_Int<'_> = values::bump(run).unwrap();
+                        let _ = Fn1_Int_Fn1_Int_Int(bump.0);
+                    }).unwrap();
+                }
+                """.formatted(crate.replace('-', '_'));
+    }
+
+    /** The library of {@link Documents#FUNCTIONS}, built once for the class: no host changes it. */
+    /** The library of {@link Documents#FUNCTIONS}, built into {@code into} if it is not yet built. */
+    private static final Shared<NativeCompiler.Library> FUNCTIONS_LIBRARY = Shared.of(into -> Documents.library(Documents.FUNCTIONS, into));
+
+    private static final HostSuite.Scenario VALUES = RustHost.HOSTS.scenario(HOST, into -> {
+        TestLibrary a = SoutherBindingTest.compile(into.resolve("a"), SHOP);
+        // Another library of the same build: what one made is held apart from the other.
+        TestLibrary b = a.copiedTo(into.resolve("b"));
+        return new HostSuite.Prepared(List.of(new HostSuite.Bound(a.bindingInput(), "foreign")),
+                List.of(a.library().toString(), b.library().toString(), a.library().toString()));
+    });
+
+    private static final HostSuite.Scenario FUNCTION_VALUES = RustHost.HOSTS.scenario(CALLING,
+            into -> {
+                NativeCompiler.Library a = FUNCTIONS_LIBRARY.get();
+                NativeCompiler.Library b = Copied.library(a, into.resolve("b"));
+                HostSuite.Prepared bound = HostSuite.bound(a, "foreign-calling");
+                return new HostSuite.Prepared(bound.bindings(),
+                        List.of(a.library().toString(), b.library().toString()));
+            });
+
+    /**
+     * The host of {@link #reading} without the reach into the value, which builds: the names it
+     * uses exist, so what is refused there is the reach and not a name.
+     */
+    private static final HostSuite.Scenario READING_NAMES = RustHost.HOSTS.scenario(
+            reading("reading").replace("let Fn1_Int_Int(_held) = bump;", "let _ = &bump;"),
+            into -> HostSuite.bound(FUNCTIONS_LIBRARY.get(), "reading"));
+
+    /** The host of {@link #putting} without the reach into the value, which builds. */
+    private static final HostSuite.Scenario PUTTING_NAMES = RustHost.HOSTS.scenario(
+            putting("putting")
+                    .replace("use putting::m::data::shape::{Fn1_Int_Int, Fn1_Int_Fn1_Int_Int};",
+                            "use putting::m::data::shape::Fn1_Int_Int;")
+                    .replace("let _ = Fn1_Int_Fn1_Int_Int(bump.0);", "let _ = &bump;"),
+            into -> HostSuite.bound(FUNCTIONS_LIBRARY.get(), "putting"));
+
+    @Test
+    void aValueOrABindingAnotherLibraryMadeIsRefusedBeforeTheCall() throws Exception {
+        String said = HostSuite.ran(VALUES);
 
         assertThat(said).isEqualTo("""
                 value: refused
@@ -162,20 +237,13 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
                 bound to a's: refused
                 bound to b's: Ok(9)
                 in a: Ok(6)
-                another handle on a: Ok(4)
-                bound to a's in a: Ok(9)
+                another handle on a: Ok(9)
                 """);
     }
 
     @Test
-    void aFunctionValueAnotherLibraryMadeIsRefusedBeforeTheCall(@TempDir Path into)
-            throws Exception {
-        NativeCompiler.Library a = Documents.library(Documents.FUNCTIONS, into.resolve("a"));
-        NativeCompiler.Library b = Documents.library(Documents.FUNCTIONS, into.resolve("b"));
-        Generated binding = RustHost.generated(a, into.resolve("binding"), "calling");
-
-        String said = RustHost.ran(into, binding, "calling", CALLING,
-                List.of(a.library().toString(), b.library().toString()));
+    void aFunctionValueAnotherLibraryMadeIsRefusedBeforeTheCall() throws Exception {
+        String said = HostSuite.ran(FUNCTION_VALUES);
 
         assertThat(said).isEqualTo("""
                 called: refused
@@ -200,50 +268,14 @@ class ARustHostHandsNoLibraryWhatAnotherMadeTest {
      */
     @Test
     void aFunctionValueCannotBeUnderAnotherFunctionType(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = Documents.library(Documents.FUNCTIONS, into.resolve("a"));
-        Generated binding = RustHost.generated(library, into.resolve("binding"),
-                "calling");
-        String reading = """
-                use calling::m::{self, FnIntToInt};
-                use calling::Library;
+        HostSuite.ran(READING_NAMES);
+        HostSuite.ran(PUTTING_NAMES);
 
-                fn main() {
-                    let path = std::env::args().nth(1).unwrap();
-                    // SAFETY: the library the binding was generated from.
-                    let library = unsafe { Library::load(path) }.unwrap();
-                    library.run(|run| {
-                        let bump: FnIntToInt<'_> = m::bump(run).unwrap();
-                        let FnIntToInt(_held) = bump;
-                    }).unwrap();
-                }
-                """;
-        String putting = """
-                use calling::m::{self, FnIntToInt, FnIntToFnIntToInt};
-                use calling::Library;
-
-                fn main() {
-                    let path = std::env::args().nth(1).unwrap();
-                    // SAFETY: the library the binding was generated from.
-                    let library = unsafe { Library::load(path) }.unwrap();
-                    library.run(|run| {
-                        let bump: FnIntToInt<'_> = m::bump(run).unwrap();
-                        let _ = FnIntToFnIntToInt(bump.0);
-                    }).unwrap();
-                }
-                """;
-
-        // The names exist: the same programs without the reach into the value build, so what is
-        // refused below is the reach and not a name.
-        RustHost.ran(into, binding, "calling", reading.replace("let FnIntToInt(_held) = bump;",
-                "let _ = &bump;"), List.of(library.library().toString()));
-        RustHost.ran(into, binding, "calling", putting
-                .replace("use calling::m::{self, FnIntToInt, FnIntToFnIntToInt};",
-                        "use calling::m::{self, FnIntToInt};")
-                .replace("let _ = FnIntToFnIntToInt(bump.0);", "let _ = &bump;"),
-                List.of(library.library().toString()));
-
-        assertThat(RustHost.refused(into, binding, "calling", reading)).contains("private fields");
-        assertThat(RustHost.refused(into, binding, "calling", putting))
-                .contains("field `0` of struct `FnIntToInt` is private");
+        NativeCompiler.Library library = FUNCTIONS_LIBRARY.get();
+        Generated binding = RustHost.generated(library, into.resolve("binding"), "calling");
+        assertThat(RustHost.refused(into, binding, "calling", reading("calling")))
+                .contains("private fields");
+        assertThat(RustHost.refused(into, binding, "calling", putting("calling")))
+                .contains("field `0` of struct `Fn1_Int_Int` is private");
     }
 }

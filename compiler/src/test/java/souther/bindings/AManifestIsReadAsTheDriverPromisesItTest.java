@@ -6,6 +6,7 @@ import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import souther.nativecode.Documents;
+import souther.nativecode.Fixture;
 import souther.nativecode.NativeCompiler;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -82,7 +83,7 @@ class AManifestIsReadAsTheDriverPromisesItTest {
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /** Reads the library's manifest after {@code changing} the whole of it. */
-    private static Manifest readWholeAfter(Path into, NativeCompiler.Library library,
+    private static Manifest readWholeAfter(Path into, NativeCompiler.Surface library,
                                            Consumer<ObjectNode> changing) throws Exception {
         ObjectNode manifest = (ObjectNode) JSON.readTree(library.manifest().toFile());
         changing.accept(manifest);
@@ -101,12 +102,25 @@ class AManifestIsReadAsTheDriverPromisesItTest {
         throw new IllegalArgumentException("no behavior " + name);
     }
 
-    private static NativeCompiler.Library built(Path into, String... sources) throws Exception {
-        return NativeCompiler.library(Checked.of(List.of(sources)), into.resolve("native"));
+    /**
+     * What a build of {@code sources} writes for a binding, once for the class in a directory of
+     * its own, linking nothing: no test changes it, and each case writes what it changes into its
+     * own directory.
+     */
+    private static Fixture<NativeCompiler.Surface> library(String... sources) {
+        return Checked.fixture(sources).map(program -> NativeCompiler.surface(program,
+                souther.nativecode.Fixture.directory("manifest")));
     }
 
+    private static final Fixture<NativeCompiler.Surface> CONSTRUCTED_BUILT = library(CONSTRUCTED);
+
+    private static final Fixture<NativeCompiler.Surface> LISTS_BUILT =
+            library(TWO_MODULES_OF_LISTS, SECOND_MODULE_OF_LISTS);
+
+    private static final Fixture<NativeCompiler.Surface> CARRYING_BUILT = library(CARRYING);
+
     /** Reads the library's manifest after {@code changing} the module named {@code module}. */
-    private static Manifest readAfter(Path into, NativeCompiler.Library library, String module,
+    private static Manifest readAfter(Path into, NativeCompiler.Surface library, String module,
                                       Consumer<ObjectNode> changing) throws Exception {
         JsonNode manifest = JSON.readTree(library.manifest().toFile());
         for (JsonNode it : manifest.get("modules")) {
@@ -124,8 +138,8 @@ class AManifestIsReadAsTheDriverPromisesItTest {
      * it; the runtime's other functions are the ABI generation's, and in no manifest.
      */
     @Test
-    void theManifestTheDriverWroteIsRead(@TempDir Path into) throws Exception {
-        Manifest read = ManifestReader.read(built(into, CONSTRUCTED).manifest());
+    void theManifestTheDriverWroteIsRead() throws Exception {
+        Manifest read = ManifestReader.read(CONSTRUCTED_BUILT.get().manifest());
 
         assertThat(read.cases()).extracting(it -> it.make().name()).contains("souther_case_int_make");
         assertThat(read.modules()).extracting(Manifest.Module::name).containsExactly("demo");
@@ -156,7 +170,7 @@ class AManifestIsReadAsTheDriverPromisesItTest {
     @Test
     void aConstructionRequiringWhatNothingConstructsIsRefused(@TempDir Path into)
             throws Exception {
-        NativeCompiler.Library library = built(into, CONSTRUCTED);
+        NativeCompiler.Surface library = CONSTRUCTED_BUILT.get();
 
         assertThatThrownBy(() -> readAfter(into, library, "demo",
                 module -> ((ArrayNode) module.get("injections")).removeAll()))
@@ -170,7 +184,7 @@ class AManifestIsReadAsTheDriverPromisesItTest {
      */
     @Test
     void aListAModuleSaysOtherThanAListIsRefused(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = built(into, TWO_MODULES_OF_LISTS, SECOND_MODULE_OF_LISTS);
+        NativeCompiler.Surface library = LISTS_BUILT.get();
 
         assertThatThrownBy(() -> readAfter(into, library, "stock", module -> {
             ObjectNode at = (ObjectNode) module.get("lists").get(0).get("read").get("at");
@@ -189,7 +203,7 @@ class AManifestIsReadAsTheDriverPromisesItTest {
     @Test
     void aCaseAHostCrossesCarriedWithNothingToMakeItIsRefused(@TempDir Path into)
             throws Exception {
-        NativeCompiler.Library library = built(into, CARRYING);
+        NativeCompiler.Surface library = CARRYING_BUILT.get();
 
         assertThatThrownBy(() -> readWholeAfter(into, library, manifest -> {
             ArrayNode cases = (ArrayNode) manifest.get("cases");
@@ -217,7 +231,7 @@ class AManifestIsReadAsTheDriverPromisesItTest {
      */
     @Test
     void aUnionAnswerIsSaidWholeOrTheManifestIsRefused(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = built(into, CARRYING);
+        NativeCompiler.Surface library = CARRYING_BUILT.get();
 
         assertThatThrownBy(() -> readAfter(into, library, "owing",
                 module -> ((ObjectNode) behavior(module, "quantityOf").get("answers"))
@@ -241,15 +255,17 @@ class AManifestIsReadAsTheDriverPromisesItTest {
      * has a primitive among its cases describes what no program is, and is refused rather than
      * handed to a generator to find a way to read.
      */
-    @Test
-    void aSumWhoseCaseIsNoDeclarationIsRefused(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = built(into, """
+    private static final Fixture<NativeCompiler.Surface> SETTLED = library("""
                 module settled exposing ( Free, Paid, Settled )
 
                 data Free
                 data Paid = { amount: Int }
                 data Settled = Free | Paid
                 """);
+
+    @Test
+    void aSumWhoseCaseIsNoDeclarationIsRefused(@TempDir Path into) throws Exception {
+        NativeCompiler.Surface library = SETTLED.get();
 
         assertThatThrownBy(() -> readAfter(into, library, "settled", module -> {
             for (JsonNode declaration : module.get("declarations")) {
@@ -270,7 +286,7 @@ class AManifestIsReadAsTheDriverPromisesItTest {
      */
     @Test
     void aListHandedOverWithNothingToBuildItThroughIsRefused(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = built(into, TWO_MODULES_OF_LISTS, SECOND_MODULE_OF_LISTS);
+        NativeCompiler.Surface library = LISTS_BUILT.get();
 
         assertThatThrownBy(() -> readAfter(into, library, "shop",
                 module -> ((ObjectNode) module.get("lists").get(0)).putNull("construct")))
@@ -285,7 +301,7 @@ class AManifestIsReadAsTheDriverPromisesItTest {
     /** One element twice in a module is two things said of one list. */
     @Test
     void aListOfOneElementSaidTwiceIsRefused(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = built(into, TWO_MODULES_OF_LISTS, SECOND_MODULE_OF_LISTS);
+        NativeCompiler.Surface library = LISTS_BUILT.get();
 
         assertThatThrownBy(() -> readAfter(into, library, "shop", module -> {
             ArrayNode lists = (ArrayNode) module.get("lists");
@@ -344,7 +360,7 @@ class AManifestIsReadAsTheDriverPromisesItTest {
      */
     @Test
     void aWordIsReadAsTheDriverSaysItWhateverTheType(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = built(into, SHAPED);
+        NativeCompiler.Surface library = SHAPED_BUILT.get();
 
         Manifest read = readAfter(into, library, "shaped", module -> {
             ObjectNode pair = (ObjectNode) named(module.get("values"), "pair");
@@ -367,7 +383,7 @@ class AManifestIsReadAsTheDriverPromisesItTest {
      */
     @Test
     void aShapeNoValueOfItsTypeIsIsRefused(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library = built(into, SHAPED);
+        NativeCompiler.Surface library = SHAPED_BUILT.get();
 
         assertThatThrownBy(() -> readAfter(into, library, "shaped", module -> {
             ObjectNode pair = (ObjectNode) named(module.get("values"), "pair");
@@ -394,13 +410,17 @@ class AManifestIsReadAsTheDriverPromisesItTest {
     @Test
     void aListHandedAcrossWithNothingToBuildItThroughIsRefused(@TempDir Path into)
             throws Exception {
-        NativeCompiler.Library library = built(into, SHAPED);
+        NativeCompiler.Surface library = SHAPED_BUILT.get();
 
         assertThatThrownBy(() -> readAfter(into, library, "shaped",
                 module -> ((ArrayNode) module.get("lists")).removeAll()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("module `shaped` hands a list of");
     }
+
+    private static final Fixture<NativeCompiler.Surface> FUNCTIONS = Fixture.of(() ->
+            Documents.surface(Documents.FUNCTIONS,
+                    souther.nativecode.Fixture.directory("functions").resolve("native")));
 
     /**
      * A function value a module hands across is one it says the functions of, as a list is: one
@@ -409,8 +429,7 @@ class AManifestIsReadAsTheDriverPromisesItTest {
     @Test
     void aFunctionValueHandedAcrossWithNothingToCallItThroughIsRefused(@TempDir Path into)
             throws Exception {
-        NativeCompiler.Library library = Documents.library(Documents.FUNCTIONS,
-                into.resolve("native"));
+        NativeCompiler.Surface library = FUNCTIONS.get();
 
         assertThat(ManifestReader.read(library.manifest()).modules().getFirst().functions())
                 .isNotEmpty();
@@ -426,8 +445,8 @@ class AManifestIsReadAsTheDriverPromisesItTest {
      * handed.
      */
     @Test
-    void aValueNothingReachesIsReadAsThat(@TempDir Path into) throws Exception {
-        Manifest read = ManifestReader.read(built(into, SHAPED).manifest());
+    void aValueNothingReachesIsReadAsThat() throws Exception {
+        Manifest read = ManifestReader.read(SHAPED_BUILT.get().manifest());
 
         Manifest.PublishedValue either = read.modules().getFirst().values().stream()
                 .filter(it -> it.name().equals("either")).findFirst().orElseThrow();
@@ -446,6 +465,8 @@ class AManifestIsReadAsTheDriverPromisesItTest {
 
             let either: Int | Free = Free
             """;
+
+    private static final Fixture<NativeCompiler.Surface> SHAPED_BUILT = library(SHAPED);
 
     /** What a module was made of is copied, so changing it afterwards changes nothing it holds. */
     @Test

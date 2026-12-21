@@ -4,18 +4,19 @@ declare(strict_types=1);
 
 namespace App\Database;
 
+use Model\Com\Example\Cart\Domain\Behavior\SaveOrder;
 use Model\Com\Example\Cart\Domain\Corporation;
+use Model\Com\Example\Cart\Domain\Data\Declared;
 use Model\Com\Example\Cart\Domain\Individual;
 use Model\Com\Example\Cart\Domain\Order;
 use Model\Com\Example\Cart\Domain\OrderPlaced;
-use Model\Com\Example\Cart\Domain\SaveOrder;
 use PDO;
 
 /**
  * `saveOrder` over PDO: one row for the order and one for each of its lines. The orderer is laid
  * out flat by which case it is, since an individual and a corporation fill different columns.
  */
-final class PdoSaveOrder extends SaveOrder
+final class PdoSaveOrder extends SaveOrder\Behavior
 {
     public function __construct(private readonly PDO $pdo)
     {
@@ -53,6 +54,6 @@ final class PdoSaveOrder extends SaveOrder
             ]);
         }
 
-        return OrderPlaced::of($order)->getOrThrow();
+        return Declared\OrderPlaced::new($order)->getOrThrow();
     }
 }

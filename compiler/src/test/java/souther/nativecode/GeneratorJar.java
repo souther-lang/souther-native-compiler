@@ -36,7 +36,6 @@ final class GeneratorJar {
         attributes.put(BindingApi.ID, id);
         attributes.put(BindingApi.API, String.valueOf(BindingApi.MAJOR));
         attributes.put(BindingApi.ABI_GENERATIONS, String.valueOf(ManifestReader.ABI));
-        classes.add(TestGenerators.class);
     }
 
     /** A jar that says it is the generator {@code id}, providing {@code provider}. */
@@ -55,12 +54,32 @@ final class GeneratorJar {
         return holding(provider);
     }
 
-    /** Holds {@code type}, and each of its superclasses the tests compiled. */
+    /**
+     * Names {@code provider} in the service file and holds its class and what it is nested in, with
+     * none of the classes it extends: a generator that does not link.
+     */
+    GeneratorJar providerWithoutWhatItExtends(Class<? extends BindingGenerator> provider) {
+        providers.add(provider.getName());
+        enclosed(provider);
+        return this;
+    }
+
+    /**
+     * Holds {@code type}, and each of its superclasses the tests compiled, each with the classes it
+     * is nested in.
+     */
     GeneratorJar holding(Class<?> type) {
         for (Class<?> at = type; at != null && at != Object.class; at = at.getSuperclass()) {
-            classes.add(at);
+            enclosed(at);
         }
         return this;
+    }
+
+    /** {@code type} and every class it is nested in, which a nested class is loaded beside. */
+    private void enclosed(Class<?> type) {
+        for (Class<?> at = type; at != null; at = at.getEnclosingClass()) {
+            classes.add(at);
+        }
     }
 
     /** Says {@code value} for {@code name}, or nothing for it where {@code value} is null. */

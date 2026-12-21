@@ -8,7 +8,7 @@
     <groupId>org.souther-lang</groupId>
     <artifactId>souther-native-parent</artifactId>
     <packaging>pom</packaging>
-    <version>0.4.2-SNAPSHOT</version>
+    <version>0.5.1-SNAPSHOT</version>
 
     <name>Souther Native</name>
     <description>Compiles a checked Souther program to a host-native object.</description>
@@ -43,17 +43,24 @@
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <!-- What surefire reads, and what each module's exec of a test runner reads too: a build
-             with -DskipTests (scripts/souther-native's) runs no tests, Rust's and Go's no more than
-             Java's. A runner bound to the test phase without it ran on every command a clone ran. -->
         <skipTests>false</skipTests>
+        <!-- Whether the checks outside surefire are skipped: each module's exec of Cargo, Go or
+             gofmt that tests or lints what it is held to. As surefire's tests are, so a build with
+             -DskipTests (scripts/souther-native's) checks nothing, Rust and Go no more than Java,
+             and one that names its tests with -Dtest runs those and nothing else (the profile
+             `named` below). -->
+        <souther.skipChecks>${skipTests}</souther.skipChecks>
+        <!-- What else the test JVM is started with, and nothing unless a run says: a JFR recording
+             (-Dsouther.measure=-XX:StartFlightRecording=filename=...) of where the compiler module's
+             tests spend their time, which its test sources write as events. -->
+        <souther.measure></souther.measure>
         <java.version>25</java.version>
         <maven.compiler.release>${java.version}</maven.compiler.release>
-        <souther.version>0.5.0</souther.version>
+        <souther.version>0.5.1</souther.version>
         <jspecify.version>1.0.0</jspecify.version>
         <junit.version>5.14.0</junit.version>
         <assertj.version>3.27.6</assertj.version>
-        <jackson.version>3.2.2</jackson.version>
+        <snakeyaml.version>2.5</snakeyaml.version>
         <!-- What every file a jar holds is dated, so that building the same sources twice writes the same
              jar. The release embeds the checksum of each generator's jar in the compiler, and what it
              publishes has to be what it checksummed. -->
@@ -66,8 +73,8 @@
              souther-bindings-api they are compiled against, and the ABI generations the code they write
              is for. Held to BindingApi.MAJOR and ManifestReader.ABI by the launcher's tests, which load
              the jars as the command does and are refused otherwise. -->
-        <souther.bindings.api>2</souther.bindings.api>
-        <souther.abi.generations>13</souther.abi.generations>
+        <souther.bindings.api>3</souther.bindings.api>
+        <souther.abi.generations>17</souther.abi.generations>
     </properties>
 
     <!-- Where a souther snapshot is published, for a build that takes one before its release: Central
@@ -107,23 +114,20 @@
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
-            <!-- Souther's own versions: of its modules, and of what they share a class path with here
-                 and inside the backend jar, Raoh and notation-199x (which writes a pattern's machine as
-                 the image the runtime reads with the Rust crate of the same repository). A version of
-                 one of those that is not Souther's puts two releases of a library under one Souther, so
-                 none is written here: they are what the Souther named by souther.version manages, and
-                 move with it. -->
+            <!-- Souther's own versions: of its modules, and of the libraries the backend uses beside
+                 them, Jackson, Raoh and notation-199x (which writes a pattern's machine as the image
+                 the runtime reads with the Rust crate of the same repository). The backend's jar
+                 holds none of them: the souther command line loads it beside its own compiler, and
+                 the backend runs with the libraries that compiler runs with. So none has a version
+                 written here: they are what the Souther named by souther.version manages, and a
+                 version of this build's own would be one the backend is tested with and never run
+                 with. -->
             <dependency>
                 <groupId>org.souther-lang</groupId>
                 <artifactId>souther-parent</artifactId>
                 <version>${souther.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
-            </dependency>
-            <dependency>
-                <groupId>tools.jackson.core</groupId>
-                <artifactId>jackson-databind</artifactId>
-                <version>${jackson.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -190,7 +194,7 @@
                              machine's is shared with whatever else runs on it, and reading one of a
                              million entries took a class that runs alone twenty seconds. Fixed
                              when the JVM starts, so it is an argument and not a property set after. -->
-                        <argLine>-Djava.io.tmpdir=${project.build.directory}</argLine>
+                        <argLine>-Djava.io.tmpdir=${project.build.directory} ${souther.measure}</argLine>
                         <systemPropertyVariables>
                             <souther.repository>${maven.multiModuleProjectDirectory}</souther.repository>
                             <souther.native.driver>${maven.multiModuleProjectDirectory}/native/target/debug/souther-native-driver</souther.native.driver>
@@ -212,6 +216,20 @@
     </build>
 
     <profiles>
+        <!-- A build that names its tests with -Dtest runs those and checks nothing else: no check
+             outside surefire, and no module fails for holding none of the tests named. -->
+        <profile>
+            <id>named</id>
+            <activation>
+                <property>
+                    <name>test</name>
+                </property>
+            </activation>
+            <properties>
+                <souther.skipChecks>true</souther.skipChecks>
+                <surefire.failIfNoSpecifiedTests>false</surefire.failIfNoSpecifiedTests>
+            </properties>
+        </profile>
         <!-- What Maven Central takes beside each jar, its sources and its Javadoc, attached by the
              release workflow's publication step and by nothing else: `-Ppublication`. A build that
              publishes nothing has no use for them, and Javadoc is the slowest of the two.

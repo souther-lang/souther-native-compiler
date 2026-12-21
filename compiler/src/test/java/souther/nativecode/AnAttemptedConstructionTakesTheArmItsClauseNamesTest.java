@@ -94,9 +94,12 @@ class AnAttemptedConstructionTakesTheArmItsClauseNamesTest {
                 | "no room" : (3, 3) -> 0
             """;
 
+    private static final Fixture<CheckedProgram> SOURCE_CHECKED = Checked.fixture(SOURCE);
+    private static final Fixture<Running> SOURCE_BUILT = SOURCE_CHECKED.map(Running::built);
+
     @Test
     void everyRowHolds() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(SOURCE);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(SOURCE_BUILT);
     }
 
     /** What the branch reads is the value that was built, and each clause takes its own arm. */
@@ -160,8 +163,8 @@ class AnAttemptedConstructionTakesTheArmItsClauseNamesTest {
      * construction under it would read as one that ends the run where a clause does not hold.
      */
     @Test
-    void itCrossesAsAnAttemptAndNotAsAConstruction() {
-        String written = ProgramWriter.written(Checked.of(List.of(SOURCE)));
+    void itCrossesAsAnAttemptAndNotAsAConstruction() throws Exception {
+        String written = ProgramWriter.written(SOURCE_CHECKED.get());
 
         assertThat(written)
                 .contains("{\"core\":\"attempt\",\"declared\":\"attempting.Span\"")
@@ -171,13 +174,14 @@ class AnAttemptedConstructionTakesTheArmItsClauseNamesTest {
     }
 
     private static RunOutcome ran(String behavior, long lo, long hi) throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE));
+        Running running = SOURCE_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior reached = module.behaviors().stream()
                 .filter(it -> it.name().name().equals(behavior))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("no behavior " + behavior));
-        return Running.of(program).answeredOrEnded(module, reached,
+        return running.answeredOrEnded(module, reached,
                 List.of(new ObservedValue.Integer(lo), new ObservedValue.Integer(hi)));
     }
 

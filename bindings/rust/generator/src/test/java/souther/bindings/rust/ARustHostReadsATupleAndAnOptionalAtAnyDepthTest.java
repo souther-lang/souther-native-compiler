@@ -1,14 +1,8 @@
 package souther.bindings.rust;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import souther.nativecode.Generated;
+import souther.bindings.testkit.HostSuite;
 
-
-
-import java.nio.file.Path;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,7 +31,7 @@ class ARustHostReadsATupleAndAnOptionalAtAnyDepthTest {
             """;
 
     private static final String HOST = """
-            use shapes::shape;
+            use shapes::shape::data::{declared, values};
             use shapes::Library;
 
             fn main() {
@@ -46,27 +40,24 @@ class ARustHostReadsATupleAndAnOptionalAtAnyDepthTest {
                 let library = unsafe { Library::load(&path) }.expect("the library loads");
                 library
                     .run(|run| {
-                        println!("pair: {:?}", shape::pair(run).unwrap());
-                        println!("noted: {:?}", shape::noted(run).unwrap());
-                        println!("blank: {:?}", shape::blank(run).unwrap());
-                        println!("beyond: {:?}", shape::beyond(run).unwrap());
-                        println!("pairs: {:?}", shape::pairs(run).unwrap());
-                        let line = shape::Line::new(run, 2, Some("gift")).unwrap().into_result().unwrap();
+                        println!("pair: {:?}", values::pair(run).unwrap());
+                        println!("noted: {:?}", values::noted(run).unwrap());
+                        println!("blank: {:?}", values::blank(run).unwrap());
+                        println!("beyond: {:?}", values::beyond(run).unwrap());
+                        println!("pairs: {:?}", values::pairs(run).unwrap());
+                        let line = declared::Line::new(run, 2, Some("gift")).unwrap().into_result().unwrap();
                         println!("line: {} {:?}", line.quantity(), line.note());
                     })
                     .unwrap();
             }
             """;
 
-    @Test
-    void aTupleAndAnOptionalAreRustsOwnAtEveryDepth(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), SHAPE);
-        Generated binding = RustHost.generated(library, into.resolve("binding"),
-                "shapes");
+    private static final HostSuite.Scenario SCENARIO =
+            RustHost.HOSTS.scenario(HOST, "shapes", SHAPE);
 
-        String said = RustHost.ran(into, binding, "shapes", HOST,
-                List.of(library.library().toString()));
+    @Test
+    void aTupleAndAnOptionalAreRustsOwnAtEveryDepth() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 pair: (3, true)

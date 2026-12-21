@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -240,7 +239,10 @@ class AHostCallsALibraryThroughItsHeaderTest {
                 souther@_m_shop_l_value_construct(2, both, &lines);
                 souther_list refused = NULL;
                 uint8_t counted_off = souther@_m_shop_l_value_construct(-1, both, &refused);
-                printf("refused: %u %d\\n", counted_off, refused == NULL);
+                uint8_t past_holds =
+                        souther@_m_shop_l_value_construct(INT64_C(2147483648), both, &refused);
+                uint8_t nowhere = souther@_m_shop_l_value_construct(2, NULL, &refused);
+                printf("refused: %u %u %u %d\\n", counted_off, past_holds, nowhere, refused == NULL);
                 souther_value second = NULL;
                 uint8_t inside = souther@_m_shop_l_value_at(lines, 1, &second);
                 souther_value past = NULL;
@@ -458,7 +460,9 @@ class AHostCallsALibraryThroughItsHeaderTest {
             $ffi->souther@_m_shop_l_value_construct(2, $both, FFI::addr($lines));
             $refused = $ffi->new("souther_list");
             $below = $ffi->souther@_m_shop_l_value_construct(-1, $both, FFI::addr($refused));
-            echo "refused: $below ", (int) FFI::isNull($refused), "\n";
+            $pastHolds = $ffi->souther@_m_shop_l_value_construct(2147483648, $both, FFI::addr($refused));
+            $nowhere = $ffi->souther@_m_shop_l_value_construct(2, null, FFI::addr($refused));
+            echo "refused: $below $pastHolds $nowhere ", (int) FFI::isNull($refused), "\n";
             $second = $ffi->new("souther_value");
             $inside = $ffi->souther@_m_shop_l_value_at($lines, 1, FFI::addr($second));
             $past = $ffi->new("souther_value");
@@ -575,7 +579,7 @@ class AHostCallsALibraryThroughItsHeaderTest {
             settled: status 0, case 3, amount 4, owing 0 4
             charged: status 0, case 0, status 0, case 1
             counted: status 0, case 1, quantity 5, status 0, case 0, made case 1 quantity 7, none read 0 9
-            refused: 0 1
+            refused: 0 0 0 1
             lines: length 2, at 1 1 quantity 2, at 2 0, at -1 0, untouched 1, counted 0 2, doubled 0 2
             basket: status 0, notes 0 1 1 gift wrap, group 1 1, written {"lines":[{"price":3,"quantity":2,"note":"gift wrap"},{"price":3,"quantity":2,"note":"gift wrap"}],"notes":[null,"gift wrap"],"groups":[[1],[]]}
             pair: status 0, 3 1, deep: status 0, 1 0 1
@@ -595,27 +599,33 @@ class AHostCallsALibraryThroughItsHeaderTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    @Test
-    void aCProgramIncludingOnlyTheHeaderCallsTheLibrary(@TempDir Path into) throws Exception {
-        assertThat(HARNESS).doesNotContain("__asm__").doesNotContain("extern");
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(SHOP)), into);
+    /** The library of {@link #SHOP}, built once for the class: no test changes it. */
+    private static final Fixture<NativeCompiler.Library> SHOP_BUILT = Checked.fixture(SHOP)
+            .map(program -> NativeCompiler.library(program, Fixture.directory("shop")));
 
+    /** {@link #HARNESS} compiled against the header and linked with the library. */
+    private static final Fixture<Path> HOST = SHOP_BUILT.map(library -> {
+        Path into = Fixture.directory("host");
         Path source = into.resolve("host.c");
         Files.writeString(source, Running.spelt(HARNESS), StandardCharsets.UTF_8);
         Path executable = into.resolve("host");
         said(List.of("cc", "-Wall", "-Werror", "-o", executable.toString(), source.toString(),
                 "-I", library.header().getParent().toString(), library.library().toString(),
                 "-Wl,-rpath," + library.library().getParent()));
+        return executable;
+    });
 
-        assertThat(said(List.of(executable.toString()))).isEqualTo(ANSWERED);
+    @Test
+    void aCProgramIncludingOnlyTheHeaderCallsTheLibrary() throws Exception {
+        assertThat(HARNESS).doesNotContain("__asm__").doesNotContain("extern");
+
+        assertThat(said(List.of(HOST.get().toString()))).isEqualTo(ANSWERED);
     }
 
     @Test
     void phpDeclaresTheFunctionsFromTheDeclarationsAndCallsTheLibrary(@TempDir Path into)
             throws Exception {
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(SHOP)), into);
+        NativeCompiler.Library library = SHOP_BUILT.get();
         Path script = into.resolve("host.php");
         Files.writeString(script, Running.spelt(PHP), StandardCharsets.UTF_8);
 
@@ -630,9 +640,8 @@ class AHostCallsALibraryThroughItsHeaderTest {
      * looking at it.
      */
     @Test
-    void theManifestIsWhatVersionSixteenSays(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(SHOP)), into);
+    void theManifestIsWhatVersionSixteenSays() throws Exception {
+        NativeCompiler.Library library = SHOP_BUILT.get();
 
         String written = Files.readString(library.manifest(), StandardCharsets.UTF_8);
         String fixed = Files.exists(INTERFACE_V16)
@@ -651,9 +660,8 @@ class AHostCallsALibraryThroughItsHeaderTest {
      * this compiler reaches in another, and none of the runtime's own.
      */
     @Test
-    void theHeaderTheManifestAndTheLibraryNameOneSet(@TempDir Path into) throws Exception {
-        NativeCompiler.Library library =
-                NativeCompiler.library(Checked.of(List.of(SHOP)), into);
+    void theHeaderTheManifestAndTheLibraryNameOneSet() throws Exception {
+        NativeCompiler.Library library = SHOP_BUILT.get();
 
         String declarations = Files.readString(library.declarations());
         assertThat(declarations.lines()).noneMatch(line -> line.strip().startsWith("#"));
@@ -662,8 +670,9 @@ class AHostCallsALibraryThroughItsHeaderTest {
         Set<String> declared = declaredIn(declarations);
         Set<String> described = describedIn(JSON.readTree(library.manifest().toFile()));
         // And what the manifest does not describe, which the ABI generation says: the generation
-        // query, outside every generation, and the runtime's own functions, which a binding's
-        // runtime calls and no generated code does, as the generation's record lists them.
+        // query, outside every generation, the surface query, which says the manifest's own
+        // digest, and the runtime's own functions, which a binding's runtime calls and no generated
+        // code does, as the generation's record lists them.
         described.add("souther_abi_generation");
         described.addAll(recordedHostFunctions());
         Set<String> exported = exportedBy(library.library());
@@ -686,10 +695,14 @@ class AHostCallsALibraryThroughItsHeaderTest {
                 "souther_read_int", "souther_external_json");
     }
 
-    /** The runtime's functions a host calls, as the record of the current generation lists them. */
+    /**
+     * The runtime's functions a host calls, and the surface query, as the record of the current
+     * generation lists them.
+     */
     private static Set<String> recordedHostFunctions() throws IOException {
         Path record = Repository.file("native", "crates", "abi", "generations", Running.ABI + ".txt");
-        Pattern host = Pattern.compile("^host RuntimeFunction \\{ name: \"(\\w+)\"");
+        Pattern host = Pattern.compile(
+                "^(?:host RuntimeFunction \\{ name: \"|surface void )(\\w+)[\"(]");
         Set<String> names = new TreeSet<>();
         for (String line : Files.readAllLines(record, StandardCharsets.UTF_8)) {
             Matcher it = host.matcher(line);

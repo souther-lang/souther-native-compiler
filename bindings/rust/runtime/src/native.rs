@@ -13,11 +13,19 @@ use std::sync::{Mutex, PoisonError};
 /// The ABI generation this crate calls a library as, which [`NativeLibrary::load`] asks a library
 /// for before anything else and refuses any other of. The rooms `bound.rs` lays out are this
 /// generation's.
-pub const ABI_GENERATION: u32 = 13;
+pub const ABI_GENERATION: u32 = 17;
 
 /// The one function every generation has and none changes, asked before any other.
 const GENERATION_QUERY: &str = "souther_abi_generation";
 type GenerationQuery = unsafe extern "C" fn() -> u32;
+
+/// `void souther_surface_fingerprint(uint8_t *out)`: which manifest and declarations the library
+/// was linked beside, as the 32 bytes of their digest, asked once the generation is this crate's.
+const SURFACE_QUERY: &str = "souther_surface_fingerprint";
+type SurfaceQuery = unsafe extern "C" fn(*mut u8);
+
+/// How many bytes a surface is: a SHA-256 digest.
+pub const SURFACE_LENGTH: usize = 32;
 
 /// `void souther_release(void)`: what the library keeps beyond any scope is dropped, before the
 /// library is unloaded.
@@ -54,31 +62,33 @@ pub struct NativeLibrary {
 }
 
 impl NativeLibrary {
-    /// The library at `path`.
+    /// The library at `path`, which a binding generated with `surface` calls.
     ///
     /// # Safety
     ///
     /// Loading a library runs what it runs when it is loaded, and every function looked up in it
     /// is called as what its binding says it is: `path` is a library built by souther-native-
-    /// compiler from the program the binding was generated from.
+    /// compiler. That it was built from the program the binding was generated from is held here,
+    /// by the surface it says; a library that says a surface it was not built with is not one.
     ///
     /// # Errors
     ///
     /// [`LoadError::Open`] where the loader has no library there, and [`LoadError::Generation`]
     /// where it is not of [`ABI_GENERATION`]: asked of the library before any other function of
     /// it is looked up, by the one query every generation has (`souther_abi_generation`).
-    /// [`LoadError::Missing`] where it has no `souther_release`.
-    pub unsafe fn load(path: impl AsRef<Path>) -> Result<Self, LoadError> {
+    /// [`LoadError::Surface`] where it was linked beside another manifest and declarations than
+    /// `surface` is the digest of, asked next (`souther_surface_fingerprint`), before anything of
+    /// the library is held or called. [`LoadError::Missing`] where it has no
+    /// `souther_surface_fingerprint` or no `souther_release`.
+    pub unsafe fn load(
+        path: impl AsRef<Path>,
+        surface: &[u8; SURFACE_LENGTH],
+    ) -> Result<Self, LoadError> {
         let path = path.as_ref().to_path_buf();
         // SAFETY: what the caller says.
         let library = match unsafe { libloading::Library::new(&path) } {
             Ok(library) => library,
-            Err(source) => {
-                return Err(LoadError::Open {
-                    path,
-                    reason: source.to_string(),
-                });
-            }
+            Err(reason) => return Err(LoadError::Open { path, reason }),
         };
         // SAFETY: the query is the same function in every generation that has it:
         // `uint32_t souther_abi_generation(void)`.
@@ -91,13 +101,34 @@ impl NativeLibrary {
         if found != Some(ABI_GENERATION) {
             return Err(LoadError::Generation { path, found });
         }
+        // SAFETY: the library is of the generation that states the query as `SurfaceQuery`, which
+        // writes `SURFACE_LENGTH` bytes through the address it is handed.
+        let query = match unsafe { library.get::<SurfaceQuery>(SURFACE_QUERY.as_bytes()) } {
+            Ok(query) => *query,
+            Err(reason) => {
+                return Err(LoadError::Missing {
+                    name: SURFACE_QUERY.to_owned(),
+                    reason,
+                });
+            }
+        };
+        let mut said = [0u8; SURFACE_LENGTH];
+        // SAFETY: as above, and `said` is room for what it writes.
+        unsafe { query(said.as_mut_ptr()) };
+        if &said != surface {
+            return Err(LoadError::Surface {
+                path,
+                expected: *surface,
+                found: said,
+            });
+        }
         // SAFETY: the library is of the generation that states it as `ReleaseFn`.
         let release = match unsafe { library.get::<ReleaseFn>(b"souther_release") } {
             Ok(release) => *release,
-            Err(source) => {
+            Err(reason) => {
                 return Err(LoadError::Missing {
                     name: "souther_release".to_owned(),
-                    reason: source.to_string(),
+                    reason,
                 });
             }
         };
@@ -133,9 +164,9 @@ impl NativeLibrary {
         // SAFETY: what the caller says.
         match unsafe { self.library.get::<F>(name.as_bytes()) } {
             Ok(symbol) => Ok(*symbol),
-            Err(source) => Err(LoadError::Missing {
+            Err(reason) => Err(LoadError::Missing {
                 name: name.to_owned(),
-                reason: source.to_string(),
+                reason,
             }),
         }
     }
@@ -190,16 +221,35 @@ impl Drop for NativeLibrary {
 }
 
 /// Why a library could not be loaded as its binding says it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// What the loader said is kept as it said it, and is this error's source as well as part of what
+/// it says, so a reporter that walks the chain and one that prints the error each have all of it.
+#[derive(Debug)]
 pub enum LoadError {
     /// The loader has no library at the path.
-    Open { path: PathBuf, reason: String },
+    Open {
+        path: PathBuf,
+        reason: libloading::Error,
+    },
     /// The library exports no function of the name the binding calls.
-    Missing { name: String, reason: String },
+    Missing {
+        name: String,
+        reason: libloading::Error,
+    },
     /// The library answers to another ABI generation than [`ABI_GENERATION`], or has no query for
     /// one, which a library of generation 8 or earlier does not.
     Generation { path: PathBuf, found: Option<u32> },
-    /// The binding names no status a host has to tell apart.
+    /// The library is of [`ABI_GENERATION`] and was linked beside another manifest and declarations
+    /// than the binding was generated from: `expected` is the binding's surface and `found` the
+    /// library's. The same names can be other cases in another order, or other fields, which the
+    /// binding would read by the wrong tokens and layout.
+    Surface {
+        path: PathBuf,
+        expected: [u8; SURFACE_LENGTH],
+        found: [u8; SURFACE_LENGTH],
+    },
+    /// The binding names no status a host has to tell apart, or no `REQUIRED_FORM_HAS_NO_PLACE`,
+    /// which this crate answers where text it hands over has no place as a `String`.
     Status(UnnamedStatus),
     /// The binding names no outcome a reading comes to.
     Outcome(&'static str),
@@ -233,13 +283,41 @@ impl fmt::Display for LoadError {
                     path.display()
                 ),
             },
+            LoadError::Surface {
+                path,
+                expected,
+                found,
+            } => write!(
+                f,
+                "{} was linked beside another manifest than this binding was generated from (the \
+                 binding's surface is {}, the library's {}): generate the binding from the \
+                 library it loads",
+                path.display(),
+                hex(expected),
+                hex(found)
+            ),
             LoadError::Status(unnamed) => write!(f, "{unnamed}"),
             LoadError::Outcome(name) => write!(f, "the binding numbers no outcome {name}"),
         }
     }
 }
 
-impl std::error::Error for LoadError {}
+impl std::error::Error for LoadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            LoadError::Open { reason, .. } | LoadError::Missing { reason, .. } => Some(reason),
+            LoadError::Status(_)
+            | LoadError::Generation { .. }
+            | LoadError::Surface { .. }
+            | LoadError::Outcome(_) => None,
+        }
+    }
+}
+
+/// A surface as 64 lowercase hexadecimal digits, as a binding's generator wrote it.
+fn hex(surface: &[u8; SURFACE_LENGTH]) -> String {
+    surface.iter().map(|byte| format!("{byte:02x}")).collect()
+}
 
 type Of<A, R> = unsafe extern "C" fn(A) -> R;
 type Of2<A, B, R> = unsafe extern "C" fn(A, B) -> R;
@@ -311,16 +389,63 @@ runtime_functions! {
     decoded_issue: "souther_decoded_issue" => Of2<Word, i64, Word>,
     issue_code: "souther_issue_code" => Of<Word, Word>,
     issue_message_key: "souther_issue_message_key" => Of<Word, Word>,
-    issue_path: "souther_issue_path" => Of<Word, Word>,
+    issue_steps: "souther_issue_steps" => Of<Word, i64>,
+    issue_step_key: "souther_issue_step_key" => Of2<Word, i64, Word>,
+    issue_step_index: "souther_issue_step_index" => Of2<Word, i64, i64>,
     issue_meta: "souther_issue_meta" => Of<Word, Word>,
 }
+
+/// The runtime's functions this crate does not call, each with why: a function the generation
+/// records that is neither called nor named here is one this crate was not written for.
+#[cfg(test)]
+const NOT_CALLED: &[(&str, &str)] = &[(
+    "souther_issue_path",
+    "the place of an issue as a JSON Pointer, which a C host prints; this crate reads the place \
+     step by step, a key apart from an index",
+)];
 
 /// The runtime's functions a binding reads and makes the words of a value through, and what a
 /// reading's outcomes are numbered.
 pub struct Words {
     f: Functions,
+    outcomes: Outcomes,
+}
+
+/// What a reading's outcomes are numbered, as the manifest numbers each of the four.
+#[derive(Debug, Clone, Copy)]
+struct Outcomes {
     value: i32,
     issues: i32,
+    malformed: i32,
+    unreadable: i32,
+}
+
+/// What a reading came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    Value,
+    Issues,
+    Malformed,
+    /// No host value in the bytes, which this crate wrote from what raoh observed.
+    Unreadable,
+}
+
+impl Outcomes {
+    /// What `outcome` is, read as each of the four numbers it may be and nothing by elimination.
+    ///
+    /// # Panics
+    ///
+    /// Where it is none of them: the library answering what its manifest does not say a reading
+    /// comes to, which no reading of the text was.
+    fn of(&self, outcome: i32) -> Outcome {
+        match outcome {
+            it if it == self.value => Outcome::Value,
+            it if it == self.issues => Outcome::Issues,
+            it if it == self.malformed => Outcome::Malformed,
+            it if it == self.unreadable => Outcome::Unreadable,
+            it => panic!("the library answered a reading outcome {it} its manifest does not name"),
+        }
+    }
 }
 
 impl Words {
@@ -348,8 +473,12 @@ impl Words {
         Ok(Words {
             // SAFETY: what the caller says.
             f: unsafe { Functions::load(library) }?,
-            value: outcome("VALUE")?,
-            issues: outcome("ISSUES")?,
+            outcomes: Outcomes {
+                value: outcome("VALUE")?,
+                issues: outcome("ISSUES")?,
+                malformed: outcome("MALFORMED")?,
+                unreadable: outcome("UNREADABLE")?,
+            },
         })
     }
 
@@ -371,12 +500,7 @@ impl Words {
         if admitted != 0 {
             Ok(word)
         } else {
-            Err(run
-                .library()
-                .runtime()
-                .statuses()
-                .no_place()
-                .unwrap_or(Failure::ProtocolViolation))
+            Err(run.library().runtime().statuses().no_place())
         }
     }
 
@@ -606,23 +730,28 @@ impl Words {
     ) -> Reading<T> {
         // SAFETY: what the caller says; the library answers each of these of a reading.
         unsafe {
-            let outcome = (self.f.decoded_outcome)(decoded);
-            if outcome == self.value {
-                let value = NonNull::new((self.f.decoded_value)(decoded).cast_mut())
-                    .expect("a reading that read a value answers it");
-                return Reading::Value(made(value));
-            }
             let mut issues = raoh::Issues::new();
-            if outcome == self.issues {
-                for at in 0..(self.f.decoded_issue_count)(decoded) {
-                    issues.push(self.issue((self.f.decoded_issue)(decoded, at)));
+            match self.outcomes.of((self.f.decoded_outcome)(decoded)) {
+                Outcome::Value => {
+                    let value = NonNull::new((self.f.decoded_value)(decoded).cast_mut())
+                        .expect("a reading that read a value answers it");
+                    return Reading::Value(made(value));
                 }
-            } else {
-                let at = (self.f.decoded_malformed_at)(decoded);
-                issues.push(
-                    raoh::Issue::new(raoh::codes::INVALID_FORMAT)
-                        .with_message(format!("the text stops being JSON at byte {at}")),
-                );
+                Outcome::Issues => {
+                    for at in 0..(self.f.decoded_issue_count)(decoded) {
+                        issues.push(self.issue((self.f.decoded_issue)(decoded, at)));
+                    }
+                }
+                Outcome::Malformed => {
+                    let at = (self.f.decoded_malformed_at)(decoded);
+                    issues.push(
+                        raoh::Issue::new(raoh::codes::INVALID_FORMAT)
+                            .with_message(format!("the text stops being JSON at byte {at}")),
+                    );
+                }
+                Outcome::Unreadable => {
+                    panic!("the library read no host value in what this crate wrote")
+                }
             }
             Reading::Issues(issues)
         }
@@ -640,20 +769,46 @@ impl Words {
         unsafe {
             let code = self.text((self.f.issue_code)(issue));
             let key = self.text((self.f.issue_message_key)(issue));
-            let path = self.text((self.f.issue_path)(issue));
+            let path = self.place(issue);
             let meta = self.text((self.f.issue_meta)(issue));
             let serde_json::Value::Object(meta) =
                 serde_json::from_str(&meta).expect("the library writes metadata as JSON")
             else {
                 panic!("the library writes metadata as a JSON object, and wrote {meta}");
             };
-            let mut made = raoh::Issue::new(code)
-                .with_message_key(key)
-                .at(raoh::Pointer::parse(&path).expect("the library writes a JSON Pointer"));
+            let mut made = raoh::Issue::new(code).with_message_key(key).at(path);
             for (name, said) in meta {
                 made = made.with_meta(name, meta_value(said));
             }
             made
+        }
+    }
+
+    /// Where `issue` was found, as raoh holds a place: its segments, each a key as it is and an
+    /// index as its decimal, which is how raoh writes an index.
+    ///
+    /// # Safety
+    ///
+    /// As [`Words::reading`].
+    unsafe fn place(&self, issue: Word) -> raoh::Pointer {
+        // SAFETY: what the caller says; the library answers each step below the count as a key or
+        // an index.
+        unsafe {
+            (0..(self.f.issue_steps)(issue))
+                .map(|at| {
+                    let key = (self.f.issue_step_key)(issue, at);
+                    if key.is_null() {
+                        let index = (self.f.issue_step_index)(issue, at);
+                        assert!(
+                            index >= 0,
+                            "the library answers each step of an issue's place as a key or an index"
+                        );
+                        index.to_string()
+                    } else {
+                        self.text(key)
+                    }
+                })
+                .collect()
         }
     }
 }
@@ -883,9 +1038,26 @@ pub(crate) mod machine {
 
 #[cfg(test)]
 mod tests {
+    /// Each of the four a reading comes to is read as itself, and a number that is none of them is
+    /// the library breaking its manifest, which is not read as text that was not JSON.
+    #[test]
+    fn a_reading_outcome_is_one_of_the_four_or_a_broken_manifest() {
+        let outcomes = super::Outcomes {
+            value: 0,
+            issues: 1,
+            malformed: 2,
+            unreadable: 3,
+        };
+        assert_eq!(outcomes.of(0), super::Outcome::Value);
+        assert_eq!(outcomes.of(1), super::Outcome::Issues);
+        assert_eq!(outcomes.of(2), super::Outcome::Malformed);
+        assert_eq!(outcomes.of(3), super::Outcome::Unreadable);
+        assert!(std::panic::catch_unwind(|| outcomes.of(4)).is_err());
+    }
+
     use super::ReleaseFn;
     use super::machine::{Shape, Taken, of, recorded};
-    use super::{ABI_GENERATION, Functions, GENERATION_QUERY, GenerationQuery};
+    use super::{ABI_GENERATION, Functions, GENERATION_QUERY, GenerationQuery, NOT_CALLED};
     use crate::run::{ScopeCloseFn, ScopeOpenFn};
     use souther_native_abi::{HOST_RUNTIME, Representation};
     use std::collections::BTreeMap;
@@ -900,10 +1072,16 @@ mod tests {
         written.insert("souther_scope_open", of::<ScopeOpenFn>());
         written.insert("souther_scope_close", of::<ScopeCloseFn>());
         written.insert("souther_release", of::<ReleaseFn>());
-        let recorded: BTreeMap<&str, Shape> = HOST_RUNTIME
+        let mut recorded: BTreeMap<&str, Shape> = HOST_RUNTIME
             .iter()
             .map(|it| (it.name, recorded(it)))
             .collect();
+        for (name, _) in NOT_CALLED {
+            assert!(
+                recorded.remove(name).is_some(),
+                "{name} is named as not called, and the generation records no such function"
+            );
+        }
         assert_eq!(written, recorded);
     }
 

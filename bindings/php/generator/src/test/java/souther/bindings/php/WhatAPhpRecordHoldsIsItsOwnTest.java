@@ -50,9 +50,10 @@ class WhatAPhpRecordHoldsIsItsOwnTest {
         owning.walk(new Crossing.OneOf(either, List.of(found, missing)));
         owning.walk(new Crossing.Told(which, "\\Acme\\M\\Found|\\Acme\\M\\Missing",
                 List.of(found, missing), "`m.find`"));
+        owning.walk(Crossing.admit(count, "$n", "admitted", "$session", "not an int"));
         owning.walk(new Crossing.GivenTuple(List.of(count, count)));
         owning.walk(new Crossing.ReceivedTuple(List.of(count, count)));
-        Manifest.FunctionCrossing crossing = ManifestReader.read(Documents.library(Documents.FUNCTIONS,
+        Manifest.FunctionCrossing crossing = ManifestReader.read(Documents.surface(Documents.FUNCTIONS,
                 into.resolve("functions")).manifest()).modules().getFirst().functions().getFirst();
         owning.walk(new Crossing.GivenFunction(List.of(count), count, crossing, "\\Acme\\Binding",
                 java.util.Objects.requireNonNull(crossing.make()).implement() + "#0"));

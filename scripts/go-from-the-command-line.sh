@@ -67,8 +67,9 @@ import (
 	"os"
 
 	"example.com/shop"
-	"example.com/shop/cart/lines"
-	"example.com/shop/cart/money"
+	"example.com/shop/cart/lines/behavior/total"
+	"example.com/shop/cart/lines/data/declared/Line"
+	"example.com/shop/cart/money/data/declared/Money"
 
 	"github.com/raoh-project/raoh-go"
 )
@@ -79,24 +80,24 @@ func main() {
 		panic(err)
 	}
 	err = library.Run(func(r *shop.Run) error {
-		price, err := money.NewMoney(r, 3)
+		price, err := Money.New(r, 3)
 		if err != nil {
 			return err
 		}
-		line, err := lines.NewLine(r, price, 4)
+		line, err := Line.New(r, price, 4)
 		if err != nil {
 			return err
 		}
 		none := "built"
-		if _, err := lines.NewLine(r, price, 0); err != nil {
+		if _, err := Line.New(r, price, 0); err != nil {
 			issues, _ := errors.AsType[*raoh.Issues](err)
 			none = issues.All()[0].Code()
 		}
-		total, err := lines.Total(r, line)
+		sum, err := total.Call(r, line)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("total %d, none %s\n", total, none)
+		fmt.Printf("total %d, none %s\n", sum, none)
 		return nil
 	})
 	if err != nil {

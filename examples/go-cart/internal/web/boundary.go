@@ -9,7 +9,7 @@ import (
 // A raoh decoder writes a value in the form its reader wants and refuses what cannot be written so:
 // it canonicalises and validates as one step, and what it refuses has no value. The boundary
 // decodes what it owns of a request that way, and the model's decoder reads what those answered.
-// The binding offers each type's decoder as a raoh decoder (domain.OrdererDecoder(r)), and a
+// The binding offers each type's decoder as a raoh decoder (Orderer.Decoder(r)), and a
 // constructor answers (T, error) with the issues as a *raoh.Issues, which is what raoh's AndThen
 // takes, so both compose with the boundary's decoders as they are: an issue the model finds is
 // reported at the path it is reached at, beside the boundary's, and any other error (the run

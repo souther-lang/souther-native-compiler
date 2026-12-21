@@ -7,7 +7,7 @@
     "require": {
         "php": "^8.2",
         "ext-ffi": "*",
-        "raoh/raoh": "^0.9"
+        "raoh/raoh": "^0.9.1"
     },
     "autoload": {
         "psr-4": {

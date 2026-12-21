@@ -41,10 +41,12 @@ class AFieldEveryCaseTakesInIsReadOffTheSumTest {
             }
             """;
 
+    private static final Fixture<Running> SOURCE_BUILT = Running.fixture(SOURCE);
+
     @Test
     void theFieldIsReadWhereTheCaseTheValueIsLaysItOut() throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE));
-        Running running = Running.of(program);
+        Running running = SOURCE_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         var measured = module.behavior(new ValueName.Behavior("shapes", "measured"));
 

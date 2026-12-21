@@ -1,4 +1,6 @@
-use model::com::example::cart::domain::{Cart, LoadCart, UserId};
+use model::com::example::cart::domain::behavior::loadCart;
+use model::com::example::cart::domain::data::declared;
+use model::com::example::cart::domain::{Cart, UserId};
 use model::{HostError, Run};
 use rusqlite::Connection;
 use serde_json::json;
@@ -15,7 +17,7 @@ use super::read;
 /// nothing, since its route answers [`Outcome::Rollback`](crate::Outcome::Rollback).
 pub struct SqlLoadCart<'tx>(pub &'tx Connection);
 
-impl LoadCart for SqlLoadCart<'_> {
+impl loadCart::Behavior for SqlLoadCart<'_> {
     fn apply<'run>(
         &self,
         run: &mut Run<'run>,
@@ -35,7 +37,7 @@ impl LoadCart for SqlLoadCart<'_> {
             [&user_id],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
         )?;
-        read(Cart::decode(
+        read(declared::Cart::decode(
             run,
             &json!({ "id": cart_id, "currentQuantity": total }).to_string(),
         ))

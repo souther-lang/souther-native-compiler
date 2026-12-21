@@ -1,9 +1,9 @@
 package souther.nativecode.transport;
 
+import souther.compiler.program.CheckedProgram;
+import souther.nativecode.Fixture;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
-
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -31,13 +31,15 @@ class AClauseCrossesAsTheConditionTheCheckerElaboratedTest {
             behavior holds : (p: Positive, s: Span, l: Labelled, q: Plain) -> Int
             """;
 
-    private static String written() {
-        return ProgramWriter.written(Checked.of(List.of(OWING)));
+    private static final Fixture<CheckedProgram> OWING_BUILT = Checked.fixture(OWING);
+
+    private static String written() throws Exception {
+        return ProgramWriter.written(OWING_BUILT.get());
     }
 
     /** A clause reads a field through the number the field is written with. */
     @Test
-    void aClauseReadsAFieldThroughTheBindingTheFieldCarries() {
+    void aClauseReadsAFieldThroughTheBindingTheFieldCarries() throws Exception {
         assertThat(written()).contains(
                 "\"is\":\"newtype\",\"field\":{\"name\":\"value\",\"binding\":0,"
                         + "\"codec\":{\"is\":\"scalar\",\"scalar\":\"INT\"}},"
@@ -51,7 +53,7 @@ class AClauseCrossesAsTheConditionTheCheckerElaboratedTest {
      * is asked of the program the way it is of a body's.
      */
     @Test
-    void anUnnamedClauseCrossesWithNoNameAndWithWhatItsSitesCanEndFor() {
+    void anUnnamedClauseCrossesWithNoNameAndWithWhatItsSitesCanEndFor() throws Exception {
         assertThat(written()).contains(
                 "\"invariants\":[{\"name\":null,\"condition\":{\"core\":\"binary\",\"op\":\"LE\",\"reading\":{\"is\":\"astheystand\"},\"ordering\":{\"prim\":\"INT\"},"
                         + "\"left\":{\"core\":\"binary\",\"op\":\"ADD\",\"reading\":{\"is\":\"astheystand\"},\"ordering\":null,");
@@ -60,7 +62,7 @@ class AClauseCrossesAsTheConditionTheCheckerElaboratedTest {
 
     /** A type that takes another in holds its values to the clauses of what it took in. */
     @Test
-    void aSpreadCarriesTheClausesOfWhatItTakesIn() {
+    void aSpreadCarriesTheClausesOfWhatItTakesIn() throws Exception {
         String written = written();
         int labelled = written.indexOf("\"name\":\"Labelled\"");
         assertThat(labelled).isNotNegative();
@@ -74,7 +76,7 @@ class AClauseCrossesAsTheConditionTheCheckerElaboratedTest {
 
     /** A type that states nothing crosses with no clause. */
     @Test
-    void aTypeThatStatesNothingCrossesWithNoClause() {
+    void aTypeThatStatesNothingCrossesWithNoClause() throws Exception {
         assertThat(written()).contains(
                 "\"name\":\"Plain\",\"by\":\"amodule\",\"is\":\"product\",\"fields\":["
                         + "{\"name\":\"n\",\"binding\":0,"

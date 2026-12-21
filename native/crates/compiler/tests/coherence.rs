@@ -44,7 +44,7 @@ fn document(behaviors: &[String], helpers: &[String], definitions: &[String]) ->
             r#""field":{{"name":"v","binding":0,"codec":{{"is":"scalar","scalar":"INT"}}}},"invariants":[]}}],"#,
             r#""behaviors":[{}],"#,
             r#""modules":[{{"name":"m","publishes":[],"helpers":[{}],"values":[],"entries":[],"definitions":[{}],"#,
-            r#""examples":[],"unreproducible":[]}}]}}"#
+            r#""examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#
         ),
         behaviors.join(","),
         helpers.join(","),
@@ -802,7 +802,7 @@ fn a_second_statement_transport_10_dropped_is_not_read() {
 
 /// The same document with `m`'s rows replaced by those given.
 fn with_rows(document: &str, rows: &[String]) -> String {
-    let none = r#""examples":[],"unreproducible":[]"#;
+    let none = r#""examples":[],"copies":{"provides":[],"requires":[]},"unreproducible":[]"#;
     assert_eq!(
         document.matches(none).count(),
         1,
@@ -810,7 +810,10 @@ fn with_rows(document: &str, rows: &[String]) -> String {
     );
     document.replace(
         none,
-        &format!(r#""examples":[{}],"unreproducible":[]"#, rows.join(",")),
+        &format!(
+            r#""examples":[{}],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]"#,
+            rows.join(",")
+        ),
     )
 }
 
@@ -918,7 +921,7 @@ fn a_value_an_entry_or_a_module_written_twice_is_the_halves_disagreeing() {
     );
     let module = |helpers: &str| {
         format!(
-            r#"{{"name":"m","publishes":[],"helpers":[{helpers}],"values":[],"entries":[],"definitions":[],"examples":[],"unreproducible":[]}}"#
+            r#"{{"name":"m","publishes":[],"helpers":[{helpers}],"values":[],"entries":[],"definitions":[],"examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}"#
         )
     };
     let document = helpers(&[]).replace(
@@ -1383,14 +1386,12 @@ fn a_module_defines_only_the_behaviors_it_declares() {
 /// A behavior another build implements is one of a module this document does not build.
 #[test]
 fn a_behavior_implemented_elsewhere_is_of_a_module_this_document_does_not_build() {
-    // What is done about another build's clause is nobody's here to decide, and what is done
-    // about one of this document's own is.
     let target = |module: &str, ensures: &str| {
         format!(
             r#"{{"module":"{module}","name":"b","is":"elsewhere","parameters":{{"named":[]}},"output":{{"is":"scalar","scalar":"INT"}},"requirements":[],"ensures":{{"at":"{ensures}"}}}}"#
         )
     };
-    reads_whole(&document(&[target("other", "undecided")], &[], &[]));
+    reads_whole(&document(&[target("other", "callee-elsewhere")], &[], &[]));
     is_the_halves_disagreeing(&document(&[target("m", "none")], &[behind()], &[]), "m.b");
 }
 
@@ -1755,7 +1756,7 @@ fn with_clauses(fields: &str, invariants: &str, helpers: &[String]) -> String {
             r#""fields":[{}],"invariants":[{}]}}],"#,
             r#""behaviors":[],"#,
             r#""modules":[{{"name":"m","publishes":[],"helpers":[{}],"values":[],"entries":[],"definitions":[],"#,
-            r#""examples":[],"unreproducible":[]}}]}}"#
+            r#""examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#
         ),
         fields,
         invariants,
@@ -2276,7 +2277,7 @@ fn a_newtype_that_wraps_itself_is_the_halves_disagreeing() {
             read(1, n)
         );
         format!(
-            r#"{{"transport":{TRANSPORT_VERSION},"declarations":[{}],"behaviors":[],"modules":[{{"name":"m","publishes":[],"helpers":[{}],"values":[],"entries":[],"definitions":[],"examples":[],"unreproducible":[]}}]}}"#,
+            r#"{{"transport":{TRANSPORT_VERSION},"declarations":[{}],"behaviors":[],"modules":[{{"name":"m","publishes":[],"helpers":[{}],"values":[],"entries":[],"definitions":[],"examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#,
             declarations.join(","),
             h(&[n, n], &body)
         )
@@ -2814,7 +2815,7 @@ fn a_construction_of_another_builds_type_names_the_reason_its_clauses_give() {
                 r#"{{"module":"m","name":"R","by":"onthepath","is":"product","#,
                 r#""fields":[{}],"headers":[{}]}}],"behaviors":[],"#,
                 r#""modules":[{{"name":"m","publishes":[],"helpers":[{}],"values":[],"#,
-                r#""entries":[],"definitions":[],"examples":[],"unreproducible":[]}}]}}"#
+                r#""entries":[],"definitions":[],"examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#
             ),
             field("count", 0, "INT"),
             headers,
@@ -2994,7 +2995,7 @@ fn a_present_carrier_is_named_by_what_it_holds() {
 fn a_handover_carries_a_value_the_module_builds() {
     let value = |carries: &str| {
         format!(
-            r#"{{"transport":{TRANSPORT_VERSION},"declarations":[],"behaviors":[],"modules":[{{"name":"m","publishes":[],"helpers":[],"values":[{{"module":"m","name":"ks","handovers":[],"body":{}}},{{"module":"m","name":"ys","handovers":[{{"parameter":"dep","type":{INT},"carries":{{"module":"m","name":"{carries}"}}}}],"body":{}}}],"entries":[],"definitions":[],"examples":[],"unreproducible":[]}}]}}"#,
+            r#"{{"transport":{TRANSPORT_VERSION},"declarations":[],"behaviors":[],"modules":[{{"name":"m","publishes":[],"helpers":[],"values":[{{"module":"m","name":"ks","handovers":[],"body":{}}},{{"module":"m","name":"ys","handovers":[{{"parameter":"dep","type":{INT},"carries":{{"module":"m","name":"{carries}"}}}}],"body":{}}}],"entries":[],"definitions":[],"examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#,
             int(1),
             read(0, INT)
         )
@@ -3127,27 +3128,62 @@ fn a_composition_holds_its_answer_to_nothing() {
     );
 }
 
-/// What is done about a behavior's rule is decided for every behavior of a module this document
-/// builds and for no other. Undecided for one of its own is a table nobody filled; decided for
-/// another build's is this document deciding what that build's clause is.
+/// Where a behavior's answer is held is the same whoever builds its module, and the rules cross
+/// with a behavior of a module this document builds and with no other. One of its own held by
+/// another build's object is rules nobody wrote down; another build's held by rules written here
+/// is this document restating what only that build's object can lower.
 #[test]
-fn a_rule_is_decided_for_this_documents_behaviors_and_no_others() {
-    is_the_halves_disagreeing(
-        &document(
-            &[held("body", ANSWERS_INT, r#"{"at":"undecided"}"#)],
-            &[],
-            &[defined(&read(0, INT))],
-        ),
-        "m.b",
-    );
-    let foreign = |ensures: &str| {
+fn the_rules_cross_with_this_documents_behaviors_and_no_others() {
+    for elsewhere in ["callee-elsewhere", "crossing-elsewhere"] {
+        is_the_halves_disagreeing(
+            &document(
+                &[held(
+                    "body",
+                    ANSWERS_INT,
+                    &format!(r#"{{"at":"{elsewhere}"}}"#),
+                )],
+                &[],
+                &[defined(&read(0, INT))],
+            ),
+            "m.b",
+        );
+    }
+    let foreign = |is: &str, ensures: &str| {
         format!(
-            r#"{{"module":"other","name":"b","is":"elsewhere","parameters":{{"named":[]}},"output":{ANSWERS_INT},"requirements":[],"ensures":{ensures}}}"#
+            r#"{{"module":"other","name":"b","is":"{is}","parameters":{{"named":[]}},"output":{ANSWERS_INT},"requirements":[],"ensures":{ensures}}}"#
         )
     };
-    reads_whole(&document(&[foreign(r#"{"at":"undecided"}"#)], &[], &[]));
+    reads_whole(&document(
+        &[foreign("elsewhere", r#"{"at":"callee-elsewhere"}"#)],
+        &[],
+        &[],
+    ));
+    reads_whole(&document(
+        &[foreign("injected", r#"{"at":"crossing-elsewhere"}"#)],
+        &[],
+        &[],
+    ));
+    reads_whole(&document(
+        &[foreign("elsewhere", r#"{"at":"none"}"#)],
+        &[],
+        &[],
+    ));
+    // Where the answer is held follows how the behavior answers, in another build as in this one:
+    // one with a body is held where it answers, and one a host answers where it crosses in.
     is_the_halves_disagreeing(
-        &document(&[foreign(r#"{"at":"none"}"#)], &[], &[]),
+        &document(
+            &[foreign("elsewhere", r#"{"at":"crossing-elsewhere"}"#)],
+            &[],
+            &[],
+        ),
+        "other.b",
+    );
+    is_the_halves_disagreeing(
+        &document(
+            &[foreign("injected", r#"{"at":"callee-elsewhere"}"#)],
+            &[],
+            &[],
+        ),
         "other.b",
     );
 }
@@ -3483,7 +3519,7 @@ fn what_clauses_are_answered_under_crosses_where_another_build_runs_them() {
                 r#"{{"module":"m","name":"R","by":"{}","is":"product","#,
                 r#""fields":[{}]{}}}],"behaviors":[],"#,
                 r#""modules":[{{"name":"m","publishes":[],"helpers":[],"values":[],"#,
-                r#""entries":[],"definitions":[],"examples":[],"unreproducible":[]}}]}}"#
+                r#""entries":[],"definitions":[],"examples":[],"copies":{{"provides":[],"requires":[]}},"unreproducible":[]}}]}}"#
             ),
             by,
             field("count", 0, "INT"),
@@ -3627,4 +3663,125 @@ fn a_set_of_alternatives_naming_no_case_is_refused_where_it_is_read() {
         ),
         "no case in it",
     );
+}
+
+/// Two modules, `a` and `b`, each saying what it copied and offers to be copied as given.
+fn copying(a: &str, b: &str) -> String {
+    let module = |name: &str, copies: &str| {
+        format!(
+            r#"{{"name":"{name}","publishes":[],"helpers":[],"values":[],"entries":[],"definitions":[],"examples":[],"unreproducible":[],"copies":{copies}}}"#
+        )
+    };
+    format!(
+        r#"{{"transport":{TRANSPORT_VERSION},"declarations":[],"behaviors":[],"modules":[{},{}]}}"#,
+        module("a", a),
+        module("b", b)
+    )
+}
+
+/// A copy of `module.name`'s value, as a constant reading `content`.
+fn constant(module: &str, name: &str, content: &str) -> String {
+    format!(
+        r#"{{"kind":"value","module":"{module}","name":"{name}","form":"constant","content":"{content}"}}"#
+    )
+}
+
+fn copies(provides: &[String], requires: &[String]) -> String {
+    format!(
+        r#"{{"provides":[{}],"requires":[{}]}}"#,
+        provides.join(","),
+        requires.join(",")
+    )
+}
+
+/// Two modules of one document copying one declaration of another build copied it alike, and the
+/// document is read.
+#[test]
+fn two_modules_copying_one_declaration_alike_is_read() {
+    let both = copies(&[], &[constant("lib", "k", "1")]);
+    object_for(&copying(&both, &both)).expect("the two copied it alike");
+}
+
+#[test]
+fn two_modules_copying_one_declaration_as_two_things_is_refused() {
+    let refused = object_for(&copying(
+        &copies(&[], &[constant("lib", "k", "1")]),
+        &copies(&[], &[constant("lib", "k", "2")]),
+    ))
+    .expect_err("one declaration copied two ways");
+    assert!(
+        refused
+            .to_string()
+            .contains("two modules copied the value lib.k as two different things"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_module_offering_another_modules_declaration_to_be_copied_is_refused() {
+    let refused = object_for(&copying(
+        &copies(&[constant("b", "k", "1")], &[]),
+        &copies(&[], &[]),
+    ))
+    .expect_err("a offers b's value");
+    assert!(
+        refused
+            .to_string()
+            .contains("a offers the value b.k to be copied, which another module declares"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_module_copying_its_own_declaration_is_refused() {
+    let refused = object_for(&copying(
+        &copies(&[], &[constant("a", "k", "1")]),
+        &copies(&[], &[]),
+    ))
+    .expect_err("a copied its own value");
+    assert!(
+        refused
+            .to_string()
+            .contains("a copied the value a.k, which it declares itself"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_copy_of_a_module_of_the_document_otherwise_than_it_offers_is_refused() {
+    let refused = object_for(&copying(
+        &copies(&[constant("a", "k", "100")], &[]),
+        &copies(&[], &[constant("a", "k", "50")]),
+    ))
+    .expect_err("b copied a.k otherwise than a offers it");
+    assert!(
+        refused
+            .to_string()
+            .contains("the value a.k is copied otherwise than a offers it"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_copy_of_a_module_of_the_document_that_offers_nothing_of_it_is_refused() {
+    let refused = object_for(&copying(
+        &copies(&[], &[]),
+        &copies(&[], &[constant("a", "k", "50")]),
+    ))
+    .expect_err("a offers nothing of a.k");
+    assert!(
+        refused
+            .to_string()
+            .contains("the value a.k is copied, and a offers nothing of it to be copied"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_copy_of_a_module_of_the_document_as_it_offers_it_is_read() {
+    object_for(&copying(
+        &copies(&[constant("a", "k", "100")], &[]),
+        &copies(&[], &[constant("a", "k", "100")]),
+    ))
+    .expect("b copied a.k as a offers it");
 }

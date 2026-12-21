@@ -1,6 +1,6 @@
-use model::com::example::cart::domain::{
-    LoadProduct, Product, ProductId, ProductNotFound, ProductOrProductNotFound,
-};
+use model::com::example::cart::domain::ProductId;
+use model::com::example::cart::domain::behavior::loadProduct;
+use model::com::example::cart::domain::data::declared::{Product, ProductNotFound};
 use model::{HostError, Run};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
@@ -12,12 +12,12 @@ use super::{made, read};
 /// model. No row is the model's own `ProductNotFound`.
 pub struct SqlLoadProduct<'tx>(pub &'tx Connection);
 
-impl LoadProduct for SqlLoadProduct<'_> {
+impl loadProduct::Behavior for SqlLoadProduct<'_> {
     fn apply<'run>(
         &self,
         run: &mut Run<'run>,
         product_id: ProductId<'run>,
-    ) -> Result<ProductOrProductNotFound<'run>, HostError> {
+    ) -> Result<loadProduct::Result<'run>, HostError> {
         let row = self
             .0
             .query_row(
@@ -34,9 +34,9 @@ impl LoadProduct for SqlLoadProduct<'_> {
             .optional()?;
         Ok(match row {
             Some(row) => {
-                ProductOrProductNotFound::Product(read(Product::decode(run, &row.to_string()))?)
+                loadProduct::Result::Product(read(Product::decode(run, &row.to_string()))?)
             }
-            None => ProductOrProductNotFound::ProductNotFound(made(ProductNotFound::new(run))?),
+            None => loadProduct::Result::ProductNotFound(made(ProductNotFound::new(run))?),
         })
     }
 }

@@ -98,11 +98,14 @@ model ([`ManifestReader`](../compiler/src/main/java/souther/nativecode/ManifestR
 model and the C declarations the driver wrote are the
 [`BindingInput`](../bindings/api/src/main/java/souther/bindings/BindingInput.java) every generator
 is handed. Each generator writes into an empty directory of its own beside where its binding goes,
-and only once every generator asked has written its own does the command put each in place, whole,
-with its mark. So a generator that refuses or fails leaves every directory a binding was asked for
-as it was, and no earlier binding of the same command is left half replaced. A failure of the file
-system while the bindings are put in place is the one thing that can leave some in place and not
-others, since several directories are never replaced as one. A refusal from
+and the command writes the mark into it once the generator has written it. Only once every
+generator asked has written its own does the command put each in place, whole, after the library,
+which is written beside where it goes as well; putting them in place writes nothing more. So a
+generator that refuses or fails, or a mark that cannot be written, leaves the library and every
+directory a binding was asked for as it was, and
+no earlier binding of the same command is left half replaced. A failure of the file system while
+the directories are put in place is the one thing that can leave some in place and not others,
+since several directories are never replaced as one. A refusal from
 `BindingGenerator#generate`, or a generator's failure, ends the command with 1.
 
 The mark is JSON, with a version, and is read strictly:
@@ -131,15 +134,17 @@ found it, and would carry a user's directories into the output.
 ## The jar a generator is
 
 A generator is one self-contained jar. The command resolves no POM for it, and a library it needs it
-carries inside the jar, shaded. It does not carry `souther-bindings-api`.
+carries inside the jar, shaded. It does not carry `souther-bindings-api`. A jar whose manifest names
+a `Class-Path` is refused before any of its code runs: the digest it is held to covers the one jar,
+and a class path would run bytes it does not cover.
 
 Its `META-INF/MANIFEST.MF` says which generator it is and what it is compatible with
 ([`BindingApi`](../bindings/api/src/main/java/souther/bindings/BindingApi.java)):
 
 ```text
 Souther-Binding-Id: com.acme.kotlin
-Souther-Binding-Api: 1
-Souther-Abi-Generations: 9
+Souther-Binding-Api: 3
+Souther-Abi-Generations: 16
 ```
 
 `Souther-Binding-Id` is the generator, the same across its versions. It is qualified, with at least
@@ -206,13 +211,24 @@ every member of what the API offers to being public or private and nothing betwe
 
 ## The model
 
-`BindingInput` holds the [`Manifest`](../bindings/api/src/main/java/souther/bindings/Manifest.java)
-and the [`Declarations`](../bindings/api/src/main/java/souther/bindings/Declarations.java). The
+`BindingInput` holds the [`Manifest`](../bindings/api/src/main/java/souther/bindings/Manifest.java),
+the [`Declarations`](../bindings/api/src/main/java/souther/bindings/Declarations.java) and the
+[`SurfaceFingerprint`](../bindings/api/src/main/java/souther/bindings/SurfaceFingerprint.java). The
 declarations are the C the driver wrote for an FFI to read (`souther.ffi.h`), which a binding may
 carry beside itself and load the library through: a generator can copy them (`Declarations.copyTo`)
-and can do nothing else with them, since what they say about the ABI is the driver's answer, and a
-generator that read it would be giving a second one. The PHP and the Go bindings copy them; the Rust
+and write declarations of its own after the copy, and can do nothing else with them, since what they
+say about the ABI is the driver's answer, and a generator that read it would be giving a second one.
+The PHP generator writes the fingerprint there, so that an FFI scope declared by the file says it. The PHP and the Go bindings copy them; the Rust
 binding needs none.
+
+The fingerprint is the digest of the manifest and the declarations, which the library answers
+`souther_surface_fingerprint` with ([host-abi.md](host-abi.md#loading-a-library)). Two libraries of
+one ABI generation whose models name the same things can still differ in the order of a sum's cases
+or the fields of a type, and nothing else a runtime checks tells them apart. A generator writes the
+fingerprint into the binding, and the binding's runtime refuses a library that answers another
+before it calls anything of the model. The command works it out from the bytes it read the manifest
+from and copies the declarations from, so the three are one pair of files as it was read; a
+generator does not hash anything itself.
 
 A `Manifest` is what a library offers a host and asks of one, for each `Manifest.Module`. A module
 has its behaviors, the values it publishes, its declarations (products, newtypes, units and sums,
@@ -224,6 +240,11 @@ number, and the runtime's functions for each case a union may carry (`Manifest.C
 made only by `Manifest.of`, which holds it to what no part can hold alone: a module says the
 functions for every list and function value it hands across, each the way it crosses, and what
 constructing a behavior requires is closed over the whole.
+
+A generator writes code that reads each status and each outcome as the one the manifest names it,
+and refuses a number it does not name as the library breaking its contract
+([host ABI](host-abi.md)): read by elimination, a status that is no other one is taken for a
+language abort and an outcome for text that was not JSON, which neither is.
 
 Everything a host reaches is a `Manifest.Reach`: `Manifest.Reach.Available` with what reaches it, or
 `Manifest.Reach.Unavailable`, where the model has the thing and a host has no way to it. A generator
@@ -262,7 +283,8 @@ another way.
 ## The runtime a binding calls
 
 What the written code calls, the runtime calls in the library, and it follows the host ABI: it asks
-`souther_abi_generation` before any other symbol and refuses a library of another generation; it
+`souther_abi_generation` before any other symbol and refuses a library of another generation, then
+asks `souther_surface_fingerprint` and refuses a library of another surface than the binding's; it
 brackets what it does in scopes and closes them innermost first; it keeps the handles the library
 answers where its host cannot forge them; it lays out the storage a behavior or a function value of
 the host's own needs; and it loads the library by path rather than linking it. All of it is

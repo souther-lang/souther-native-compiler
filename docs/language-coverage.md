@@ -23,11 +23,13 @@ the run, and it is the one reason arithmetic over `Rational`s names: a `Rational
 a sum, a difference, a product and a quotient past a zero divisor always have an answer. One the
 runtime has no place to write — an exponent past sixty-four bits, or a part wider than a
 `Decimal`'s integer, asked of the answer once it is in its one form and not of what was worked with
-on the way to it — is the run failing for want of room, as an arena that has run out is, and no
-status says the program was refused. A whole number no `Int` holds is the language's refusal, and
-ends the run for that reason. An order or a rounding of values at exponents nothing can be built at
-is answered from what is known of them, to as many bits as it takes. Two `Rational`s whose order
-needs more room than the run has fail it the same way.
+on the way to it — is the run with no room for it: the host is answered `RUN_NO_ROOM`, no status
+says the program was refused, and the next call is made as any other. A whole number no `Int` holds
+is the language's refusal, and ends the run for that reason. An order or a rounding of values at
+exponents nothing can be built at is answered from what is known of them, to as many bits as it
+takes. Two `Rational`s whose order needs more room than the run has answer `RUN_NO_ROOM` the same
+way, even where the site names a reason of its own. Whether two are equal asks no order: each value
+is kept in one form, so equality reads the two forms and never runs out of room.
 
 ## Kernels and text
 
@@ -41,8 +43,8 @@ instructions `+`, `-` and `*` are; `Int.compare` and `Int.floorMod` are emitted 
 quotient only on the smallest `Int` over -1.
 
 Everything that walks text is a call into the runtime, which hands the text to `souther-text`: that
-crate is what the language says text means, over bytes alone, and where the wasm runtime is to read
-it from as well (#17). A string is a sequence of Unicode scalar values kept as UTF-8, so two are
+crate is what the language says text means, over bytes alone, and the wasm runtime reads it too,
+from [souther-runtime-rs](https://github.com/souther-lang/souther-runtime-rs) (#17). A string is a sequence of Unicode scalar values kept as UTF-8, so two are
 ordered by comparing their bytes, which are in scalar-value order; its length and every index count
 code points. What builds a string — `++`, `append`, `join`, `replace`, `reverse`, `repeat`, the pads
 and the case mappings — puts it in NFC. What Unicode says of text — NFC, case, `White_Space` — and
@@ -155,9 +157,20 @@ hands each stage the capabilities of what the stage requires, picked out of its 
 
 A value a module declares runs in that module's object, which is its one home, and another build
 reaches a published value through an entry that object defines for it. What a behavior declares of
-its answer (`ensures`) is held where the checker placed the check: where the behavior answers, for
-one whose body is here, and where the answer crosses into this object's code, for one whose answer
-arrives from outside. An answer that does not keep it ends the run with `EnsuresNotHeld`.
+its answer (`ensures`) is held where the module that declares the behavior placed the check, which
+is the same for every build that calls it: where the behavior answers, for one with a body, and
+where the answer crosses into an object's code, for one whose answer arrives from outside. The rules
+are lowered in the object of the build that declares the behavior and nowhere else, since a rule
+may call what its module keeps to itself. So a behavior with a body is held by that object,
+whichever build calls it, and a behavior a host implements is held at each crossing in every
+object that calls it, by the rules the declaring build's object offers under a symbol of its own.
+What a row stands in with answers in the place of whatever answers the behavior it stands in for,
+and owes what that owed: in the place of a body it holds what it answers, by the same rules, and in
+the place of a host's implementation it holds nothing, since the code that called it does. So an
+answer is held once however it came about, and one that does not keep what its behavior declares
+ends the run with `EnsuresNotHeld`. Which object holds an answer is part of what an ABI generation
+is: an object built before generation 14 held nothing where a host's implementation of another
+build's behavior answered it, and does not link with one built since.
 
 What a call may reach is wider than what the object defines — a body may name a behavior, or a
 type, that a module built before this one declares — so the document says the two apart.
@@ -255,8 +268,9 @@ and the clause where it has one. A value of a type another build declares is rea
 object, under `souther<n>.<module>$read$<Name>`, whatever kind of type it is: how a declaration is
 read is the declaring build's, and for a type built from fields that build is also the only one that
 can say which clause did not hold. Text read is canonicalized to NFC. What JSON is, is
-`souther-json-syntax`, a crate that knows no Souther type, no arena and no runtime, written to be
-what both runtimes read once #17 moves it.
+`souther-json-syntax`, a crate that knows no Souther type, no arena and no runtime, which both
+runtimes read from souther-runtime-rs (#17). An object that names a member twice is no document,
+as it is none to Raoh's reader; a number with a point or an exponent is no `Int`, however large.
 
 ## Lists, sets and maps
 

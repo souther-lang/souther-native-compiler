@@ -15,8 +15,12 @@ abstract class Binding
      * Which version of what a generated binding calls of this runtime this is. It moves when a
      * binding generated before would call something this does not have, or call it as something it
      * is not; a binding says which it was generated for and refuses to load over any other.
+     *
+     * This constant of this class is outside the protocols, as `souther_abi_generation` is outside
+     * the ABI generations: every file of a binding reads it before it declares anything, so its
+     * name and where it stands are the same in every version.
      */
-    public const PROTOCOL = 13;
+    public const PROTOCOL = 18;
 
     /**
      * What each version of the protocol moved, by its number, oldest first. The versions before the
@@ -70,6 +74,35 @@ abstract class Binding
             . 'row is a Row of a RowKind, and evaluating it comes to a RowOutcome, one of RowKept, '
             . 'RowNotKept, RowAnswered, RowEnded and RowNotRun (Row::asserted, Row::owed, '
             . 'Row::unreproducible, Row::evaluate; NativeLibrary::ABI_GENERATION)',
+        14 => 'a library of the generation in which an answer is held to what its behavior '
+            . 'declares once, in whichever build\'s object it came about or crossed into, and of '
+            . 'no generation before it; nothing a binding calls of this runtime moved '
+            . '(NativeLibrary::ABI_GENERATION)',
+        15 => 'a binding says the surface it was generated from, the digest of the manifest and '
+            . 'declarations the library was linked beside, and a library or declarations that say '
+            . 'another are refused with SurfaceMismatch wherever a binding loads or is handed the '
+            . 'library, a second binding of a library already loaded among them; a binding loads '
+            . 'its library through the declarations copied beside it and no others '
+            . '(NativeLibrary::load, NativeLibrary::preloaded, SurfaceMismatch); a library is one '
+            . 'instance however it is reached, told apart by the address of its souther_scope_open, '
+            . 'and a preloaded one is named by its scope alone; and a binding reads Binding::PROTOCOL '
+            . 'before any of its classes is declared or calls the runtime',
+        16 => 'a library of the generation in which a call with no room for the working width an '
+            . 'exact answer is worked out at answers RUN_NO_ROOM and does not end the process, and '
+            . 'of no generation before it; that status is thrown as RunNoRoom, a SoutherFailure and '
+            . 'not a SoutherAbort, and the run it was answered in goes on '
+            . '(NativeLibrary::ABI_GENERATION, NativeLibrary::failure, RunNoRoom)',
+        17 => 'what a class of a value hands a binding for it begins with an underscore, which no '
+            . 'name of a model\'s does, so a field of any name is a method beside it '
+            . '(NativeValue::_nativeHandle)',
+        18 => 'a type\'s decoder hands the library its PHP value as raoh-php\'s InputModel reads '
+            . 'it, through the library\'s reading of a host\'s value, which says what is wrong with '
+            . 'it; a library of the generation that takes that form, and answers an issue\'s place '
+            . 'step by step; a map handed over under two keys the model holds equal is refused with '
+            . 'HOST_ADMISSION_DUPLICATE_KEY, thrown as DuplicateKey, a SoutherFailure and not a '
+            . 'SoutherAbort, and a reserved status the runtime does not tell apart is a LogicException '
+            . 'and no SoutherAbort (Session::decoder, NativeLibrary::ABI_GENERATION, '
+            . 'NativeLibrary::failure, DuplicateKey)',
     ];
 
     /**
@@ -124,8 +157,8 @@ abstract class Binding
     }
 
     /**
-     * @internal What `$behavior` is called with where it is called through this binding's
-     * `Behaviors` in `$session`'s run: the capabilities of what it requires, constructed from what
+     * @internal What `$behavior` is called with where it is called through the `call` of its
+     * class in this binding in `$session`'s run: the capabilities of what it requires, constructed from what
      * the run was handed ({@see run()}), or null where it requires nothing.
      *
      * Each implementation the run was handed keeps the binding it was written against, so a
@@ -160,9 +193,9 @@ abstract class Binding
      * Runs `$body` in a session of its own, handed `$injections`.
      *
      * A scope of the arena is opened before and closed after, so every value made in the run is refused once
-     * it ends, and anything that has to outlive it leaves as its external form (`encode()`).
+     * it ends, and anything that has to outlive it leaves as its external form (its type's `encode`).
      *
-     * A behavior called through `Behaviors` in the run is constructed from `$injections`: each
+     * A behavior called through its class's `call` in the run is constructed from `$injections`: each
      * behavior a host implements that it requires, at any depth, is the one implementation handed
      * here for it, and nothing where none is. What a behavior is bound to otherwise is its own
      * (the class generated for it), and holds two implementations of one behavior where binding
@@ -170,6 +203,11 @@ abstract class Binding
      *
      * The body is handed nothing. What it calls of the binding finds this run itself, as the
      * innermost one going ({@see innermostOf()}).
+     *
+     * What the body came to is what the run comes to: its value, or what it threw. Ending the run
+     * is done whole whatever the body came to, and what goes wrong ending it never takes the
+     * body's place: it is raised as an `E_USER_WARNING` beside it, and an error handler that throws
+     * for that warning does not take the body's place either.
      *
      * @template T
      * @param callable(): T $body
@@ -182,18 +220,57 @@ abstract class Binding
         // otherwise stay open above the scopes of the runs it was refused beside.
         $session = $this->library->open(array_merge(...array_map(
             static fn (Injections $set): array => $set->implemented(), $injections)));
-        $scope = $ffi->souther_scope_open();
+        $scope = null;
+        $failure = null;
+        $value = null;
         try {
-            return $body();
-        } finally {
+            $scope = $ffi->souther_scope_open();
+            $value = $body();
+        } catch (\Throwable $thrown) {
+            $failure = $thrown;
+        }
+        $ending = [];
+        try {
             $this->library->close($session);
-            // The innermost scope this fiber's thread has open, since runs nest as calls do. The
-            // library refusing it is this runtime and the library disagreeing, and nothing a host
-            // program did.
-            if ($ffi->souther_scope_close($scope) === 0) {
-                throw new \LogicException('the library refused to close the innermost scope this runtime opened');
+        } catch (\Throwable $thrown) {
+            $ending[] = self::said($thrown);
+        }
+        // The innermost scope this fiber's thread has open, since runs nest as calls do. The
+        // library refusing it is this runtime and the library disagreeing, and nothing a host
+        // program did.
+        if ($scope !== null) {
+            try {
+                if ($ffi->souther_scope_close($scope) === 0) {
+                    $ending[] = 'the library refused to close the innermost scope this runtime opened';
+                }
+            } catch (\Throwable $thrown) {
+                $ending[] = self::said($thrown);
             }
         }
+        if ($ending !== []) {
+            // Saying it is best-effort too: an error handler that throws for a warning has been
+            // told, and what it threw is not what the run came to.
+            try {
+                trigger_error('ending a Souther run: ' . implode('; ', $ending), E_USER_WARNING);
+            } catch (\Throwable) {
+            }
+        }
+        if ($failure !== null) {
+            throw $failure;
+        }
+        return $value;
+    }
+
+    /** What `$thrown` says, with what it was thrown from, each throwable once. */
+    private static function said(\Throwable $thrown): string
+    {
+        $parts = [];
+        $seen = [];
+        for ($at = $thrown; $at !== null && !isset($seen[spl_object_id($at)]); $at = $at->getPrevious()) {
+            $seen[spl_object_id($at)] = true;
+            $parts[] = $at::class . ': ' . $at->getMessage();
+        }
+        return implode(', from ', $parts);
     }
 
     /** @internal */

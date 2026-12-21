@@ -77,22 +77,25 @@ class ACartsLinesArePricedInsideARunTest {
                 | "one line differs" : (2, 4) -> false
             """;
 
+    private static final Fixture<Running> CART_BUILT = Running.fixture(CART);
+
     @Test
     void everyRowOfTheCartHoldsNatively() throws Exception {
-        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(CART);
+        ARowHoldsWhereverItIsRunTest.assertEveryRowHolds(CART_BUILT);
     }
 
     /** A priced cart with no lines is not one: its clause ends the run as the JVM's does. */
     @Test
     void aCartWithNoLinesIsNotBuilt() throws Exception {
-        CheckedProgram program = Checked.of(List.of(CART));
+        Running running = CART_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior emptied = module.behaviors().stream()
                 .filter(it -> it.name().name().equals("emptied"))
                 .findFirst()
                 .orElseThrow();
 
-        assertThat(Running.of(program).answeredOrEnded(module, emptied,
+        assertThat(running.answeredOrEnded(module, emptied,
                 List.of(new ObservedValue.Integer(1))))
                 .isEqualTo(new RunOutcome.Aborted(AbortKind.INVARIANT_NOT_HELD));
     }

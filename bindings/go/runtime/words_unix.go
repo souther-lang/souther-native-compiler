@@ -23,6 +23,13 @@ static void *call_decoded_issue(void *fn, void *decoded, int64_t at) {
 	return ((void *(*)(void *, int64_t))fn)(decoded, at);
 }
 static void *call_issue_text(void *fn, void *issue) { return ((void *(*)(void *))fn)(issue); }
+static int64_t call_issue_steps(void *fn, void *issue) { return ((int64_t (*)(void *))fn)(issue); }
+static void *call_issue_step_key(void *fn, void *issue, int64_t at) {
+	return ((void *(*)(void *, int64_t))fn)(issue, at);
+}
+static int64_t call_issue_step_index(void *fn, void *issue, int64_t at) {
+	return ((int64_t (*)(void *, int64_t))fn)(issue, at);
+}
 static uint8_t call_decimal_of_parts(void *fn, const uint8_t *bytes, int64_t length, int64_t scale,
 	void **out) {
 	return ((uint8_t (*)(const uint8_t *, int64_t, int64_t, void **))fn)(bytes, length, scale, out);
@@ -108,12 +115,7 @@ func String[B any](r *Run[B], text string) (unsafe.Pointer, error) {
 	if admitted != 0 {
 		return word, nil
 	}
-	const name = "REQUIRED_FORM_HAS_NO_PLACE"
-	status, ok := r.lib.rt.statuses.status(name)
-	if !ok {
-		return nil, ErrProtocolViolation
-	}
-	return nil, &Abort{Status: status, Name: name}
+	return nil, &Abort{Status: r.lib.rt.statuses.noPlace, Name: "REQUIRED_FORM_HAS_NO_PLACE"}
 }
 
 // Addr is where the elements of s are, to hand to the library for the length of a call: an address
@@ -164,9 +166,13 @@ func madeOrRefused(made C.uint8_t, word unsafe.Pointer) (unsafe.Pointer, error) 
 	return word, nil
 }
 
-// DateWord is date as the library holds a Date, made in r.
+// DateWord is date as the library holds a Date, made in r. A zero Date is no date, and is a
+// [*Misuse] of [ErrNoValue] before the library is asked anything.
 func DateWord[B any](r *Run[B], date Date) (unsafe.Pointer, error) {
 	r.checkMaking()
+	if date.isZero() {
+		misuse(ErrNoValue)
+	}
 	var word unsafe.Pointer
 	made := C.call_of_three_parts(r.lib.Symbol("souther_date_of_parts"), C.int64_t(date.year),
 		C.int64_t(date.month), C.int64_t(date.day), &word)
@@ -182,10 +188,15 @@ func TimeWord[B any](r *Run[B], t Time) (unsafe.Pointer, error) {
 	return madeOrRefused(made, word)
 }
 
-// DateTimeWord is dt as the library holds a DateTime, made in r.
+// DateTimeWord is dt as the library holds a DateTime, made in r. A DateTime on a zero Date is no
+// DateTime, and is a [*Misuse] of [ErrNoValue] before the library is asked anything. A zero Time
+// is midnight, and is one.
 func DateTimeWord[B any](r *Run[B], dt DateTime) (unsafe.Pointer, error) {
 	r.checkMaking()
 	d, t := dt.date, dt.time
+	if d.isZero() {
+		misuse(ErrNoValue)
+	}
 	var word unsafe.Pointer
 	made := C.call_of_six_parts(r.lib.Symbol("souther_datetime_of_parts"), C.int64_t(d.year),
 		C.int64_t(d.month), C.int64_t(d.day), C.int64_t(t.hour), C.int64_t(t.minute),
@@ -262,14 +273,14 @@ func Reading[B any](r *Run[B], decoded unsafe.Pointer) (unsafe.Pointer, error) {
 	r.checkReading()
 	lib := r.lib
 	outcome := int32(C.call_decoded_outcome(lib.Symbol("souther_decoded_outcome"), decoded))
-	switch outcome {
-	case lib.outcomes["VALUE"]:
+	switch readingOutcome(lib.outcomes, outcome) {
+	case readValue:
 		value := C.call_decoded_value(lib.Symbol("souther_decoded_value"), decoded)
 		if value == nil {
 			panic("souther: a reading that read a value answers it")
 		}
 		return value, nil
-	case lib.outcomes["ISSUES"]:
+	case readIssues:
 		count := int64(C.call_decoded_issue_count(lib.Symbol("souther_decoded_issue_count"), decoded))
 		issues := make([]raoh.Issue, 0, count)
 		for at := range count {
@@ -277,10 +288,16 @@ func Reading[B any](r *Run[B], decoded unsafe.Pointer) (unsafe.Pointer, error) {
 			issues = append(issues, issueOf(r, issue))
 		}
 		return nil, raoh.Invalid(issues...)
+	case readMalformed:
+		at := int64(C.call_decoded_malformed_at(lib.Symbol("souther_decoded_malformed_at"), decoded))
+		return nil, raoh.Invalid(raoh.NewIssue("invalid_format").
+			WithMessage(fmt.Sprintf("the text stops being JSON at byte %d", at)))
+	case readUnreadable:
+		// This package wrote the bytes from what raoh observed, so the library reading none in
+		// them is this package breaking the form, and no input of the host's.
+		panic("souther: the library read no host value in what this package wrote")
 	}
-	at := int64(C.call_decoded_malformed_at(lib.Symbol("souther_decoded_malformed_at"), decoded))
-	return nil, raoh.Invalid(raoh.NewIssue("invalid_format").
-		WithMessage(fmt.Sprintf("the text stops being JSON at byte %d", at)))
+	panic("souther: readingOutcome answers one of the four a reading comes to")
 }
 
 // issueOf is one issue a reading found, as Raoh holds one. The code, the message key and the
@@ -290,7 +307,7 @@ func issueOf[B any](r *Run[B], issue unsafe.Pointer) raoh.Issue {
 	text := func(name string) string {
 		return Text(r, C.call_issue_text(r.lib.Symbol("souther_issue_"+name), issue))
 	}
-	made := raoh.NewIssue(text("code")).WithMessageKey(text("message_key")).At(pathOf(text("path")))
+	made := raoh.NewIssue(text("code")).WithMessageKey(text("message_key")).At(pathOf(r, issue))
 	var meta map[string]any
 	decoder := json.NewDecoder(strings.NewReader(text("meta")))
 	decoder.UseNumber()
@@ -303,19 +320,24 @@ func issueOf[B any](r *Run[B], issue unsafe.Pointer) raoh.Issue {
 	return made
 }
 
-// pathOf is a JSON Pointer as Raoh holds one.
-func pathOf(pointer string) raoh.Path {
+// pathOf is where issue was found, as raoh holds a path: each step as the library answers it, a
+// key or an index, so a member keyed "0" is a key and the first element an index, which a JSON
+// Pointer, writing both as /0, could not say.
+func pathOf[B any](r *Run[B], issue unsafe.Pointer) raoh.Path {
+	lib := r.lib
 	var path raoh.Path
-	if pointer == "" {
-		return path
-	}
-	for _, segment := range strings.Split(pointer[1:], "/") {
-		segment = strings.NewReplacer("~1", "/", "~0", "~").Replace(segment)
-		if at, err := strconv.Atoi(segment); err == nil && strconv.Itoa(at) == segment && at >= 0 {
-			path = path.Index(at)
-		} else {
-			path = path.Key(segment)
+	steps := int64(C.call_issue_steps(lib.Symbol("souther_issue_steps"), issue))
+	for at := range steps {
+		key := C.call_issue_step_key(lib.Symbol("souther_issue_step_key"), issue, C.int64_t(at))
+		if key != nil {
+			path = path.Key(Text(r, key))
+			continue
 		}
+		index := int64(C.call_issue_step_index(lib.Symbol("souther_issue_step_index"), issue, C.int64_t(at)))
+		if index < 0 {
+			panic("souther: the library answers each step of an issue's place as a key or an index")
+		}
+		path = path.Index(int(index))
 	}
 	return path
 }

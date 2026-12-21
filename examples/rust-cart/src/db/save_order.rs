@@ -1,4 +1,6 @@
-use model::com::example::cart::domain::{Order, OrderPlaced, OrdererCase, SaveOrder};
+use model::com::example::cart::domain::behavior::saveOrder;
+use model::com::example::cart::domain::data::declared::{self, Orderer};
+use model::com::example::cart::domain::{Order, OrderPlaced};
 use model::{HostError, Run};
 use rusqlite::Connection;
 use uuid::Uuid;
@@ -9,22 +11,23 @@ use super::made;
 /// laid out flat by which case it is, since an individual and a corporation fill different columns.
 pub struct SqlSaveOrder<'tx>(pub &'tx Connection);
 
-impl SaveOrder for SqlSaveOrder<'_> {
+impl saveOrder::Behavior for SqlSaveOrder<'_> {
     fn apply<'run>(
         &self,
         run: &mut Run<'run>,
         order: Order<'run>,
     ) -> Result<OrderPlaced<'run>, HostError> {
         let order_id = order.id().value();
-        let (kind, email, name, company_name, corporate_number) = match order.orderer().case() {
-            OrdererCase::Individual(it) => (
+        let orderer = order.orderer();
+        let (kind, email, name, company_name, corporate_number) = match Orderer::which(&orderer) {
+            Orderer::Case::Individual(it) => (
                 "individual",
                 it.email().value(),
                 Some(it.name().value()),
                 None,
                 None,
             ),
-            OrdererCase::Corporation(it) => (
+            Orderer::Case::Corporation(it) => (
                 "corporation",
                 it.email().value(),
                 None,
@@ -67,6 +70,6 @@ impl SaveOrder for SqlSaveOrder<'_> {
             ))?;
         }
 
-        made(OrderPlaced::new(run, order))
+        made(declared::OrderPlaced::new(run, order))
     }
 }

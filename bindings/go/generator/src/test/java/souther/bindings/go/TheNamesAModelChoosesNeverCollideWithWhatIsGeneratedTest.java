@@ -1,10 +1,7 @@
 package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.nio.file.Path;
-import java.util.List;
+import souther.bindings.testkit.HostSuite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -49,9 +46,16 @@ class TheNamesAModelChoosesNeverCollideWithWhatIsGeneratedTest {
             behavior pickIt : (count0: List<Int>, answer: Int, err: Int, run: Int, hosted: Int,
                                userdata: Int, handed0: Int, input0: Int) -> Int
 
+            behavior fn : (n: Int) -> Int
+
+            behavior len : (n: Int) -> Int
+
+            behavior dependency0 : (n: Int) -> Int
+
             behavior useIt : (n: Int) -> Int
-                depends on pickIt
-            let useIt (n, pickIt) = pickIt([n], n, n, n, n, n, n, n)
+                depends on len, pickIt, fn, dependency0
+            let useIt (n, len, pickIt, fn, dependency0) =
+                pickIt([n], n, n, n, n, n, n, n) + fn(n) + len(n) + dependency0(n)
             """;
 
     private static final String HOST = """
@@ -62,7 +66,14 @@ class TheNamesAModelChoosesNeverCollideWithWhatIsGeneratedTest {
             	"os"
 
             	"example.com/hygiene"
-            	"example.com/hygiene/names"
+            	"example.com/hygiene/names/behavior/dependency0"
+            	"example.com/hygiene/names/behavior/fn"
+            	length "example.com/hygiene/names/behavior/len"
+            	"example.com/hygiene/names/behavior/pickIt"
+            	"example.com/hygiene/names/behavior/probe"
+            	"example.com/hygiene/names/behavior/useIt"
+            	"example.com/hygiene/names/behavior/wrap"
+            	"example.com/hygiene/names/data/declared/Box"
 
             	souther "github.com/souther-lang/souther-native-compiler/bindings/go/runtime"
             )
@@ -86,24 +97,35 @@ class TheNamesAModelChoosesNeverCollideWithWhatIsGeneratedTest {
             	return total, nil
             }
 
+            type nothing struct{}
+
+            func (nothing) Apply(r *hygiene.Run, n int64) (int64, error) {
+            	return 0, nil
+            }
+
             func main() {
             	library := made(hygiene.Load(os.Args[1]))
             	made(0, library.Run(func(r *hygiene.Run) error {
-            		fmt.Printf("probe: %d\\n", made(names.Probe(r, []int64{1, 2}, []string{"a"}, [][]int64{{1}, {2, 3}},
+            		fmt.Printf("probe: %d\\n", made(probe.Call(r, []int64{1, 2}, []string{"a"}, [][]int64{{1}, {2, 3}},
             			1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, "t", 12, 13, 14, 15, 16, 17, 18, 19, 20)))
-            		box := made(names.NewBox(r, []int64{1}, []string{"a", "b"}, souther.None[string](),
+            		box := made(Box.New(r, []int64{1}, []string{"a", "b"}, souther.None[string](),
             			1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, "t", 12))
             		fmt.Printf("box: %d %d %d\\n", len(box.Count0()), len(box.Column1()), box.At0())
-            		fmt.Printf("wrapped: %d\\n", made(names.Wrap(r, 5)).N())
-            		fmt.Printf("hosted: %d\\n", made(names.BindUseIt(r, names.ImplementPickIt(r, sum{})).Call(r, 3)))
+            		fmt.Printf("wrapped: %d\\n", made(wrap.Call(r, 5)).N())
+            		fmt.Printf("hosted: %d\\n", made(useIt.Bind(r, length.Implement(r, nothing{}),
+            			pickIt.Implement(r, sum{}), fn.Implement(r, nothing{}),
+            			dependency0.Implement(r, nothing{})).Call(r, 3)))
             		return nil
             	}))
             }
             """;
 
+    private static final HostSuite.Scenario SCENARIO =
+            GoHost.HOSTS.scenario(HOST, "example.com/hygiene", KMOD, NAMES);
+
     @Test
-    void everyNameTheGeneratorWritesYieldsToTheOnesAModelChose(@TempDir Path into) throws Exception {
-        String said = GoHost.ran(into, List.of(KMOD, NAMES), "example.com/hygiene", HOST);
+    void everyNameTheGeneratorWritesYieldsToTheOnesAModelChose() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 probe: 213

@@ -26,9 +26,10 @@ class EveryTestWalksClassesThroughClassesTest {
         for (Path tests : Repository.testSources()) {
             try (Stream<Path> sources = Files.walk(tests)) {
                 sources.filter(it -> it.toString().endsWith(".java"))
-                        .filter(it -> !it.getFileName().toString().equals("Classes.java"))
-                        .filter(it -> !it.getFileName().toString()
-                                .equals("EveryTestWalksClassesThroughClassesTest.java"))
+                        .filter(it -> !List.of(
+                                        "bindings/api/src/test/java/souther/bindings/Classes.java",
+                                        "compiler/src/test/java/souther/nativecode/EveryTestWalksClassesThroughClassesTest.java")
+                                .contains(Repository.nameOf(it)))
                         .filter(it -> read(it).contains("getCodeSource" + "()"))
                         .forEach(direct::add);
             }

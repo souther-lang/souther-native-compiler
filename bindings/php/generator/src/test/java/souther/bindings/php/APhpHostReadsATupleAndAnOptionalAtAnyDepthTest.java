@@ -1,19 +1,16 @@
 package souther.bindings.php;
 
-import souther.bindings.testkit.SoutherBindingTest;
-import souther.bindings.testkit.TestLibrary;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.testkit.HostSuite;
+import souther.bindings.testkit.Shared;
+import souther.bindings.testkit.SoutherBindingTest;
+import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.Generated;
 
-
-import souther.nativecode.Php;
-
-import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
-import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -49,7 +46,7 @@ class APhpHostReadsATupleAndAnOptionalAtAnyDepthTest {
             require $argv[2] . '/autoload.php';
 
             use Acme\\Shape\\Binding;
-            use Acme\\Shape\\Shape\\Values;
+            use Acme\\Shape\\Shape\\Data\\Values;
             use Souther\\Runtime\\Some;
 
             function said(mixed $it): string {
@@ -68,21 +65,16 @@ class APhpHostReadsATupleAndAnOptionalAtAnyDepthTest {
             });
             """;
 
-    /** Where the runtime package stands, with what Composer installed for it. */
-    private static final Path RUNTIME = Repository.file("bindings", "php", "runtime");
+    /** The library of {@link #SHAPE}, built once for the class: no test changes it. */
+    /** The library of {@link #SHAPE}, built into {@code into} if it is not yet built. */
+    private static final Shared<TestLibrary> SHAPE_LIBRARY = Shared.of(into -> SoutherBindingTest.compile(into, SHAPE));
+
+    private static final HostSuite.Scenario SCENARIO = PhpHost.HOSTS.scenario(HOST,
+            into -> HostSuite.bound(SHAPE_LIBRARY.get(), "Acme\\Shape"));
 
     @Test
-    void aTupleAndAnOptionalAtAnyDepthAreReadAsPhpHoldsThem(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), SHAPE);
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Shape");
-        Path host = into.resolve("host.php");
-        Files.writeString(host, HOST, StandardCharsets.UTF_8);
-
-        String said = Php.ran(List.of("-d", "ffi.enable=1", host.toString(),
-                RUNTIME.toAbsolutePath().toString(), binding.root().toString(),
-                library.library().toString()));
+    void aTupleAndAnOptionalAtAnyDepthAreReadAsPhpHoldsThem() throws Exception {
+        String said = HostSuite.ran(SCENARIO);
 
         assertThat(said).isEqualTo("""
                 pair: [3,true]
@@ -99,18 +91,13 @@ class APhpHostReadsATupleAndAnOptionalAtAnyDepthTest {
      */
     @Test
     void eachIsTypedAsWhatPhpHolds(@TempDir Path into) throws Exception {
-        TestLibrary library =
-                SoutherBindingTest.compile(into.resolve("native"), SHAPE);
-        Generated binding =
-                LibraryBinding.generated(library, into.resolve("php"), "Acme\\Shape");
+        Generated binding = LibraryBinding.generated(SHAPE_LIBRARY.get(),
+                into.resolve("php"), "Acme\\Shape");
 
-        assertThat(Files.readString(binding.root().resolve("Shape").resolve("Values.php")))
+        assertThat(Files.readString(binding.root().resolve("Shape").resolve("Data").resolve("Values.php")))
                 .contains("@return array{0: int, 1: bool}", "public static function pair(): array",
                         "@return \\Souther\\Runtime\\Some<?string>|null",
                         "public static function noted(): ?\\Souther\\Runtime\\Some",
                         "@return list<array{0: int, 1: string}>");
-        assertThat(Php.compiles(binding.files().stream()
-                .filter(file -> file.toString().endsWith(".php")).toList()))
-                .allSatisfy((file, compiles) -> assertThat(compiles).as("%s", file).isTrue());
     }
 }

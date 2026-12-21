@@ -2,7 +2,6 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 import souther.compiler.Compiler;
-import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.program.CheckedBehavior;
@@ -12,7 +11,6 @@ import souther.compiler.types.ValueName;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -53,12 +51,20 @@ class ACaseBuiltElsewhereIsWrittenAsItsOwnCaseTest {
             let relay (n, open) = if open then opened(n) else shut(n)
             """;
 
+    /**
+     * {@code RELAYING} checked against the build before, and linked with the object that build
+     * emitted beside it.
+     */
+    private static final Fixture<Running> RELAYING_BUILT = Fixture.combine(
+            Fixture.of(() -> ModulePath.of(Compiler.compile(BUILT_BEFORE)))
+                    .map(path -> Checked.of(List.of(RELAYING), path)),
+            Checked.fixture(BUILT_BEFORE).map(NativeArtifacts::object),
+            (relaying, before) -> Running.built(relaying, List.of(before)));
+
     @Test
     void aCaseBuiltInAnotherObjectIsWrittenAsTheCaseItIs() throws Exception {
-        CheckedProgram program = Checked.of(List.of(RELAYING), path());
-        byte[] before = NativeArtifacts.object(Checked.of(List.of(BUILT_BEFORE)));
-
-        Running running = Running.of(program, List.of(before));
+        Running running = RELAYING_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior relay = module.behavior(new ValueName.Behavior("app.relay", "relay"));
 
@@ -68,10 +74,5 @@ class ACaseBuiltElsewhereIsWrittenAsItsOwnCaseTest {
         assertThat(running.externalAnswer(module, relay,
                 List.of(new ObservedValue.Integer(5), new ObservedValue.Bool(false))))
                 .isEqualTo(JSON.readTree("{\"type\":\"Closed\"}"));
-    }
-
-    private static ModulePath path() {
-        Map<String, ClassFileImage> published = Compiler.compile(BUILT_BEFORE);
-        return ModulePath.of(published);
     }
 }

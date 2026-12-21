@@ -12,9 +12,10 @@
 //! its value.
 //!
 //! The order the list is in is the trie's, which is no order the language says anything of, as
-//! `Set.toList`'s is not (spec §stdlib-set). A list a host hands over in which two members are one,
-//! or two keys, is taken as `Set.fromList` and `Map.fromList` take it: one member of each, and the
-//! later pair's value.
+//! `Set.toList`'s is not (spec §stdlib-set). A list a host hands over in which two members are one
+//! is taken as `Set.fromList` takes it, one member of each, since a set's members carry nothing
+//! else. A list in which two keys are one is refused ([`Turning::taken`]): the two values under
+//! them are two things the host said, and no one of them is the one the map holds.
 //!
 //! Only what the model holds a set in on its own is turned: an optional, a tuple, a list, and a
 //! set or a map of those. A value of a declared type crosses as a value, and a set in one of its
@@ -29,13 +30,16 @@ use cranelift::frontend::FunctionBuilder;
 use cranelift::module::{FuncId, Module};
 use cranelift::object::ObjectModule;
 use souther_native_abi::{
-    HELD, LIST_ELEMENTS, LIST_LENGTH, MAP_FROM_LIST, MAP_TO_LIST, NOTHING, SET_FROM_LIST,
-    SET_TO_LIST, SLOT, member_at, room_for_held, room_for_list, room_for_members,
+    HELD, HOST_ADMISSION_DUPLICATE_KEY, LIST_ELEMENTS, LIST_LENGTH, MAP_ADMITTED, MAP_TO_LIST,
+    NOTHING, SET_FROM_LIST, SET_TO_LIST, SLOT, member_at, room_for_held, room_for_list,
+    room_for_members,
 };
 
 use crate::hashing::ValueOps;
 use crate::transport::Ty;
-use crate::{Lowered, POINTER, TRUSTED, import_runtime, into_slot, machine_type, out_of_slot};
+use crate::{
+    Lowered, POINTER, TRUSTED, import_runtime, into_slot, machine_type, out_of_slot, out_slot,
+};
 
 /// Whether a value of `ty` holds a set or a map where it is turned: in itself, or in what an
 /// optional, a tuple, a list, a set or a map of it holds.
@@ -119,6 +123,11 @@ impl Turning<'_> {
     }
 
     /// `value`, of `ty`'s host form, as the model holds a value of `ty`.
+    ///
+    /// The function being written answers a status, and answers
+    /// [`HOST_ADMISSION_DUPLICATE_KEY`] here where a map in `value`, however deep, holds two keys
+    /// the model holds equal: nothing after this in it runs, so no body, clause or invariant is
+    /// run over a value that is no value of `ty`.
     pub(crate) fn taken(
         &mut self,
         builder: &mut FunctionBuilder,
@@ -163,7 +172,21 @@ impl Turning<'_> {
                         let listed = self.list(builder, &pair, value, way)?;
                         let [hasher, equality] =
                             self.value_ops.both(builder, self.module, &map.key);
-                        Ok(self.runtime(builder, MAP_FROM_LIST, &[listed, hasher, equality]))
+                        let out = out_slot(builder);
+                        let admitted =
+                            self.runtime(builder, MAP_ADMITTED, &[listed, hasher, equality, out]);
+                        let refused = builder.create_block();
+                        let taken = builder.create_block();
+                        builder.ins().brif(admitted, taken, &[], refused, &[]);
+
+                        builder.switch_to_block(refused);
+                        let status = builder
+                            .ins()
+                            .iconst(types::I32, i64::from(HOST_ADMISSION_DUPLICATE_KEY));
+                        builder.ins().return_(&[status]);
+
+                        builder.switch_to_block(taken);
+                        Ok(builder.ins().load(POINTER, TRUSTED, out, 0))
                     }
                 }
             }

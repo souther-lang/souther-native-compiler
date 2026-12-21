@@ -59,6 +59,8 @@ class AnUnreachableEndsTheRunWhereItIsReachedTest {
                 | DivisionByZero as e -> keep(e)
             """;
 
+    private static final Fixture<Running> SOURCE_BUILT = Running.fixture(SOURCE);
+
     @Test
     void anArmThatIsReachedEndsTheRunAndTheOneBesideItAnswers() throws Exception {
         assertThat(run("positive", 0L))
@@ -120,8 +122,8 @@ class AnUnreachableEndsTheRunWhereItIsReachedTest {
     }
 
     private static RunOutcome run(String behavior, Long... values) throws Exception {
-        CheckedProgram program = Checked.of(List.of(SOURCE));
-        Running running = Running.of(program);
+        Running running = SOURCE_BUILT.get();
+        CheckedProgram program = running.program();
         CheckedModule module = program.modules().getFirst();
         CheckedBehavior reached = module.behaviors().stream()
                 .filter(it -> it.name().name().equals(behavior))

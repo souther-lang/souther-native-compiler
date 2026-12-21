@@ -20,8 +20,8 @@ use crate::rational::*;
 use crate::temporal::*;
 use crate::*;
 use souther_native_abi::{
-    BUILT_IN_CASES, GENERATED_RUNTIME, HOST_CASES, HOST_RUNTIME, HostWord, Parameter,
-    Representation, RuntimeFunction, Word,
+    BUILT_IN_CASES, CALLBACKS, GENERATED_RUNTIME, HOST_CASES, HOST_RUNTIME, HostWord, Parameter,
+    Representation, RuntimeFunction, Word, callback,
 };
 use std::collections::BTreeSet;
 
@@ -71,7 +71,7 @@ macro_rules! machine {
 
 machine! {
     u8 => U8, i32 => I32, i64 => I64;
-    Bool(u8), Count(i64), Scope(i64), Comparison(i64), Hash(i64);
+    Bool(u8), Count(i64), Scope(i64), Comparison(i64), Hash(i64), Settled(u8);
     Hasher, Equality,
 }
 
@@ -132,6 +132,7 @@ words! {
     Count => Word::Host(HostWord::Count),
     Scope => Word::Host(HostWord::Scope),
     Comparison => Word::Comparison,
+    Settled => Word::Settled,
     *const u8 => Word::Host(HostWord::Bytes),
     *mut u8 => Word::Memory,
     *const Text => Word::Host(HostWord::String),
@@ -174,6 +175,7 @@ rooms! {
     *mut *mut Text => Word::Host(HostWord::String),
     *mut *mut Decimal => Word::Host(HostWord::Decimal),
     *mut *mut Rational => Word::Rational,
+    *mut Comparison => Word::Comparison,
     *mut *mut Date => Word::Host(HostWord::Date),
     *mut *mut Time => Word::Host(HostWord::Time),
     *mut *mut DateTime => Word::Host(HostWord::DateTime),
@@ -248,6 +250,18 @@ fn functions() -> Vec<(&'static str, Shape)> {
         (
             "souther_alloc",
             shape_of(souther_alloc as extern "C" fn(Count) -> *mut u8),
+        ),
+        (
+            "souther_alloc_if_room",
+            shape_of(souther_alloc_if_room as extern "C" fn(Count) -> *mut u8),
+        ),
+        (
+            "souther_host_call_begin",
+            shape_of(souther_host_call_begin as extern "C" fn() -> Count),
+        ),
+        (
+            "souther_host_call_end",
+            shape_of(souther_host_call_end as extern "C" fn(Count)),
         ),
         (
             "souther_scope_open",
@@ -802,7 +816,18 @@ fn functions() -> Vec<(&'static str, Shape)> {
             "souther_rational_compare",
             shape_of(
                 souther_rational_compare
-                    as unsafe extern "C" fn(*const Rational, *const Rational) -> Comparison,
+                    as unsafe extern "C" fn(
+                        *const Rational,
+                        *const Rational,
+                        *mut Comparison,
+                    ) -> Settled,
+            ),
+        ),
+        (
+            "souther_rational_equal",
+            shape_of(
+                souther_rational_equal
+                    as unsafe extern "C" fn(*const Rational, *const Rational) -> Bool,
             ),
         ),
         (
@@ -813,7 +838,7 @@ fn functions() -> Vec<(&'static str, Shape)> {
                         *const Rational,
                         *const Rational,
                         *mut *mut Rational,
-                    ) -> Bool,
+                    ) -> Settled,
             ),
         ),
         (
@@ -824,7 +849,7 @@ fn functions() -> Vec<(&'static str, Shape)> {
                         *const Rational,
                         *const Rational,
                         *mut *mut Rational,
-                    ) -> Bool,
+                    ) -> Settled,
             ),
         ),
         (
@@ -835,7 +860,7 @@ fn functions() -> Vec<(&'static str, Shape)> {
                         *const Rational,
                         *const Rational,
                         *mut *mut Rational,
-                    ) -> Bool,
+                    ) -> Settled,
             ),
         ),
         (
@@ -846,28 +871,28 @@ fn functions() -> Vec<(&'static str, Shape)> {
                         *const Rational,
                         *const Rational,
                         *mut *mut Rational,
-                    ) -> Bool,
+                    ) -> Settled,
             ),
         ),
         (
             "souther_rational_to_whole",
             shape_of(
                 souther_rational_to_whole
-                    as unsafe extern "C" fn(*const Rational, *mut i64) -> Bool,
+                    as unsafe extern "C" fn(*const Rational, *mut i64) -> Settled,
             ),
         ),
         (
             "souther_rational_to_finite_decimal",
             shape_of(
                 souther_rational_to_finite_decimal
-                    as unsafe extern "C" fn(*const Rational, *mut *mut Decimal) -> Bool,
+                    as unsafe extern "C" fn(*const Rational, *mut *mut Decimal) -> Settled,
             ),
         ),
         (
             "souther_rational_to_int",
             shape_of(
                 souther_rational_to_int
-                    as unsafe extern "C" fn(*const Value, *const Rational, *mut i64) -> Bool,
+                    as unsafe extern "C" fn(*const Value, *const Rational, *mut i64) -> Settled,
             ),
         ),
         (
@@ -879,7 +904,7 @@ fn functions() -> Vec<(&'static str, Shape)> {
                         *const Value,
                         *const Rational,
                         *mut *mut Decimal,
-                    ) -> Bool,
+                    ) -> Settled,
             ),
         ),
         (
@@ -1347,6 +1372,20 @@ fn functions() -> Vec<(&'static str, Shape)> {
             shape_of(souther_issue_path as unsafe extern "C" fn(*const Issue) -> T),
         ),
         (
+            "souther_issue_steps",
+            shape_of(souther_issue_steps as unsafe extern "C" fn(*const Issue) -> Count),
+        ),
+        (
+            "souther_issue_step_key",
+            shape_of(souther_issue_step_key as unsafe extern "C" fn(*const Issue, Count) -> T),
+        ),
+        (
+            "souther_issue_step_index",
+            shape_of(
+                souther_issue_step_index as unsafe extern "C" fn(*const Issue, Count) -> Count,
+            ),
+        ),
+        (
             "souther_issue_message_key",
             shape_of(souther_issue_message_key as unsafe extern "C" fn(*const Issue) -> T),
         ),
@@ -1535,6 +1574,13 @@ fn functions() -> Vec<(&'static str, Shape)> {
             ),
         ),
         (
+            "souther_map_admitted",
+            shape_of(
+                souther_map_admitted
+                    as unsafe extern "C" fn(*const List, Hasher, Equality, *mut *const Map) -> Bool,
+            ),
+        ),
+        (
             "souther_map_equal",
             shape_of(
                 souther_map_equal
@@ -1623,6 +1669,36 @@ fn every_function_is_what_the_table_naming_it_says() {
             panic!("{name} is in a table and not written here as the function it is");
         };
         assert_eq!(&said, shape, "{name}");
+    }
+}
+
+/// The function type the runtime calls each callback through is what `souther_native_abi` says the
+/// callback takes and answers, which is what the driver declares the function generated code
+/// writes as: so the two sides read one statement of it.
+#[test]
+fn every_callback_is_called_as_the_abi_says() {
+    let written = [
+        (Word::Hasher, <Hasher as Shaped>::shape()),
+        (Word::Equality, <Equality as Shaped>::shape()),
+    ];
+    let said: BTreeSet<String> = CALLBACKS
+        .iter()
+        .map(|it| format!("{:?}", it.word))
+        .collect();
+    let held: BTreeSet<String> = written
+        .iter()
+        .map(|(word, _)| format!("{word:?}"))
+        .collect();
+    assert_eq!(said, held, "every callback, and no other");
+    for (word, shape) in written {
+        let callback = callback(word);
+        let takes = callback
+            .takes
+            .iter()
+            .copied()
+            .map(Parameter::Given)
+            .collect();
+        assert_eq!(shape, (takes, Some(callback.answers)), "{word:?}");
     }
 }
 
@@ -1823,6 +1899,9 @@ fn hostile() -> Vec<(&'static str, Hostile)> {
                         unsafe { souther_string_of_utf8(bytes.as_ptr(), Count(count), &mut out) };
                     assert_eq!(made, Bool::FALSE, "{bytes:?} counted {count}");
                 }
+                let nowhere =
+                    unsafe { souther_string_of_utf8(std::ptr::null(), Count(3), &mut out) };
+                assert_eq!(nowhere, Bool::FALSE, "bytes counted at no address");
                 souther_scope_close(scope);
             }),
         ),
@@ -1845,6 +1924,9 @@ fn hostile() -> Vec<(&'static str, Hostile)> {
                     };
                     assert_eq!(made, Bool::FALSE, "{digits:?} counted {count} at {scale}");
                 }
+                let nowhere =
+                    unsafe { souther_decimal_of_parts(std::ptr::null(), Count(2), 0, &mut out) };
+                assert_eq!(nowhere, Bool::FALSE, "digits counted at no address");
                 souther_scope_close(scope);
             }),
         ),
@@ -1923,12 +2005,53 @@ fn hostile() -> Vec<(&'static str, Hostile)> {
                 // And a count below nought is a document that is none, and ends nothing.
                 let none = unsafe { souther_decode_begin(document.as_ptr(), Count(-1)) };
                 assert_eq!(unsafe { souther_decoded_malformed_at(none) }, Count(0));
+                // So is a count above nought at no address.
+                let nowhere = unsafe { souther_decode_begin(std::ptr::null(), Count(2)) };
+                assert_eq!(unsafe { souther_decoded_malformed_at(nowhere) }, Count(0));
+                // And bytes handed as a host value that are none, or that are not the form, are
+                // no input, and end nothing.
+                for (bytes, count) in [
+                    (std::ptr::null(), Count(2)),
+                    (document.as_ptr(), Count(-1)),
+                    (document.as_ptr(), Count(2)),
+                ] {
+                    let unread = unsafe { souther_decode_host_begin(bytes, count) };
+                    assert_eq!(
+                        unsafe { souther_decoded_outcome(unread) },
+                        souther_native_abi::DECODED_UNREADABLE
+                    );
+                }
                 souther_scope_close(scope);
             }),
         ),
         ("souther_issue_code", HandlesOnly),
         ("souther_issue_message_key", HandlesOnly),
         ("souther_issue_path", HandlesOnly),
+        ("souther_issue_steps", HandlesOnly),
+        (
+            "souther_issue_step_key",
+            Refuses(|| unsafe {
+                let scope = souther_scope_open();
+                let issue = an_issue_at_a_key_and_an_index();
+                for at in [i64::MIN, -1, 2, i64::MAX] {
+                    assert!(souther_issue_step_key(issue, Count(at)).is_null());
+                }
+                assert!(souther_issue_step_key(issue, Count(1)).is_null());
+                souther_scope_close(scope);
+            }),
+        ),
+        (
+            "souther_issue_step_index",
+            Refuses(|| unsafe {
+                let scope = souther_scope_open();
+                let issue = an_issue_at_a_key_and_an_index();
+                for at in [i64::MIN, -1, 2, i64::MAX] {
+                    assert_eq!(souther_issue_step_index(issue, Count(at)), Count(-1));
+                }
+                assert_eq!(souther_issue_step_index(issue, Count(0)), Count(-1));
+                souther_scope_close(scope);
+            }),
+        ),
         ("souther_issue_meta", HandlesOnly),
         (
             "souther_case_int_make",
@@ -1991,6 +2114,30 @@ fn hostile() -> Vec<(&'static str, Hostile)> {
         ("souther_case_datetime_read", Refuses(read_as_another_case)),
         ("souther_case_instant_read", Refuses(read_as_another_case)),
     ]
+}
+
+/// An issue found at `/a/0`, under the member keyed `a` and at its first element, in the scope open
+/// on the calling thread.
+///
+/// # Safety
+/// A scope is open on the calling thread.
+unsafe fn an_issue_at_a_key_and_an_index() -> *const Issue {
+    let document = br#"{"a":[true]}"#;
+    let key = "a";
+    let mut a = std::ptr::null_mut();
+    unsafe {
+        souther_string_of_utf8(key.as_ptr(), Count(1), &mut a);
+        let decoding = souther_decode_begin(document.as_ptr(), Count(document.len() as i64));
+        let element = souther_read_element(
+            souther_read_member(souther_decode_root(decoding), a),
+            Count(0),
+        );
+        let path = souther_path_at(souther_path_below(std::ptr::null(), a), Count(0));
+        let mut out = 0;
+        souther_read_int(element, path, decoding, &mut out);
+        souther_decode_end(decoding, std::ptr::null());
+        souther_decoded_issue(decoding, Count(0))
+    }
 }
 
 /// Which case a value is, is read off the value: a value of one case read as every other is

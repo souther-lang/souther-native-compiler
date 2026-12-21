@@ -108,9 +108,10 @@ class PhpNamesAreTheOnesPhpTakesTest {
     }
 
     /**
-     * Two names PHP, or the file each class is written to, might take for one, held to whether a
-     * binding's claims take them for one: a method's by what PHP compiles, a class's by that and by
-     * whether this machine's file system keeps two files of those names apart.
+     * Two names PHP might take for one, held to whether a binding's claims take them for one: a
+     * method's by whether PHP compiles a class with both, and a class's by whether PHP finds a class
+     * declared under the one when asked for the other, which no compile says. Whether the files two
+     * classes are written to are one is the binding's {@code Output}'s to say, and held where it is.
      */
     @Test
     void twoNamesAreOneWhereWhatLooksThemUpSaysSo(@TempDir Path into) throws Exception {
@@ -121,22 +122,20 @@ class PhpNamesAreTheOnesPhpTakesTest {
                 List.of("Stra\u00dfe", "STRASSE"),
                 List.of("Kept", "Kepts"));
         List<Path> methods = new ArrayList<>();
-        List<Path> classes = new ArrayList<>();
-        for (List<String> pair : pairs) {
-            String one = pair.get(0);
-            String other = pair.get(1);
+        StringBuilder classes = new StringBuilder();
+        for (int i = 0; i < pairs.size(); i++) {
+            String one = pairs.get(i).get(0);
+            String other = pairs.get(i).get(1);
             Path twoMethods = Files.createTempFile(into, "methods", ".php");
             Files.writeString(twoMethods, "<?php class C { public function " + one
                     + "() {} public function " + other + "() {} }\n", StandardCharsets.UTF_8);
             methods.add(twoMethods);
-            Path twoClasses = Files.createTempFile(into, "classes", ".php");
-            Files.writeString(twoClasses, "<?php class " + one + " {} class " + other + " {}\n",
-                    StandardCharsets.UTF_8);
-            classes.add(twoClasses);
+            classes.append("eval('namespace P").append(i).append("; class ").append(one)
+                    .append(" {}'); echo class_exists('P").append(i).append("\\\\").append(other)
+                    .append("', false) ? 1 : 0;");
         }
-        List<Path> asked = new ArrayList<>(methods);
-        asked.addAll(classes);
-        Map<Path, Boolean> compiles = Php.compiles(asked);
+        Map<Path, Boolean> compiles = Php.compiles(methods);
+        String found = Php.ran(List.of("-r", classes.toString()));
 
         for (int i = 0; i < pairs.size(); i++) {
             String one = pairs.get(i).get(0);
@@ -146,18 +145,9 @@ class PhpNamesAreTheOnesPhpTakesTest {
             assertThat(claimsOne(PhpNames.Claimed.methods("a class"), one, other))
                     .as("the methods %s and %s", one, other).isEqualTo(phpMethods);
 
-            Path directory = Files.createTempDirectory(into, "files");
-            Files.writeString(directory.resolve(one + ".php"), "one", StandardCharsets.UTF_8);
-            Files.writeString(directory.resolve(other + ".php"), "other", StandardCharsets.UTF_8);
-            boolean oneFile;
-            try (var files = Files.list(directory)) {
-                oneFile = files.count() == 1;
-            }
-            boolean phpClasses = !compiles.get(classes.get(i));
-            if (phpClasses || oneFile) {
-                assertThat(claimsOne(PhpNames.Claimed.classes("a namespace"), one, other))
-                        .as("the classes %s and %s", one, other).isTrue();
-            }
+            boolean phpClasses = found.charAt(i) == '1';
+            assertThat(claimsOne(PhpNames.Claimed.classes("a namespace"), one, other))
+                    .as("the classes %s and %s", one, other).isEqualTo(phpClasses);
         }
     }
 

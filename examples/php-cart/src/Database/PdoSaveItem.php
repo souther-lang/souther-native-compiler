@@ -4,16 +4,17 @@ declare(strict_types=1);
 
 namespace App\Database;
 
+use Model\Com\Example\Cart\Domain\Behavior\SaveItem;
+use Model\Com\Example\Cart\Domain\Data\Declared;
 use Model\Com\Example\Cart\Domain\ItemAdded;
 use Model\Com\Example\Cart\Domain\PendingItem;
-use Model\Com\Example\Cart\Domain\SaveItem;
 use PDO;
 
 /**
  * `saveItem` over PDO. It takes the cart and the item out of the `PendingItem` the model built,
  * adds the quantity to the row already there or inserts one, and answers what it wrote.
  */
-final class PdoSaveItem extends SaveItem
+final class PdoSaveItem extends SaveItem\Behavior
 {
     public function __construct(private readonly PDO $pdo)
     {
@@ -35,6 +36,6 @@ final class PdoSaveItem extends SaveItem
             $insert->execute([Uuid::v4(), $cartId, $productId, $quantity]);
         }
 
-        return ItemAdded::of($item->productId(), $item->quantity())->getOrThrow();
+        return Declared\ItemAdded::new($item->productId(), $item->quantity())->getOrThrow();
     }
 }

@@ -24,8 +24,9 @@ use cranelift::frontend::FunctionBuilder;
 use cranelift::module::Module;
 use cranelift::object::ObjectModule;
 use souther_native_abi::{
-    DECIMAL_ADD, DECIMAL_FROM_INT, DECIMAL_MULTIPLY, HELD, LIST_LENGTH, NOTHING, RATIONAL_ADD,
-    RATIONAL_FROM_INT, RATIONAL_MULTIPLY, SLOT, Status, list_at, room_for_held, room_for_list,
+    COLLECTION_HOLDS, DECIMAL_ADD, DECIMAL_FROM_INT, DECIMAL_MULTIPLY, HELD, LIST_LENGTH, NOTHING,
+    RATIONAL_ADD, RATIONAL_FROM_INT, RATIONAL_MULTIPLY, SLOT, Status, list_at, room_for_held,
+    room_for_list,
 };
 
 use crate::ordering::{Placing, ordered, place_of};
@@ -183,11 +184,9 @@ pub(crate) fn reversed(
 ///
 /// How many elements a list holds.
 ///
-/// The language says a collection holds a bounded number of elements and that the bound is the
-/// carrier's (spec §what-a-collection-holds). The JVM carrier's is the largest `int`, and this is
-/// that number, so that a program aborts where it aborts on either. A list is laid out with a
-/// length of sixty-four bits, so the bound is this backend's to hold and not the layout's.
-pub(crate) const LIST_HOLDS: i64 = i32::MAX as i64;
+/// The bound every collection has (`souther_native_abi::COLLECTION_HOLDS`), which the runtime holds
+/// a set and a map to and a host's list is held to where a host builds one.
+pub(crate) const LIST_HOLDS: i64 = COLLECTION_HOLDS;
 
 /// Ends the run for `status` where a list of `length` elements is more than a list holds, before
 /// anything is made of it. `length` is not below nought.
@@ -253,7 +252,6 @@ pub(crate) fn range_inclusive(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn total(
     builder: &mut FunctionBuilder,
-    lowering: &Lowering,
     module: &mut ObjectModule,
     abort: ir::Block,
     aborts: &[AbortKind],
@@ -277,7 +275,7 @@ pub(crate) fn total(
                 Prim::Decimal => (DECIMAL_FROM_INT, DECIMAL_ADD, DECIMAL_MULTIPLY),
                 _ => (RATIONAL_FROM_INT, RATIONAL_ADD, RATIONAL_MULTIPLY),
             };
-            let seed = runtime_call(builder, lowering, module, from_int, &[seed]);
+            let seed = runtime_call(builder, module, from_int, &[seed]);
             let running = builder.declare_var(POINTER);
             builder.def_var(running, seed);
             let name = match op {
@@ -291,7 +289,6 @@ pub(crate) fn total(
                 let so_far = builder.use_var(running);
                 let now = written_or_ended(
                     builder,
-                    lowering,
                     module,
                     abort,
                     name,
@@ -345,11 +342,13 @@ pub(crate) fn total(
 ///
 /// An element replaces the one chosen so far only where it is strictly greater or less, so the
 /// first of equal elements is the one answered. A list of a type no value of which is made is
-/// empty, and nothing is compared.
+/// empty, and nothing is compared. The run ends at `abort` where it had no room to order two.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn extreme(
     builder: &mut FunctionBuilder,
     lowering: &Lowering,
     module: &mut ObjectModule,
+    abort: ir::Block,
     op: Op,
     subject: Placing,
     list: ir::Value,
@@ -378,7 +377,7 @@ pub(crate) fn extreme(
         let candidate = read(builder, at_candidate, machine);
         let at_best = element_at(builder, keys.list, so_far_at);
         let best = read(builder, at_best, machine);
-        let beyond = keys.ordered(builder, lowering, module, op, candidate, best)?;
+        let beyond = keys.ordered(builder, lowering, module, abort, op, candidate, best)?;
         let slot = element_at(builder, list, along);
         let so_far = builder.use_var(chosen);
         let now = builder.ins().select(beyond, slot, so_far);
@@ -391,11 +390,13 @@ pub(crate) fn extreme(
 }
 
 /// `list` ordered as `subject` (`List.sort`), equal elements in the order they came in, as a new
-/// list. A list of a type no value of which is made is empty, and is answered as it is.
+/// list. A list of a type no value of which is made is empty, and is answered as it is. The run
+/// ends at `abort` where it had no room to order two.
 pub(crate) fn sorted(
     builder: &mut FunctionBuilder,
     lowering: &Lowering,
     module: &mut ObjectModule,
+    abort: ir::Block,
     subject: Placing,
     list: ir::Value,
 ) -> Lowered<ir::Value> {
@@ -406,7 +407,7 @@ pub(crate) fn sorted(
     let values = copied(builder, lowering, module, list, count);
     let keys = SortKeys::of(builder, lowering, module, subject, values, count)?;
     if keys.are(values) {
-        let (sorted, []) = merged(builder, lowering, module, keys, count, [])?;
+        let (sorted, []) = merged(builder, lowering, module, abort, keys, count, [])?;
         return Ok(sorted);
     }
     let spare = new_list(builder, lowering, module, count);
@@ -414,6 +415,7 @@ pub(crate) fn sorted(
         builder,
         lowering,
         module,
+        abort,
         keys,
         count,
         [Lane {
@@ -494,19 +496,24 @@ impl<'t> SortKeys<'t> {
         }
     }
 
-    /// Whether key `a` stands as `op` asks of key `b`.
+    /// Whether key `a` stands as `op` asks of key `b`, the run ending at `abort` where it had no
+    /// room to order them.
+    #[allow(clippy::too_many_arguments)]
     fn ordered(
         &self,
         builder: &mut FunctionBuilder,
         lowering: &Lowering,
         module: &mut ObjectModule,
+        abort: ir::Block,
         op: Op,
         a: ir::Value,
         b: ir::Value,
     ) -> Lowered<ir::Value> {
         match self.by {
             KeyedBy::Places => Ok(builder.ins().icmp(crate::as_a_whole_number(op), a, b)),
-            KeyedBy::Values(subject) => ordered(builder, lowering, module, op, subject, a, b),
+            KeyedBy::Values(subject) => {
+                ordered(builder, lowering, module, abort, op, subject, a, b)
+            }
         }
     }
 }
@@ -555,6 +562,7 @@ pub(crate) fn sorted_by(
         builder,
         lowering,
         module,
+        abort,
         keys,
         count,
         [Lane {
@@ -579,11 +587,13 @@ struct Lane {
 /// Each pass merges every pair of runs from one list of a lane into the other, and the two swap for
 /// the next pass. Where the two runs being merged hold equal elements, the one from the run on the
 /// left is taken first: the left run's elements came in before the right's, so the order equal
-/// elements came in is kept however many passes there are.
+/// elements came in is kept however many passes there are. The run ends at `abort` where it had no
+/// room to order two keys.
 fn merged<const BESIDE: usize>(
     builder: &mut FunctionBuilder,
     lowering: &Lowering,
     module: &mut ObjectModule,
+    abort: ir::Block,
     keys: SortKeys,
     count: ir::Value,
     beside: [Lane; BESIDE],
@@ -699,7 +709,15 @@ fn merged<const BESIDE: usize>(
     let on_the_left = read(builder, on_the_left, machine);
     let on_the_right = element_at(builder, ordering, j);
     let on_the_right = read(builder, on_the_right, machine);
-    let before = keys.ordered(builder, lowering, module, Op::Lt, on_the_right, on_the_left)?;
+    let before = keys.ordered(
+        builder,
+        lowering,
+        module,
+        abort,
+        Op::Lt,
+        on_the_right,
+        on_the_left,
+    )?;
     builder.ins().brif(before, take_right, &[], take_left, &[]);
     builder.seal_block(take_left);
     builder.seal_block(take_right);

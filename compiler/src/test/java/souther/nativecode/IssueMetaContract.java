@@ -146,7 +146,8 @@ public final class IssueMetaContract {
     private static Result<?> decoded(ClassLoader jvm, Row row) {
         try {
             @SuppressWarnings("unchecked")
-            Decoder<JsonNode, ?> decoder = (Decoder<JsonNode, ?>) jvm.loadClass("meta." + row.type())
+            // A data's codecs are members of its $Codec, a type the data declares.
+            Decoder<JsonNode, ?> decoder = (Decoder<JsonNode, ?>) jvm.loadClass("meta." + row.type() + "$$Codec")
                     .getMethod("jsonDecoder").invoke(null);
             return decoder.decode(JSON.readTree(row.document()), net.unit8.raoh.Path.ROOT);
         } catch (ReflectiveOperationException e) {

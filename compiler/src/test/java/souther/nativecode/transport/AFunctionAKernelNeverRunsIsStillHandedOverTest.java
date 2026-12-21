@@ -1,13 +1,13 @@
 package souther.nativecode.transport;
 
 import org.junit.jupiter.api.Test;
+import souther.compiler.program.CheckedProgram;
+import souther.nativecode.Fixture;
 import souther.nativecode.Checked;
 
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import souther.nativecode.Repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,20 +45,22 @@ class AFunctionAKernelNeverRunsIsStillHandedOverTest {
                 | "a key no call runs" : (5) -> 5
             """;
 
+    private static final Fixture<CheckedProgram> MODULE_BUILT = Checked.fixture(MODULE);
+
     /** The document the driver's test of a function a kernel never runs is held to. */
     private static final Path FIXTURE =
             Repository.file("native", "crates", "compiler", "tests", "unran.transport.json");
 
     @Test
-    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws IOException {
+    void theFixtureTheDriverIsTestedAgainstIsWhatThisWrites() throws Exception {
         assertThat(Files.readString(FIXTURE, StandardCharsets.UTF_8).strip())
-                .isEqualTo(ProgramWriter.written(Checked.of(List.of(MODULE))));
+                .isEqualTo(ProgramWriter.written(MODULE_BUILT.get()));
     }
 
     /** The function crosses as the block it is, taking what has no value. */
     @Test
-    void theFunctionCrossesAsABlockOverWhatHasNoValue() {
-        String written = ProgramWriter.written(Checked.of(List.of(MODULE)));
+    void theFunctionCrossesAsABlockOverWhatHasNoValue() throws Exception {
+        String written = ProgramWriter.written(MODULE_BUILT.get());
 
         assertThat(written)
                 .contains("\"kernel\":\"list.sortBy\"")

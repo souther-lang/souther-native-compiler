@@ -2,7 +2,6 @@ package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
 import souther.compiler.Compiler;
-import souther.compiler.jvm.ClassFileImage;
 import souther.compiler.meta.ModulePath;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.program.CheckedImplementation;
@@ -11,7 +10,6 @@ import souther.compiler.program.CheckedProgram;
 import souther.compiler.types.ValueName;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -52,13 +50,23 @@ class AValuePublishedByAnotherBuildIsReachedTest {
             let g = ys.n
             """;
 
+    /** {@code READER} checked against the build of {@code PUBLISHER}, read off the path. */
+    private static final Fixture<CheckedProgram> READER_BUILT =
+            Fixture.of(() -> ModulePath.of(Compiler.compile(PUBLISHER)))
+                    .map(path -> Checked.of(List.of(READER), path));
+
+    /** {@code READER} linked with the object {@code PUBLISHER} was built to beside it. */
+    private static final Fixture<Running> READER_RUNNING = Fixture.combine(
+            READER_BUILT, Checked.fixture(PUBLISHER).map(NativeArtifacts::object),
+            (reader, publisher) -> Running.built(reader, List.of(publisher)));
+
     /** What the setup rests on: `reader`'s own document never checked `publisher`, so nothing of
      *  it is among what this compile emits — the same premise
      *  {@link ABehaviorAnotherBuildImplementsTest#theModuleHoldingItIsNotOneThisCompileEmits}
      *  states for a behavior. */
     @Test
-    void theModulePublishingItIsNotOneThisCompileEmits() {
-        CheckedProgram program = compiledReader();
+    void theModulePublishingItIsNotOneThisCompileEmits() throws Exception {
+        CheckedProgram program = READER_BUILT.get();
 
         assertThat(program.modules().stream().map(CheckedModule::name).toList())
                 .containsExactly("reader");
@@ -76,20 +84,11 @@ class AValuePublishedByAnotherBuildIsReachedTest {
      */
     @Test
     void aValuePublishedByAnotherBuildIsReachedThroughItsEntry() throws Exception {
-        CheckedProgram publisherProgram = Checked.of(List.of(PUBLISHER));
-        byte[] publisherObject = NativeArtifacts.object(publisherProgram);
-        CheckedProgram readerProgram = compiledReader();
-
-        Running running = Running.of(readerProgram, List.of(publisherObject));
-        CheckedModule reader = readerProgram.module("reader");
+        Running running = READER_RUNNING.get();
+        CheckedModule reader = running.program().module("reader");
         var g = reader.behavior(new ValueName.Behavior("reader", "g"));
 
         assertThat(running.answering(reader, g, List.of()))
                 .isEqualTo(new ObservedValue.Integer(42));
-    }
-
-    private static CheckedProgram compiledReader() {
-        Map<String, ClassFileImage> published = Compiler.compile(PUBLISHER);
-        return Checked.of(List.of(READER), ModulePath.of(published));
     }
 }

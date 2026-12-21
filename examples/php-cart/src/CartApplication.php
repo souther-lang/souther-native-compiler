@@ -17,9 +17,9 @@ use App\Http\Outcome;
 use App\Http\Response;
 use App\Http\Router;
 use Model\Binding;
-use Model\Com\Example\Cart\Domain\AddItemToCart;
-use Model\Com\Example\Cart\Domain\IssueQuote;
-use Model\Com\Example\Cart\Domain\PlaceOrder;
+use Model\Com\Example\Cart\Domain\Behavior\AddItemToCart;
+use Model\Com\Example\Cart\Domain\Behavior\IssueQuote;
+use Model\Com\Example\Cart\Domain\Behavior\PlaceOrder;
 use PDO;
 
 /**

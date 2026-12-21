@@ -1,0 +1,6 @@
+# A manifest, the declarations beside it, each as one line of UTF-8 with no line ending of its own,
+# and the digest of the two as SURFACE_CONTRACT states it. Read by the driver's surface.rs and by
+# the Java half's SurfaceFingerprint test, which both answer this digest for the two lines.
+{"modules":[{"name":"数量"}]}
+void souther_surface_fingerprint(uint8_t *out);
+3a8194d022d26dcea17e69e7fcb46cf661cecd4aeaf88913eb9f7b87c37ce31f

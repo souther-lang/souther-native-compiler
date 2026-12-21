@@ -1,11 +1,9 @@
 package souther.nativecode;
 
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.program.CheckedBehavior;
 import souther.compiler.program.CheckedModule;
-import souther.compiler.program.CheckedProgram;
 
 import java.util.List;
 
@@ -66,18 +64,9 @@ class AListIsItsLengthAndItsElementsTest {
             let widened (a) = List.length(asCases([A { v = a }, A { v = a }]))
             """;
 
-    private static CheckedProgram program;
-    private static Running running;
-    private static CheckedModule module;
+    private static final Fixture<Running> SOURCE_BUILT = Running.fixture(SOURCE);
 
-    @BeforeAll
-    static void build() throws Exception {
-        program = Checked.of(List.of(SOURCE));
-        running = Running.of(program);
-        module = program.modules().getFirst();
-    }
-
-    private static CheckedBehavior behavior(String name) {
+    private static CheckedBehavior behavior(CheckedModule module, String name) {
         return module.behaviors().stream()
                 .filter(it -> it.name().name().equals(name))
                 .findFirst()
@@ -85,7 +74,9 @@ class AListIsItsLengthAndItsElementsTest {
     }
 
     private static RunOutcome run(String name, long argument) throws Exception {
-        return running.answeredOrEnded(module, behavior(name),
+        Running running = SOURCE_BUILT.get();
+        CheckedModule module = running.program().modules().getFirst();
+        return running.answeredOrEnded(module, behavior(module, name),
                 List.of(new ObservedValue.Integer(argument)));
     }
 

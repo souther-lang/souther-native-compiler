@@ -2,12 +2,16 @@ package bridge_test
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"unsafe"
 	"weak"
@@ -24,19 +28,33 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	libraries = dir
+	// Each library is a compiler started for one small file, so they are built at once.
+	var built sync.WaitGroup
+	failed := make(chan string, 6)
 	build := func(name string, flags ...string) {
 		out := filepath.Join(dir, name+sharedExtension())
+		if !slices.ContainsFunc(flags, func(flag string) bool { return strings.HasPrefix(flag, "-DABI=") }) {
+			flags = append(flags, fmt.Sprintf("-DABI=%d", souther.ABIGeneration))
+		}
 		args := append([]string{"-shared", "-fPIC", "-o", out}, flags...)
 		args = append(args, "testdata/fake.c")
-		if output, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
-			panic(string(output))
-		}
+		built.Go(func() {
+			if output, err := exec.Command("cc", args...).CombinedOutput(); err != nil {
+				failed <- string(output)
+			}
+		})
 	}
 	build("fake")
 	build("second")
 	build("nodouble", "-DNO_DOUBLE", "-DNO_TLS")
 	build("othergeneration", "-DABI=8", "-DNO_TLS")
 	build("nogeneration", "-DNO_GENERATION_QUERY", "-DNO_TLS")
+	build("othersurface", "-DSURFACE_BYTE=0xcd", "-DNO_TLS")
+	built.Wait()
+	close(failed)
+	for output := range failed {
+		panic(output)
+	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
@@ -72,6 +90,21 @@ func TestALibraryIsCalledThroughItsAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A call the library had no room for is over, and the run it was made in is not: the next call in
+// it answers.
+func TestACallWithNoRoomEndsAndTheNextCallAnswers(t *testing.T) {
+	lib := load(t, "fake")
+	_ = lib.Run(func(r *bridge.Run) error {
+		if _, err := bridge.Double(r, math.MaxInt64); !errors.Is(err, souther.ErrRunNoRoom) {
+			t.Errorf("Double(MaxInt64): %v", err)
+		}
+		if got, err := bridge.Double(r, 21); err != nil || got != 42 {
+			t.Errorf("Double(21) after it = %d, %v", got, err)
+		}
+		return nil
+	})
 }
 
 func TestAFileThatIsNoLibraryIsNotLoaded(t *testing.T) {
@@ -110,6 +143,22 @@ func TestALibraryOfAnotherGenerationIsRefusedAsThat(t *testing.T) {
 		if said, err := os.ReadFile(unloaded); err != nil || string(said) != "x" {
 			t.Errorf("%s: unloaded as %q, %v, where only unloading was written", name, said, err)
 		}
+	}
+}
+
+// A library of this generation linked beside another manifest is refused by what it says of its
+// surface, before anything of it is held or called: unloaded, and not released.
+func TestALibraryOfAnotherSurfaceIsRefusedBeforeAnythingIsCalled(t *testing.T) {
+	unloaded := filepath.Join(t.TempDir(), "unloaded")
+	t.Setenv("SOUTHER_FAKE_UNLOADED", unloaded)
+	_, err := bridge.Load(path("othersurface"))
+	var other *souther.SurfaceMismatch
+	if !errors.As(err, &other) || other.Found != strings.Repeat("cd", 32) ||
+		other.Expected != bridge.Spec.Surface {
+		t.Fatalf("got %v", err)
+	}
+	if said, err := os.ReadFile(unloaded); err != nil || string(said) != "x" {
+		t.Errorf("unloaded as %q, %v, where only unloading was written", said, err)
 	}
 }
 

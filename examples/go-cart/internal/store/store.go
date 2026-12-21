@@ -14,7 +14,11 @@ import (
 
 	"github.com/raoh-project/raoh-go/encode"
 
-	"example.com/go-cart/model/com/example/cart/domain"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/loadCart"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/loadProduct"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/priceCart"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/saveItem"
+	"example.com/go-cart/model/com/example/cart/domain/behavior/saveOrder"
 )
 
 var (
@@ -76,9 +80,9 @@ var (
 
 // Assert that each implements the behavior the binding generates for it.
 var (
-	_ domain.LoadProduct = LoadProduct{}
-	_ domain.LoadCart    = LoadCart{}
-	_ domain.SaveItem    = SaveItem{}
-	_ domain.PriceCart   = PriceCart{}
-	_ domain.SaveOrder   = SaveOrder{}
+	_ loadProduct.Behavior = LoadProduct{}
+	_ loadCart.Behavior    = LoadCart{}
+	_ saveItem.Behavior    = SaveItem{}
+	_ priceCart.Behavior   = PriceCart{}
+	_ saveOrder.Behavior   = SaveOrder{}
 )

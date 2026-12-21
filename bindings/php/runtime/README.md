@@ -37,7 +37,7 @@ written beside it. The application then loads the library, `libsouther.so` or `l
 in the `--library` directory, and makes its calls inside a run:
 
     $binding = \Acme\Shop\Binding::load(__DIR__ . '/build/native/libsouther.so');
-    echo $binding->run(fn () => \Acme\Shop\Cart\Lines\Behaviors::total($line));
+    echo $binding->run(fn () => \Acme\Shop\Cart\Lines\Behavior\Total::call($line));
 
 [`scripts/php-from-the-command-line.sh`](../../../scripts/php-from-the-command-line.sh) does all of
 this in CI, with no Java calling the API. [`examples/php-cart`](../../../examples/php-cart) is an
@@ -51,41 +51,94 @@ README says how to build and run it, and what differs from the Java `raoh-southe
 A binding is written under the namespace the command was given, so two libraries publishing a
 module of the same name can stand in one application. A module is a namespace under it, each part
 of its name with its first letter made capital (`shop` is `Acme\Shop\Shop`, `cart.lines` is
-`Acme\Shop\Cart\Lines`). A product, a newtype and a unit are each a `final readonly` class holding
-the value where the library made it, with a reader for each field, a static `of` building one and
-answering a raoh-php `Result`, a static `decode` reading one out of its external form, and `encode`
-writing it. `decoder` is a raoh-php `Decoder` over a PHP value, which a host composes with its own
+`Acme\Shop\Cart\Lines`).
+
+A module's namespace holds the model's types and nothing else, each under the name the model gives
+it. Everything the binding generates beside them is in two namespaces under the module's, `Behavior`
+and `Data`, which are keywords of the language, so no module, type or behavior of a model is called
+either. A model therefore names its own things what it likes: a type called `Values` or `Bound`, a
+field called `encode` or `new`, and a behavior called `call` or `bind` are each written as the model
+says, and what is written for one declaration is the same whatever else the model declares.
+
+    Acme\Shop\Cart\Lines\Line                          the type `Line`
+    Acme\Shop\Cart\Lines\Data\Declared\Line            makes, reads and writes a `Line`
+    Acme\Shop\Cart\Lines\Data\Declared\State\Kept      a value of the sum `State` no class names
+    Acme\Shop\Cart\Lines\Data\Values                   the values the module publishes
+    Acme\Shop\Cart\Lines\Behavior\Total                the behavior `total`
+    Acme\Shop\Cart\Lines\Behavior\Quote\Bound          `quote` bound to what it requires
+    Acme\Shop\Cart\Lines\Behavior\PriceOf\Behavior     what a host extends to implement `priceOf`
+    Acme\Shop\Cart\Lines\Behavior\PriceOf\Implementation   a closure implementing `priceOf`
+
+A product, a newtype and a unit are each a `final readonly` class holding the value where the
+library made it, with a reader for each field. Its only other methods are `__construct` and
+`_nativeHandle`, which the binding calls and a host does not; no name of a model's begins with an
+underscore, so every method a host reads is a field. What makes, reads and writes a value of the
+type is the class of the same name under `Data\Declared`: a static `new` building one and answering
+a raoh-php `Result`, a static `decode` reading one out of its external form, and a static `encode`
+taking a value and writing it. A host that names both imports the namespace:
+
+    use Acme\Shop\Cart\Lines\Data\Declared;
+    use Acme\Shop\Cart\Lines\Line;
+
+    $line = Declared\Line::new($price, 2)->getOrThrow();
+    echo Declared\Line::encode($line);
+
+`decoder` is a raoh-php `Decoder` over a PHP value, which a host composes with its own
 the way a JVM host composes a type's `decoder()`: what the library finds wrong is an issue at the
-path the decoder was reached at. A PHP array is an ordered map, and a list is the one keyed by its
-indices, so an empty array is an empty object and an empty list at once. The value is therefore not
-written as text, which would have to say which: it is written with every array as an object and read
-by the library's reading of a host's value, which takes an array keyed by its indices as a list
-wherever the declaration holds one. A float stays one, so `1.0` handed where an `Int` is taken is
+path the decoder was reached at. The value is handed to the library as raoh-php's `InputModel`
+reads it, and not as text: a list is an array, an associative array or a `stdClass` an object, and
+`[]`, which PHP does not tell apart, the empty array or the empty object, whichever the position
+holds. So a non-empty list where an object is taken is refused, and so is a `stdClass` where a list
+is. A float is the canonical lexeme of the float64 it is, so `1.0` handed where an `Int` is taken is
 refused rather than read as `1`.
 
 A sum is an interface, which a sum whose cases are all its cases extends, and each case's class
-implements it. `<Sum>Codec` finds which class a value is through the sum's `case` function, and
-reads and writes the sum's own external form, which says which case it is, with a `decoder` of its
-own. A case the model keeps, or a sum whose cases the library cannot tell apart, is `<Sum>Value`,
-which is still the sum and can still be written.
+implements it. The class of the sum's name under `Data\Declared` finds which class a value is
+through the sum's `case` function, and reads and writes the sum's own external form, which says
+which case it is, with a `decoder` of its own. A case the model keeps, or a sum whose cases the
+library cannot tell apart, is `Data\Declared\<Sum>\Kept`, which is still the sum and can still be
+written.
 
-A module's behaviors are static functions on `Behaviors`, and its values are static functions on
-`Values`. A behavior is also a class named after it (`quote` is `Quote`), which an application holds
-the way the JVM backend's does. One a host implements is abstract, with an `apply` typed as the model
-says, and an application extends it. One the library defines is final: `bind` takes an instance of
-the class of each behavior it `requires`, in that order, each parameter named after the behavior, or
-by its place (`$dependency0`) where two of one name from two modules are both required. `of` makes
-one that requires nothing. `apply` calls it with the capabilities of what it was bound to, and the
-class is callable, so `($placeOrder)($orderId, $userId, $orderer)` is the same call. It answers a
+The values a module publishes are static functions on `Data\Values`, each named as the model names
+the value.
+
+Each behavior has a class under `Behavior`, named after it with its first letter made capital
+(`quote` is `Behavior\Quote`), and after an underscore where PHP reserves the word (`clone` is
+`Behavior\_Clone`, `list` is `Behavior\_List`) or Windows reads it as a device (`nul` is
+`Behavior\_Nul`). For a behavior the library defines, the static
+`call` calls it in the innermost run going, constructed from what the run was handed:
+
+    use Acme\Shop\Cart\Lines\Behavior;
+
+    $total = Behavior\Total::call($line);
+
+A behavior that requires another, or that another requires, is also bound, which is how an
+application holds one the way the JVM backend's does. `bind` takes an instance of what stands for
+each behavior it `requires`, in that order, each parameter named after the behavior, or by its
+place (`$dependency0`) where two of one name from two modules are both required, and answers
+`Behavior\Quote\Bound`. Its `call` calls the behavior with the capabilities of what it was bound to,
+and it is callable, so `($placeOrder)($orderId, $userId, $orderer)` is the same call. It answers a
 value of the caller's run, as every function does, and opens no run of its own, whose values would
 be gone by the time the caller held them. A missing or mistyped implementation is PHP's `TypeError`
 at `bind`, not an `UnboundInjection` at the call. A behavior bound to another holds that one as it
 was bound, so one behavior bound to two implementations of another at two places calls each at its
-own place, as the JVM's does. A class is what the binding adds beside the model's surface, under a
-name the binding makes, so it is never a reason to refuse one: a behavior whose class PHP will not
-take (`clone`), or whose class would be one with another the module's binding writes (`behaviors`,
-or `lookupCodec` beside `LookupCodec`), has no class, and neither has what requires it. Each stays a
-function on `Behaviors`.
+own place, as the JVM's does. A behavior that requires nothing and that nothing requires has `call`
+alone.
+
+For a behavior a host implements, the class under `Behavior` has `implement`, which takes a closure
+and answers `Behavior\PriceOf\Implementation`, to hand to a run. `Behavior\PriceOf\Behavior` is the
+abstract class an application extends instead, with an `apply` typed as the model says: an instance
+is what `bind` takes where a behavior requires `priceOf`.
+
+    final class ListedPrice extends Behavior\PriceOf\Behavior
+    {
+        public function apply(string $sku): Price
+        {
+            ...
+        }
+    }
+
+    $quote = Behavior\Quote::bind(new ListedPrice());
 
 ## How values cross
 
@@ -115,18 +168,29 @@ of them is a `\DateTimeInterface`, a moment in a zone, which only an `Instant` i
 reach every year one does; `Date::of` and `Instant::of` take one, and `Instant::toDateTime` gives
 one, to the microsecond.
 
+What a host hands over is asked of as it was handed, before the library is called, and a value
+that is not one of the type is a `TypeError`: an argument, a field a value is built with, what a
+function value is called with, and what an implementation or a closure handed over as a function
+value returns. Everything it holds is asked of too, each element of a list and each member of a
+tuple. PHP converts a scalar handed to a parameter typed `int`, `bool` or `string` in a file
+without `strict_types`, so a parameter taking one, an optional one or a union with one is typed
+`mixed`, with the type in the docblock: `"4"` is not an `Int`, wherever it is handed from. A class,
+an `array` and a `\Closure` are typed as themselves, since PHP converts none of them. Where an
+implementation's own declared return type converted what it returned, that was the host's own doing,
+and the binding asks of what came back. Every field is named when a value is built, an optional
+one too: an optional says what the field holds, and is no leave to leave it out.
+
 A list is a PHP list both ways, typed `array` for PHP and `list<T>` in the docblock for PHPStan. An
 element is handed over as a value of its type is anywhere else, in the run the list is built in, so
-an array with a key out of order is an `\InvalidArgumentException` and an element of another type a
-`TypeError`, both before the library is called. A list read is copied into a PHP array when it is
+an array with a key out of order is a `TypeError`, as is an element of another type. A list read is copied into a PHP array when it is
 read, each element held as a field's value is. A list is built and read through the functions the
 module offers for a list of its element, and a function handing a list that the module offers no way
 to build or read is not written. A tuple is a PHP list of its members, typed `array` for PHP and
 `array{0: T0, 1: T1}` in the docblock. A set is the list of its members and a map the list of its
 entries, each a tuple of the key and the value: a `Map<String, Int>` is
 `[['classic', 1], ['sf', 1]]` both ways, not an array keyed by the map's keys. The library makes a
-set of what it is handed, two members that are one being one, and a map of the entries, the later of
-two under one key winning. What it hands back is in the order it holds them, which the language says
+set of what it is handed, two members that are one being one, and refuses a map with two entries
+under keys that are one with `DuplicateKey`. What it hands back is in the order it holds them, which the language says
 nothing of; written in the external form (`encode`), a set's members and a map's keys are in
 ascending order, as [the coverage document](../../../docs/language-coverage.md) says. An optional is
 null where it holds nothing and what it holds where it holds something, except where what it holds
@@ -145,7 +209,7 @@ as a parameter typed with the PHP union of its members' types, a declared member
 primitive member as PHP's own type. PHP is handed one only as a behavior's answer, which says which
 case the value is: the behavior answers the PHP union of its members' types (`Found|Missing`), each
 value made as the class of the case the library says it is, or, for a case with no class of its own,
-through the codec of the member sum it is a case of. Nothing is generated for the union itself, which
+through the `Data\Declared` class of the member sum it is a case of. Nothing is generated for the union itself, which
 has no name in the model. A host implementing a behavior that answers one hands back a value of one
 of those types as it is.
 
@@ -157,15 +221,21 @@ in. That is a value of a declared type the binding has no class for, and a union
 anywhere PHP would be handed one other than a behavior's answer, including one inside a tuple, a list,
 an optional or a function value.
 
-A name the model gives that PHP will not take is refused with the name, rather than spelt some other
-way, and the binding is not written: a reserved word, `this` or a superglobal for a parameter, two
-parameters of one function under one name, a field named as a method the binding writes, and two
-names that are one where they are looked up. A name the binding makes for what it adds, a behavior's
-class or what `bind` and an implementation's `apply` take, is never refused: it is made another way,
-or the class is left out. Two methods are one where they differ in the case of ASCII letters, as PHP
-compares them. Two classes or namespaces are one where they differ in the case of any letter, since
-each is also a file or a directory, and the file systems macOS and Windows use by default do not tell
-those apart.
+A name the model gives that PHP will not take where the model's name stands is refused with the
+name, rather than spelt some other way, and the binding is not written: a type called a word PHP
+reserves as a class's name (`Match`, `List`), `this` or a superglobal for a parameter, two
+parameters of one function under one name, and two names that are one where they are looked up,
+two behaviors `itemA` and `itema` of one module among them. A module's name may hold a word PHP
+reserves (`cart.list` is `Cart\List`), which PHP takes inside a namespace's name, and a behavior
+called one has its class after an underscore. What `bind` and an implementation's `apply` take is
+named by the binding, after the model's names where PHP takes them and by place where it does not.
+Two methods are one where they differ in the case of ASCII letters, as PHP compares them. Two
+classes or namespaces are one where they differ in the case of any letter, since each is also a
+file or a directory, and the file systems macOS and Windows use by default do not tell those apart.
+For the same reason a type or a module called what Windows reads as a device is refused wherever
+the binding is generated: PSR-4 would put it in a file or a directory Windows cannot make. The
+devices are `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1` to `COM9` and `LPT1` to
+`LPT9`, and `COM¹`, `COM²`, `COM³`, `LPT¹`, `LPT²`, `LPT³` with superscript digits, in any case.
 
 The binding's directory is replaced whole on every build. The command writes it beside where it goes
 and puts it there once every binding asked for has been written, so it is the binding of one
@@ -188,7 +258,7 @@ and it finds the run it reads in when it is used.
 Every value holds a handle to the session it was made in, and every read of one goes through the
 handle, which refuses a value whose run has ended (`Expired`) or that another library made
 (`ForeignHandle`) before anything reads the memory. A value that has to outlive its run leaves it as
-its external form, through `encode`. Runs nest, and a value from an outer run may be handed to a call
+its external form, through its type's `encode`. Runs nest, and a value from an outer run may be handed to a call
 in an inner one. What a computation (a construction, a reading, a behavior, a published value)
 answers is made in the scope of the innermost run going, and belongs to it. What a field reader
 answers is a value the one read already held, made no later, so it belongs to that value's run,
@@ -202,14 +272,26 @@ A construction that does not hold its type's invariants is an `Err` with the iss
 pattern, and `invariant_violation` naming the `module`, the `type` and the `clause` for one no
 constraint states. A reading answers the issues the library found, their codes being Raoh's already,
 or `invalid_format` where the text is not JSON. A Souther computation that ends without a value
-throws `SoutherAbort`, naming the status. What the runtime throws about runs, handles and the
-library's statuses implements `Souther\Runtime\SoutherFailure`; a host's own exception coming back
-out of a call does not, and neither do the refusals of a value PHP made
-(`\InvalidArgumentException`, `TypeError`) or of a library at loading, described below.
+throws `SoutherAbort`, naming the status. The binding is generated from the manifest the library
+was linked beside, which names every status the library answers, so a status the binding does not
+name is the library breaking that contract and not an abort: the runtime throws a `\LogicException`
+for it, as it does for an outcome of a reading the binding does not name. A call the library had no room to answer, where the
+working width an exact answer is worked out at is past what it keeps one in, throws `RunNoRoom`
+instead: that is the library's limit and not an abort the language gives a reason for, and the run
+the call was made in goes on, its values good and its next call made as any other. A map handed
+over under two keys the model's equality holds one, as an argument, a field a value is built with or
+what an implementation returns, throws `DuplicateKey` (`HOST_ADMISSION_DUPLICATE_KEY`) in the same
+way: nothing was run over it, and it is not the implementation's own exception where an
+implementation returned it. Two keys a PHP array had already made one are not seen. What the
+runtime throws about runs, handles and the library's statuses implements
+`Souther\Runtime\SoutherFailure`; a host's own exception coming back out of a call does not, and
+neither do the refusals of a value PHP made (`\InvalidArgumentException`, `TypeError`) or of a
+library at loading, described below.
 
-A behavior a host implements is handed to a run as its module's `Injections::of(name: fn (...) =>
-...)`, which is what a behavior called through `Behaviors` in that run is constructed from, or bound
-to a behavior class as an instance of its own. Each behavior a host implements is one C function
+A behavior a host implements is handed to a run as what its class's `implement` answers,
+`$binding->run($body, Behavior\PriceOf::implement(fn (...) => ...), ...)`, one for each behavior,
+which is what a behavior called through `call` in that run is constructed from; or it is bound to
+a behavior as an instance of the class a host extends. Each behavior a host implements is one C function
 pointer, made once for each library a binding is loaded for, and each implementation handed over is a
 capability of it and a number of its own, so a worker does not grow with every request. What turns
 what the library hands an implementation into the binding's classes is the binding's, and an
@@ -218,25 +300,31 @@ under two namespaces calls each implementation through its own binding's, and th
 holds nothing of either. A call reaching what nothing was handed for throws `UnboundInjection`. An
 exception an implementation throws is the one that comes back out of the call that reached it, and
 an implementation answering a value of another type than the behavior answers comes back as a
-`TypeError`.
+`TypeError`. One of this runtime's failures that an implementation throws, a `DuplicateKey` of a
+call it made itself among them, comes back as an `ImplementationFailed` holding it as
+`getPrevious()`: a `SoutherFailure` a call throws is always what the library said of that call, and
+a function value's closure is held to the same.
 
 ## Holding an implementation to a behavior's rows
 
-The class of a behavior a host implements lists the behavior's `example` rows and evaluates one of
-them against an instance, so a host's own implementation, over its own database or clock, is held to
-the rows the model states beside the behavior. For a behavior `labelOf`, `LabelOf::examples()`
-answers the rows in the order they are written, each a `Souther\Runtime\Row` in an array of one and
-keyed by what it names itself, which is what a PHPUnit data provider hands a test:
+The class a host extends to implement a behavior lists the behavior's `example` rows and evaluates
+one of them against an instance, so a host's own implementation, over its own database or clock, is
+held to the rows the model states beside the behavior. For a behavior `labelOf`,
+`Behavior\LabelOf\Behavior::examples()` answers the rows in the order they are written, each a
+`Souther\Runtime\Row` in an array of one and keyed by what it names itself, which is what a PHPUnit
+data provider hands a test:
+
+    use Acme\Shop\Shelf\Behavior\LabelOf;
 
     public static function rows(): array
     {
-        return LabelOf::examples();
+        return LabelOf\Behavior::examples();
     }
 
     #[DataProvider('rows')]
     public function testTheShelfAnswersTheRow(Row $row): void
     {
-        $outcome = $this->binding->run(fn () => LabelOf::evaluate($this->shelf, $row));
+        $outcome = $this->binding->run(fn () => LabelOf\Behavior::evaluate($this->shelf, $row));
         $this->assertInstanceOf(RowKept::class, $outcome);
     }
 
@@ -249,12 +337,13 @@ implementation to nothing, so a test asserting `RowKept`, as the one above does,
 than letting it pass unseen; one that would rather skip it says so with `markTestSkipped`. The rows are written into the
 binding from the manifest, so listing them needs no library loaded and no run.
 
-`LabelOf::evaluate($implementation, $row)` is called inside a run. It makes a capability of the
+`LabelOf\Behavior::evaluate($implementation, $row)` is called inside a run. It makes a capability of the
 implementation as a run handed it would, calls the row's function in the library, and answers a
 `RowOutcome`: `RowKept` or `RowNotKept`, each with the answer in the language's external form; or
 `RowAnswered`, with the answer and no verdict, for an owed row; or `RowEnded`, where the run ended
 without an answer, holding what a call of the behavior would have thrown for the same end (the
-exception the implementation threw, itself, an `UnboundInjection`, or a `SoutherAbort`); or
+exception the implementation threw, itself, an `UnboundInjection`, a `RunNoRoom`, or a
+`SoutherAbort`); or
 `RowNotRun`, with why, where there is nothing to run, and nothing is called. Whether an answer keeps
 the row is the library's to say, by the language's equality: `1.5` keeps a row stating `1.50m`, and
 a set keeps one in any order. The answer's text is there for a report and is not compared with
@@ -268,21 +357,41 @@ declares a method of either name is refused when its class is declared.
 
 ## Loading the library
 
-The runtime loads a library once per process, told apart by device and inode rather than by the path
-it was loaded through, since two instances over one file would be two stacks of runs over one arena.
-`Binding::load($library)` reads the declarations copied beside the binding with `FFI::cdef`, and a
-second path to them may be passed where they stand elsewhere. Under `ffi.enable=preload`, where a
-request cannot declare a library itself, a preload script hands `FFI::load()` what
-`Binding::preloadHeader($scope, $library)` answers, and a request calls
-`Binding::preloaded($scope, $library)`, given the library's path again so that it is the same
-library a load of that file would be.
+The runtime holds one instance of a library per process, however it is reached, and tells two
+apart by the address of their `souther_scope_open`, as the Go and Rust runtimes do: that is the
+library the loader answered, and not the path or scope it was asked for, and two instances over one
+library would be two stacks of runs over one arena. `Binding::load($library)` reads the
+declarations copied beside the binding with `FFI::cdef`, and no others: they are part of the
+binding, written with it, and another binding's would call the library as another model. Under
+`ffi.enable=preload`, where a request cannot declare a library itself, a preload script hands
+`FFI::load()` what `Binding::preloadHeader($scope, $library)` answers, which names the library on
+the machine it is deployed to, and a request calls `Binding::preloaded($scope)`: the scope says
+which library it is, and one reached by its scope and by its path is one instance. Loading again a
+library the process holds costs one declaration, which is what tells the library apart.
 
-Before anything else, the runtime asks the library `souther_abi_generation()` and refuses one that
-answers another generation than the one it calls, or none, with `UnsupportedGeneration`. A binding
-says which version of the runtime's surface it was generated for, and refuses to load over a runtime
-that says another (`Souther\Runtime\Binding::PROTOCOL`, 13 at present) with a `\LogicException`
-naming both. A binding whose numbering of the library's statuses differs from the declarations it
-loads, or from another binding's that loaded the same library first, is refused the same way.
+Before any class of the binding is declared or calls the runtime, the binding reads
+`Souther\Runtime\Binding::PROTOCOL`, the version of the runtime's surface, and refuses a runtime of
+another (17 at present) with a `\LogicException` naming both. Every class of the binding is declared
+inside a condition that compares `Binding::PROTOCOL` with the protocol the file was generated for,
+and a file whose comparison fails throws instead: a class refused once is not declared, and reaching
+it again is refused again, where a class at the top of a file would be declared when PHP compiled the
+file, before any check in it ran. Each file compares for itself, so a file generated for another
+protocol and left under the same namespace is refused whatever was declared before it.
+
+The runtime then asks the library `souther_abi_generation()` and refuses one that answers another
+generation than the one it calls, or none, with `UnsupportedGeneration`. A library that cannot be
+declared, since declaring one resolves every function the declarations name and a library of
+another generation lacks some, is asked through a declaration of that one function. It then asks
+`souther_surface_fingerprint()`, the digest of the manifest and declarations the library was linked
+beside, and refuses with `SurfaceMismatch` a library that answers another digest than the binding was
+generated from: two libraries whose models name the same things in another order export the same
+functions. The declarations the binding carries say the same digest, as the constants
+`SOUTHER_SURFACE_0` to `SOUTHER_SURFACE_15` its generator appended, so a scope a preload script
+declared by another binding's header is refused the same way, though the library is the binding's
+own. A second binding loading a library already loaded is held to the digest the library said, as
+the first was. A binding whose numbering of the library's statuses differs from the declarations it
+loads, or from another binding's that loaded the same library first, is refused with a
+`\LogicException`.
 
 The arena is per thread, and a handle is PHP's, which a ZTS runtime such as FrankenPHP does not hand
 from one thread to another; nothing here checks for one that was. A fiber is checked for: runs are one

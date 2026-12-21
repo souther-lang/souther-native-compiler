@@ -403,6 +403,13 @@ impl<'a> Reached<'a> {
             entries: HashMap::new(),
         };
         let mut rows = HashMap::new();
+        // What each module copied of another's declaration, across the document: two modules of one
+        // program copying one declaration copied it as it is, so they say the same of it.
+        let mut copied: HashMap<(crate::transport::CopiedKind, &str, &str), (&str, &str)> =
+            HashMap::new();
+        // And what each module offers to be copied of its own, across the document.
+        let mut offered: HashMap<(crate::transport::CopiedKind, &str, &str), (&str, &str)> =
+            HashMap::new();
         let declared: std::collections::HashSet<(&str, &str)> = program
             .behaviors
             .iter()
@@ -535,6 +542,52 @@ impl<'a> Reached<'a> {
                         unread.behavior
                     );
                 }
+            }
+            // A module offers its own declarations to be copied, each once, and copies another's.
+            for offer in &written.copies.provides {
+                let shown = format!("the {} {}.{}", offer.kind.spelt(), offer.module, offer.name);
+                if offer.module != module {
+                    bail!("{module} offers {shown} to be copied, which another module declares");
+                }
+                let key = (offer.kind, offer.module.as_str(), offer.name.as_str());
+                let said = (offer.form.as_str(), offer.content.as_str());
+                index::once(&mut offered, key, said, || {
+                    format!("{module} offers {shown} to be copied twice")
+                })?;
+            }
+            let mut copies = HashMap::new();
+            for copy in &written.copies.requires {
+                let shown = format!("the {} {}.{}", copy.kind.spelt(), copy.module, copy.name);
+                if copy.module == module {
+                    bail!("{module} copied {shown}, which it declares itself");
+                }
+                let key = (copy.kind, copy.module.as_str(), copy.name.as_str());
+                index::once(&mut copies, key, (), || {
+                    format!("{module} copied {shown} twice")
+                })?;
+                let said = (copy.form.as_str(), copy.content.as_str());
+                if let Some(other) = copied.get(&key) {
+                    if *other != said {
+                        bail!("two modules copied {shown} as two different things");
+                    }
+                } else {
+                    index::unique(&mut copied, key, said);
+                }
+            }
+        }
+        // A copy of a declaration of a module this document builds is of that declaration as the
+        // module offers it: the two are one compile's, and the object records neither, since the
+        // copy and what it copied are never of two forms once built. Held here, before anything
+        // drops the copy as one the object need not be held to.
+        for (&(kind, of, name), &said) in &copied {
+            if !reached.modules.contains_key(of) {
+                continue;
+            }
+            let shown = format!("the {} {of}.{name}", kind.spelt());
+            match offered.get(&(kind, of, name)) {
+                Some(offer) if *offer == said => {}
+                Some(_) => bail!("{shown} is copied otherwise than {of} offers it"),
+                None => bail!("{shown} is copied, and {of} offers nothing of it to be copied"),
             }
         }
         Ok(reached)
@@ -2656,33 +2709,36 @@ fn holds_and_builds_nothing(owner: &str, condition: &Node) -> Result<()> {
 
 /// That where a behavior's answer is held to what it declares is a place the behavior has.
 ///
-/// The checker decides it for every behavior of a module it checked, and for no other: another
-/// build's behavior is one nobody here decided about, and one of this document's own is one
-/// somebody did. Where it is decided, a check at the callee needs a callee whose answer is this
-/// object's to hold, and a check at each crossing an answer that arrives from outside; a composition
-/// carries no rule at all (spec §a-composition-carries-no-ensures).
-fn placed(name: &str, target: &Target, decided_here: bool) -> Result<()> {
+/// The module declaring a behavior decides it, and the answer is the same for every build that
+/// calls the behavior. What follows the build is where the rules are: with a behavior of a module
+/// this document builds, and with no other. So a behavior this document builds is held by rules it
+/// carries, another build's by none it carries, and either way a check at the callee needs a callee
+/// with a body to hold its answer and a check at each crossing an answer that arrives from
+/// outside; a composition carries no rule at all (spec §a-composition-carries-no-ensures).
+fn placed(name: &str, target: &Target, declared_here: bool) -> Result<()> {
     let placement = match &target.ensures {
-        Ensures::Callee { .. } => "at the callee",
-        Ensures::Crossing { .. } => "where it crosses in",
+        Ensures::Callee { .. } => "at the callee, by rules this document carries",
+        Ensures::Crossing { .. } => "where it crosses in, by rules this document carries",
         Ensures::None => "nowhere, since it declares nothing",
-        Ensures::Undecided => "",
+        Ensures::CalleeElsewhere => "at the callee, by another build's object",
+        Ensures::CrossingElsewhere => "where it crosses in, by rules another build's object offers",
     };
-    match (&target.ensures, decided_here, target.is) {
-        (Ensures::Undecided, false, _) => {}
-        (Ensures::Undecided, true, _) => bail!(
-            "{name} is declared by {}, which this document builds, and nothing decided where its \
-             answer is held to what it declares: the two halves disagree",
-            target.module
-        ),
-        (_, false, _) => bail!(
+    match (&target.ensures, declared_here, target.is) {
+        (Ensures::None, _, _)
+        | (Ensures::Callee { .. }, true, Answers::Body | Answers::Unwritten)
+        | (Ensures::Crossing { .. }, true, Answers::Injected | Answers::Unwritten)
+        | (Ensures::CalleeElsewhere, false, Answers::Elsewhere)
+        | (Ensures::CrossingElsewhere, false, Answers::Injected) => {}
+        (Ensures::Callee { .. } | Ensures::Crossing { .. }, false, _) => bail!(
             "{name} is another build's, and this document says its answer is held {placement}: \
              the two halves disagree"
         ),
-        (Ensures::None, true, _)
-        | (Ensures::Callee { .. }, true, Answers::Body | Answers::Unwritten)
-        | (Ensures::Crossing { .. }, true, Answers::Injected | Answers::Unwritten) => {}
-        (Ensures::Callee { .. } | Ensures::Crossing { .. }, true, is) => bail!(
+        (Ensures::CalleeElsewhere | Ensures::CrossingElsewhere, true, _) => bail!(
+            "{name} is declared by {}, which this document builds, and this document says its \
+             answer is held {placement}: the two halves disagree",
+            target.module
+        ),
+        (_, _, is) => bail!(
             "{name} answers as {is:?} and its answer is held {placement}: the two halves disagree"
         ),
     }

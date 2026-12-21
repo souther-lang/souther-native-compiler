@@ -26,4 +26,11 @@ sealed interface RunOutcome {
      * fake resolution failing (`AFakeHadNoOutputForAnInput`), and so does this.
      */
     record StoodInForNothing() implements RunOutcome {}
+
+    /**
+     * The run had no room to work out or write an answer the language owes, which is neither an
+     * answer nor a reason the language ends a computation for: the native run's own shortage
+     * ({@code souther_native_abi::RUN_NO_ROOM}), which the JVM, with no such limit, never comes to.
+     */
+    record RanOutOfRoom() implements RunOutcome {}
 }
