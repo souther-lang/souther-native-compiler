@@ -8,7 +8,7 @@
     <groupId>org.souther-lang</groupId>
     <artifactId>souther-native-parent</artifactId>
     <packaging>pom</packaging>
-    <version>0.5.1-SNAPSHOT</version>
+    <version>0.5.2-SNAPSHOT</version>
 
     <name>Souther Native</name>
     <description>Compiles a checked Souther program to a host-native object.</description>
@@ -64,7 +64,7 @@
         <!-- What every file a jar holds is dated, so that building the same sources twice writes the same
              jar. The release embeds the checksum of each generator's jar in the compiler, and what it
              publishes has to be what it checksummed. -->
-        <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-21T07:29:52Z</project.build.outputTimestamp>
         <!-- Whether the build is not to check that a release version carries its checksums: only the
              release workflow's first pass, which builds the generators whose checksums are to be
              written into the compiler, and throws that compiler away. -->
