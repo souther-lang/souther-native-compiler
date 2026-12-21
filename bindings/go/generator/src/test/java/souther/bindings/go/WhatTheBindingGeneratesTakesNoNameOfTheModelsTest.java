@@ -2,6 +2,8 @@ package souther.bindings.go;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.BindingInput;
+import souther.bindings.Manifest;
 import souther.bindings.NotBindable;
 import souther.bindings.testkit.HostSuite;
 import souther.bindings.testkit.SoutherBindingTest;
@@ -379,17 +381,26 @@ class WhatTheBindingGeneratesTakesNoNameOfTheModelsTest {
     @Test
     void twoNamesOneDirectoryToSomeFileSystemsAreRefusedEverywhere(@TempDir Path into)
             throws Exception {
+        // Souther refuses two such names in one module, so the manifest says the second as `other`
+        // and is restated to name it `piCk`, as a manifest no compiler checked could.
         TestLibrary library = SoutherBindingTest.compile(into.resolve("native"), """
-                module m exposing ( pick, piCk )
+                module m exposing ( pick, other )
 
                 behavior pick : (n: Int) -> Int
                 let pick (n) = n
 
-                behavior piCk : (n: Int) -> Int
-                let piCk (n) = n
+                behavior other : (n: Int) -> Int
+                let other (n) = n
                 """);
+        BindingInput restated = TestLibrary.restated(library.bindingInput(),
+                modules -> modules.stream().map(module -> new Manifest.Module(module.name(),
+                        module.behaviors().stream().map(it -> it.name().equals("other")
+                                ? new Manifest.Behavior("piCk", it.parameters(), it.answers(), it.call())
+                                : it).toList(),
+                        module.constructions(), module.injections(), module.values(),
+                        module.declarations(), module.lists(), module.functions())).toList());
 
-        assertThatThrownBy(() -> GoHost.generated(library, into.resolve("binding"), "example.com/m"))
+        assertThatThrownBy(() -> GoHost.generated(restated, into.resolve("binding"), "example.com/m"))
                 .isInstanceOf(NotBindable.class)
                 .hasMessageContaining("`m.pick`")
                 .hasMessageContaining("`m.piCk`")

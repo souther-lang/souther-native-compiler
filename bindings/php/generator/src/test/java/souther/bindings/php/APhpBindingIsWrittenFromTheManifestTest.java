@@ -5,7 +5,10 @@ import souther.nativecode.ManifestReader;
 import souther.nativecode.Checked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import souther.bindings.BindingInput;
+import souther.bindings.Manifest;
 import souther.bindings.NotBindable;
+import souther.bindings.testkit.TestLibrary;
 import souther.nativecode.NativeCompiler;
 import souther.nativecode.Once;
 import souther.nativecode.Php;
@@ -398,18 +401,29 @@ class APhpBindingIsWrittenFromTheManifestTest {
      * refused, naming the two.
      */
     @Test
-    void twoBehaviorsWhoseClassesAreOneNameAreRefused(@TempDir Path into) {
-        assertThatThrownBy(() -> generated(into, """
-                module m exposing ( itema )
+    void twoBehaviorsWhoseClassesAreOneNameAreRefused(@TempDir Path into) throws Exception {
+        // Souther refuses two such names in one module, so the manifest says the second as `itemz`
+        // and is restated to name it `itema`, as a manifest no compiler checked could.
+        NativeCompiler.Surface library = library("""
+                module m exposing ( itemz )
 
                 behavior itemA : (n: Int) -> Int
 
                 example itemA
                     | "as it was handed" : (1) -> 1
 
-                behavior itema : (n: Int) -> Int
-                let itema (n) = n
-                """))
+                behavior itemz : (n: Int) -> Int
+                let itemz (n) = n
+                """);
+        BindingInput restated = TestLibrary.restated(
+                ManifestReader.input(library.manifest(), library.declarations()),
+                modules -> modules.stream().map(module -> new Manifest.Module(module.name(),
+                        module.behaviors().stream().map(it -> it.name().equals("itemz")
+                                ? new Manifest.Behavior("itema", it.parameters(), it.answers(), it.call())
+                                : it).toList(),
+                        module.constructions(), module.injections(), module.values(),
+                        module.declarations(), module.lists(), module.functions())).toList());
+        assertThatThrownBy(() -> LibraryBinding.fromInput(restated, into.resolve("php"), "Acme\\Billing"))
                 .isInstanceOf(NotBindable.class)
                 .hasMessageContaining("behavior `m.itema`")
                 .hasMessageContaining("behavior `m.itemA`")
