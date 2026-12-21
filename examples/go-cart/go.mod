@@ -6,7 +6,7 @@ require (
 	example.com/go-cart/model v0.0.0
 	github.com/google/uuid v1.6.0
 	github.com/raoh-project/raoh-go v0.9.1
-	github.com/souther-lang/souther-native-compiler/bindings/go/runtime v0.1.0
+	github.com/souther-lang/souther-native-compiler/bindings/go/runtime v0.3.0
 	modernc.org/sqlite v1.60.1
 )
 

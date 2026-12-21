@@ -747,9 +747,9 @@ dependencies = [
 
 [[package]]
 name = "souther-binding-runtime"
-version = "0.1.0"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57ae5f43de7ade324edc0e13a7602a8e8350f50af53df09e0ff04c53a276f6fe"
+checksum = "4e777ad4676cda47e8d012115564f97b71a11b7eedb11c1ceb3c0abb395ea659"
 dependencies = [
  "libloading",
  "raoh",
