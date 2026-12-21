@@ -285,14 +285,15 @@ class ABrokenClauseIsReportedAsTheJvmReportsItTest {
     /** What the JVM's decoder says of the document, in the one written form both sides are read
      *  into ({@link #written}). */
     private static String jvmRead(Decoding.Row row) throws Exception {
-        Class<?> type = JVM.get().loadClass("held." + row.type());
+        // A data's codecs are members of its $Codec, a type the data declares.
+        Class<?> codecs = JVM.get().loadClass("held." + row.type() + "$$Codec");
         @SuppressWarnings("unchecked")
-        Decoder<JsonNode, ?> decoder = (Decoder<JsonNode, ?>) type.getMethod("jsonDecoder")
+        Decoder<JsonNode, ?> decoder = (Decoder<JsonNode, ?>) codecs.getMethod("jsonDecoder")
                 .invoke(null);
         Result<?> result = decoder.decode(JSON.readTree(row.document()), net.unit8.raoh.Path.ROOT);
         if (result instanceof Ok<?> read) {
             @SuppressWarnings("unchecked")
-            Encoder<Object, ?> encoder = (Encoder<Object, ?>) type.getMethod("encoder").invoke(null);
+            Encoder<Object, ?> encoder = (Encoder<Object, ?>) codecs.getMethod("encoder").invoke(null);
             return "value " + written(encoder.encode(read.value()));
         }
         StringBuilder said = new StringBuilder("issues");
