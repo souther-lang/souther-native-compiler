@@ -318,7 +318,7 @@ pub const GENERATIONS: &[(u32, &str)] = &[
          and a map a host hands over under two keys the model holds equal is refused with \
          `HOST_ADMISSION_DUPLICATE_KEY` (`souther_map_admitted`) before the call begins, where it \
          was taken as `Map.fromList` takes a list and the later value won \
-         (souther-lang/souther#3406)",
+         (souther-native-compiler#195)",
     ),
 ];
 
