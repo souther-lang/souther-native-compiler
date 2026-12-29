@@ -1,15 +1,21 @@
 package souther.nativecode;
 
 import org.junit.jupiter.api.Test;
+import souther.compiler.Compiler;
 import souther.compiler.abort.AbortKind;
-import souther.compiler.diag.CompileException;
-import souther.compiler.diag.Diagnostic;
+import souther.compiler.codegen.JvmAbortMapping;
+import souther.compiler.generated.MemoryClassLoader;
+import souther.compiler.jvm.BehaviorStandIns;
+import souther.compiler.jvm.GeneratedClass;
+import souther.compiler.jvm.GeneratedClasses;
 import souther.compiler.observe.ObservedValue;
 import souther.compiler.program.CheckedBehavior;
 import souther.compiler.program.CheckedModule;
 
+import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -19,9 +25,8 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
  * to a parameter by any expression, held to what the JVM answers for the same program.
  *
  * <p>The rows are the oracle where a run answers, as {@link ARowHoldsWhereverItIsRunTest} says. No
- * row states that a run ends, so a call that ends is put to both: here it ends for the reason named
- * beside it, and the same call written as a row is refused by the compile for what the JVM's run of
- * it ended with.
+ * row states that a run ends, so a call that ends is made on both, and each is held to the reason
+ * named beside it: here by the outcome, and on the JVM by the reason its runtime threw for.
  */
 class AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest {
 
@@ -103,9 +108,9 @@ class AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest {
             let equalNone (n) = (if small(n) == None then 1 else 0) + (if None /= small(n) then 10 else 0)
                 + (if Some(3) == small(n) then 100 else 0)
 
-            behavior equalDeep : (n: Int) -> Int
-            let equalDeep (n) = {
-                let xs = List.filter(x -> x > n, [ 1, 2 ])
+            behavior equalDeep : (n: Int, over: Int) -> Int
+            let equalDeep (n, over) = {
+                let xs = List.filter(x -> x > over, [ 1, 2 ])
                 let one = if (None, xs) == (small(n), []) then 1 else 0
                 let two = if [] == xs then 10 else 0
                 let three = if Some([]) == Some(xs) then 100 else 0
@@ -242,7 +247,7 @@ class AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest {
             let fnInjected (n, asked) = List.sum(List.map(asked, [ n, n + 1 ])) + ap(asked, n)
 
             behavior fnBehavior : (n: Int) -> Int
-            let fnBehavior (n) = ap(someHeld, n) + ap(if n > 0 then someHeld else inc, n)
+            let fnBehavior (n) = ap(someHeld, n) + ap(if n > 0 then someHeld else dec, n)
 
             behavior heldOr : (h: Held) -> Int
             let heldOr (h) = orElse(if h.value /= None then h.value else None, -1)
@@ -327,9 +332,9 @@ class AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest {
                 | "no value held, compared with None and with Some" : (10) -> 1
 
             example equalDeep
-                | "None and [] each beside what says of what" : (10) -> 111
-                | "a filled list beside []" : (1) -> 0
-                | "an empty list beside [], and a value held beside None" : (2) -> 110
+                | "None and [] each beside what says of what" : (10, 2) -> 111
+                | "a filled list beside [], and no value beside None" : (10, 1) -> 0
+                | "an empty list beside [], and a value held beside None" : (2, 2) -> 110
 
             example clauseNone
                 | "a clause that asks for no None, kept" : (3) -> 1
@@ -373,7 +378,7 @@ class AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest {
                 | "a spread of a sum whose cases share the fields, by its other case" : (-3) -> 5009
 
             example spreadOver
-                | "a spread whose every field is written over" : (1) -> 1002
+                | "a spread whose every field is written over" : (7) -> 1002
 
             example spreadTry
                 | "a spread in an attempt that holds" : (1) -> 1
@@ -384,7 +389,10 @@ class AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest {
                 | "a spread in a guard that does not hold" : (9) -> -1
 
             example spreadOrder
-                | "two spreads written over, both worked out" : (1, 1) -> 1002
+                | "two spreads written over, both worked out" : (7, 10) -> 1002
+
+            example spreadOrderBack
+                | "two spreads written over in the other order, both worked out" : (7, 10) -> 1002
 
             example fnIf
                 | "a function chosen by an if, the one way" : (3) -> 4
@@ -413,7 +421,7 @@ class AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest {
                 | "a chosen function handed to a definition that calls itself, the other way" : (-2) -> 13
 
             example fnLibrary
-                | "a chosen function handed to the library, the one way" : (1) -> 9
+                | "a chosen function handed to the library, the one way" : (2) -> 9
                 | "a chosen function handed to the library, the other way" : (-1) -> 3
 
             example fnOfSum
@@ -436,7 +444,8 @@ class AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest {
                 | "a function given to a parameter nothing applies" : (3) -> 3
 
             example fnBehavior
-                | "a behavior given where a function is, and one chosen" : (3) -> 8
+                | "a behavior given where a function is, and one chosen, the one way" : (3) -> 8
+                | "a behavior given where a function is, and one chosen, the other way" : (-3) -> -6
 
             example fnInjected
                 | "a behavior a host implements, given to the library and to a helper" : (3) -> 12
@@ -463,10 +472,12 @@ class AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest {
     /**
      * What is worked out though nothing reads what it comes to: what {@code Some} holds, a spread
      * whose fields are written over, ahead of an attempt or not, and a function nothing applies. Two
-     * spreads that end the run for different reasons say which is worked out first.
+     * spreads that end the run for different reasons say which is worked out first. A rule of an
+     * answer that overflows ends the run for that and not for the rule, and one operation that may
+     * end it for two reasons ends it for the one it met.
      */
     private static final String ENDING = """
-            module ending exposing ( Pair, held, spreadOver, spreadCall, spreadTry, spreadOrder, spreadOrderBack, ignored )
+            module ending exposing ( Pair, held, spreadOver, spreadCall, spreadTry, spreadOrder, spreadOrderBack, ignored, ruled, remainder )
 
             data Pair = { a: Int, b: Int }
             data Rising = { a: Int, b: Int }
@@ -499,31 +510,23 @@ class AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest {
 
             behavior ignored : (n: Int) -> Int
             let ignored (n) = ignoring(adder(n + 1), n)
-            """;
 
-    private static final String ENDING_ROWS = """
-            examples for ending
+            behavior ruled : (n: Int) -> Int
+                ensures value < n + 10
+            let ruled (n) = n
 
-            example held
-                | "what Some holds overflows, though no arm reads it" : (9223372036854775807) -> 0
-            example spreadOver
-                | "every field written over" : (9223372036854775807) -> Pair { a = 1, b = 2 }
-            example spreadCall
-                | "the field that overflows written over" : (9223372036854775807) -> Pair { a = 1, b = 9 }
-            example spreadTry
-                | "ahead of the attempt" : (9223372036854775807) -> -1
-            example spreadOrder
-                | "both end it, the overflow first" : (9223372036854775807, -1) -> Pair { a = 1, b = 2 }
-                | "the second ends it" : (1, -1) -> Pair { a = 1, b = 2 }
-            example spreadOrderBack
-                | "both end it, the unreachable first" : (9223372036854775807, -1) -> Pair { a = 1, b = 2 }
-            example ignored
-                | "a function nothing applies" : (9223372036854775807) -> 0
+            behavior remainder : (n: Int, by: Int) -> Int
+            let remainder (n, by) = Int.floorMod(n + 1, by)
             """;
 
     private static final Fixture<Running> ENDING_BUILT = Running.fixture(ENDING);
 
-    /** A call that ends, and what it ends for, in the order {@link #ENDING_ROWS} states them. */
+    /** The same module as the classes the JVM backend writes for it. */
+    private static final Fixture<ClassLoader> ENDING_ON_THE_JVM = Fixture.of(
+            () -> new MemoryClassLoader(Compiler.compile(ENDING),
+                    AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest.class.getClassLoader()));
+
+    /** A call that ends, and what it ends for. */
     private record Ends(String behavior, List<Long> handed, AbortKind with) {
     }
 
@@ -537,7 +540,13 @@ class AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest {
             new Ends("spreadOrder", List.of(1L, -1L), AbortKind.UNREACHABLE_REACHED),
             new Ends("spreadOrderBack", List.of(Long.MAX_VALUE, -1L),
                     AbortKind.UNREACHABLE_REACHED),
-            new Ends("ignored", List.of(Long.MAX_VALUE), AbortKind.REQUIRED_FORM_HAS_NO_PLACE));
+            new Ends("spreadOrderBack", List.of(Long.MAX_VALUE, 10L),
+                    AbortKind.REQUIRED_FORM_HAS_NO_PLACE),
+            new Ends("ignored", List.of(Long.MAX_VALUE), AbortKind.REQUIRED_FORM_HAS_NO_PLACE),
+            new Ends("ruled", List.of(Long.MAX_VALUE), AbortKind.REQUIRED_FORM_HAS_NO_PLACE),
+            new Ends("remainder", List.of(Long.MAX_VALUE, 0L),
+                    AbortKind.REQUIRED_FORM_HAS_NO_PLACE),
+            new Ends("remainder", List.of(1L, 0L), AbortKind.DIVISION_BY_ZERO));
 
     @Test
     void aCallThatEndsHereEndsForTheReasonNamed() throws Exception {
@@ -557,27 +566,19 @@ class AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest {
     }
 
     @Test
-    @BuildsInTheTest("a program the checker refuses")
-    void theSameCallEndsForItOnTheJvm() {
-        CompileException refused = catchThrowableOfType(CompileException.class,
-                () -> Checked.of(List.of(ENDING, ENDING_ROWS)));
-
-        assertThat(refused.diagnostics()).extracting(
-                        AnOptionalASpreadAndAFunctionAreWrittenAsAnyExpressionTest::saidOnTheJvm)
-                .containsExactlyElementsOf(ENDS.stream().map(Ends::with).toList());
-    }
-
-    /**
-     * The reason the JVM's run of a row ended for, as the compile reports the row: an
-     * {@code unreachable} reached is a finding of its own, and an overflow is a row that does not
-     * hold, whose run came to the abort the JVM's runtime says.
-     */
-    private static AbortKind saidOnTheJvm(Diagnostic refused) {
-        if (refused.code().equals("E1911")) {
-            return AbortKind.UNREACHABLE_REACHED;
+    void theSameCallEndsForItOnTheJvm() throws Exception {
+        List<Optional<AbortKind>> ended = new ArrayList<>();
+        for (Ends each : ENDS) {
+            Class<?> behavior = GeneratedClasses.load(ENDING_ON_THE_JVM.get(),
+                    new GeneratedClass.BehaviorInterface("ending", each.behavior()));
+            Object made = behavior.getMethod("of").invoke(null);
+            InvocationTargetException thrown = catchThrowableOfType(InvocationTargetException.class,
+                    () -> BehaviorStandIns.appliedBy(behavior).invoke(made, each.handed().toArray()));
+            assertThat(thrown).describedAs("%s ends", each).isNotNull();
+            ended.add(JvmAbortMapping.kindOf(thrown.getCause()));
         }
-        assertThat(refused.code()).isEqualTo("E1905");
-        assertThat(refused.diff().actualType()).startsWith("aborted: Int overflow");
-        return AbortKind.REQUIRED_FORM_HAS_NO_PLACE;
+
+        assertThat(ended).containsExactlyElementsOf(ENDS.stream()
+                .map(it -> Optional.of(it.with())).toList());
     }
 }
